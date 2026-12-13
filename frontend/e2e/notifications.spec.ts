@@ -5,6 +5,11 @@ test.beforeEach(async ({ request }) => {
   await resetApi(request)
 })
 
+// The headless shell always reports Notification.permission as "denied", even when allowed, so the
+// card (rightly) says "blocked". Full Chromium with notifications allowed keeps this test about what it
+// checks: this build has no service worker. (`playwright install chromium` installs both browsers.)
+test.use({ channel: 'chromium', permissions: ['notifications'] })
+
 test('notifications: the kinds save for the account; the device switch explains why it is off', async ({
   page,
   request,
