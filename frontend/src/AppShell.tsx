@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
-import { getCurrentCycle, listRecurring, type Cycle } from './api'
+import { getCurrentCycle, type Cycle } from './api'
 import { clearApiCache } from './apiCache'
 import { usePullToRefresh } from './usePullToRefresh'
 import { daysLeftLabel } from './display'
@@ -8,7 +8,6 @@ import { formatRange } from './dates'
 import {
   BrandMark,
   ChartIcon,
-  CloudOffIcon,
   GearIcon,
   HomeIcon,
   LogoutIcon,
@@ -20,17 +19,11 @@ import {
   TagIcon,
   WalletIcon,
 } from './components/icons'
-import type { PendingExpense } from './offline'
-import { dueCount, showDueOnAppIcon } from './appBadge'
 
 type Props = {
   email: string
   onLogout: () => void
   loggingOut: boolean
-  // No connection (or opened offline and not yet confirmed with the server).
-  offline: boolean
-  // Expenses saved on this phone and not sent yet.
-  pending: PendingExpense[]
   // A one-off message for the top of the page, with an OK button.
   flash?: string | null
   onDismissFlash?: () => void
@@ -48,7 +41,7 @@ const SIDE_LINKS: { to: string; label: string; icon: ReactNode; end?: boolean }[
 
 // Wide screens: a sidebar with every page, the current cycle and Add Expense. Phones and tablets:
 // a floating tab bar in thumb reach with Add in the middle; the other pages live under More.
-export default function AppShell({ email, onLogout, loggingOut, offline, pending, flash, onDismissFlash }: Props) {
+export default function AppShell({ email, onLogout, loggingOut, flash, onDismissFlash }: Props) {
   const { pathname } = useLocation()
   const inMoreSection = ['/more', '/budgets', '/recurring', '/categories', '/settings'].some((path) =>
     pathname.startsWith(path),
@@ -66,19 +59,6 @@ export default function AppShell({ email, onLogout, loggingOut, offline, pending
     getCurrentCycle()
       .then((c) => {
         if (!cancelled) setCycle(c)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [pathname, refreshCount])
-
-  // The app icon's badge follows the recurring payments waiting for an answer (a cached GET).
-  useEffect(() => {
-    let cancelled = false
-    listRecurring()
-      .then((items) => {
-        if (!cancelled) void showDueOnAppIcon(dueCount(items))
       })
       .catch(() => {})
     return () => {
@@ -157,7 +137,6 @@ export default function AppShell({ email, onLogout, loggingOut, offline, pending
               </button>
             </div>
           )}
-          <OfflineBanner offline={offline} pending={pending} />
           {/* The key remounts the page after a pull, which loads it again from the server, and
               restarts the short entry animation on every new page. */}
           <div className="page-enter" key={`${pathname}#${refreshCount}`}>
@@ -190,38 +169,5 @@ export default function AppShell({ email, onLogout, loggingOut, offline, pending
         </NavLink>
       </nav>
     </div>
-  )
-}
-
-// One line at the top of every page while offline or while expenses are waiting to be sent.
-function OfflineBanner({ offline, pending }: { offline: boolean; pending: PendingExpense[] }) {
-  const refused = pending.filter((p) => p.error).length
-  const waiting = pending.length - refused
-  if (!offline && pending.length === 0) return null
-
-  const parts: string[] = []
-  if (offline) parts.push("You're offline. You can still add expenses; they are saved on this phone.")
-  if (waiting > 0) {
-    parts.push(
-      offline
-        ? `${waiting} waiting to be sent.`
-        : `Sending ${waiting} ${waiting === 1 ? 'expense' : 'expenses'} saved offline…`,
-    )
-  }
-  if (refused > 0) parts.push(`${refused} could not be sent.`)
-
-  return (
-    <p className={offline ? 'offline-banner' : 'offline-banner sending'} role="status">
-      <CloudOffIcon size={18} />
-      <span>
-        {parts.join(' ')}
-        {refused > 0 && (
-          <>
-            {' '}
-            <Link to="/add">Review</Link>
-          </>
-        )}
-      </span>
-    </p>
   )
 }

@@ -1,6 +1,5 @@
 import { Link } from 'react-router'
 import type { Me } from '../api'
-import InstallCard from '../components/InstallCard'
 import { GearIcon, LogoutIcon, RepeatIcon, TagIcon, WalletIcon } from '../components/icons'
 import { initial } from '../display'
 
@@ -26,7 +25,6 @@ export default function More({ me, onLogout, loggingOut }: Props) {
           <p className="muted">{me.email}</p>
         </div>
       </div>
-      <InstallCard />
       <div className="card">
         <ul className="menu-list">
           <li>
