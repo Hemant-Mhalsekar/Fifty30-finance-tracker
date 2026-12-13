@@ -152,13 +152,6 @@ export const ChevronRightIcon = (p: IconProps) => (
   </Icon>
 )
 
-export const CloudOffIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M3 3l18 18" />
-    <path d="M8.5 6.2A6 6 0 0 1 17.6 10h.4a4 4 0 0 1 2.4 7.2M17 19H7a5 5 0 0 1-1.6-9.7" />
-  </Icon>
-)
-
 export const LogoutIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M14 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-4M10 16.5 5.5 12 10 7.5M5.5 12H15" />

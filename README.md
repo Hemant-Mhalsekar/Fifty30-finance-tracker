@@ -5,7 +5,7 @@
 **Live:** https://fifty30-finance-tracker.vercel.app
 **API docs:** https://fifty30-finance-tracker.vercel.app/api/docs (Swagger UI; log in through the page to try the endpoints)
 
-A personal finance tracker for salaried people in India, named after the 50/30/20 budgeting rule. You enter your take-home salary and pay day; every pay cycle is split into **needs (50%)**, **wants (30%)** and **savings (20%)** (or one of three other presets), and each expense you log is measured against that plan. It runs in any browser and installs on a phone as an app.
+A personal finance tracker for salaried people in India, named after the 50/30/20 budgeting rule. You enter your take-home salary and pay day; every pay cycle is split into **needs (50%)**, **wants (30%)** and **savings (20%)** (or one of three other presets), and each expense you log is measured against that plan. It runs in any browser; an Android app (Flutter) is being built on the same API.
 
 Built as a portfolio project: a Java 25 / Spring Boot 4 API, a React + TypeScript frontend, and PostgreSQL on Supabase.
 
@@ -51,8 +51,8 @@ _Screenshots use sample data._
 - **Fast expense entry on a phone.** Big amount field, category chips (with icons) ordered by recent use, Today/Yesterday buttons, a note of which bucket the expense counts toward, and "Log again" chips for things you buy often (one tap logs it for today, with Undo).
 - **Expense list.** Search by description, filter by type, dates and category, daily totals that stay right across pages, and the time each expense was logged.
 - **Budget details.** Each bucket for any cycle, broken down by category, with a warning when the previous cycle went over.
-- **Push notifications** (Android and desktop browsers; iPhone once the app is on the Home Screen). A recurring payment on the morning it is due, an evening nudge only on days nothing was logged, an alert when needs or wants cross 80% or 100% of the plan, the new cycle on pay day and a Sunday summary of the week. Each kind can be switched off in Settings, and logging out stops them on that phone. [How it works](#push-notifications).
-- **Works offline.** Expenses added without a connection wait on the phone and are sent when it comes back, never twice.
+- **Push notifications** (moving to the Android app; the website no longer turns them on). A recurring payment on the morning it is due, an evening nudge only on days nothing was logged, an alert when needs or wants cross 80% or 100% of the plan, the new cycle on pay day and a Sunday summary of the week. Each kind can be switched off in Settings. [How it works](#push-notifications).
+
 - **Recurring expenses.** Weekly (a maid on Saturdays), monthly (rent, SIPs, EMIs) or yearly (insurance, a domain) come due on their day; one tap adds them (with the amount actually paid) or skips that one.
 - **"Did your salary change?"** asked once at the start of each new cycle.
 - **Charts.** Spent vs plan, spending by category, spending over the cycle against an even pace, and past cycles (on the Budgets page).
@@ -60,8 +60,8 @@ _Screenshots use sample data._
 - **Built for the phone.** Pages you just visited open instantly, pull down to refresh, filters and editing open in bottom sheets, and the dashboard leads with what you can spend today (charts sit under "More details").
 - **Documented API.** Swagger UI lists every endpoint with its real status codes and the exact error messages it can return; a test fails if an endpoint is added without them.
 - **CSV export.** Download the filtered expense list for a spreadsheet; cells that would run as formulas are neutralised.
-- **Feels like an app on a phone.** The dashboard offers to install it (Chrome's own dialog on Android, a short how-to on iPhone; "Not now" waits 30 days), pages fade in and open at the top, buttons and tabs press in and never select text, the app icon shows how many recurring payments are waiting, and a dark-mode start never flashes white.
-- **Installable PWA** with an offline shell, light/dark/system theme, and keyboard and screen-reader support for every chart (each also has a table view or a text legend).
+- **Feels good on a phone.** Pages fade in and open at the top, buttons and tabs press in and never select text, and a dark-mode start never flashes white.
+- **Light/dark/system theme**, and keyboard and screen-reader support for every chart (each also has a table view or a text legend).
 - **Personal greeting.** Your name is asked when you sign up and used in the greeting; Settings can hide it (it stays saved) or change it.
 - **Accounts.** Name, email and password, password reset by email, short-lived access tokens with rotating refresh tokens, a data reset that starts over on the same account (password required), and account deletion (password required, data removed after a 7-day grace period that a login cancels).
 
@@ -71,7 +71,7 @@ _Screenshots use sample data._
 | --- | --- |
 | Backend | Java 25, Spring Boot 4.1 (Web MVC, Data JPA, Security, OAuth2 resource server for JWT), Hibernate 7, Flyway, Bucket4j, Sentry, springdoc-openapi; Web Push (RFC 8291/8292) on the JDK's own crypto |
 | Database | PostgreSQL 17 on Supabase (row-level security on, accessed only through the API) |
-| Frontend | React 19, TypeScript, Vite, React Router, plain CSS (no UI library), hand-drawn SVG charts and icons, Inter (self-hosted), a hand-written service worker (offline shell, push, app badge) |
+| Frontend | React 19, TypeScript, Vite, React Router, plain CSS (no UI library), hand-drawn SVG charts and icons, Inter (self-hosted) |
 | Tests | JUnit 5, Mockito, Testcontainers (real PostgreSQL), Vitest, Playwright |
 | Hosting | Render (API, Docker, Singapore, next to the Mumbai database), Vercel (frontend, also proxies `/api` so the browser sees one origin), GitHub Actions CI |
 
@@ -83,10 +83,11 @@ _Screenshots use sample data._
 - **Thin reports API, logic in tested client code.** The API returns raw totals per cycle or per day from `GROUP BY` queries; grouping into weeks, months and years, prorating weekly plans and running savings totals happen in `reports.ts`, which has unit tests.
 - **Schema owned by Flyway.** Every change is a new migration; Hibernate only validates. Database `CHECK` constraints repeat the key rules (allocations add up to income, amounts in range), so a bug in Java cannot store an impossible budget.
 - **Background work without a scheduler service.** Reminders run inside the API every 10 minutes and decide what is due right now; a send log in the database makes each one go out once, even across restarts. Budget alerts listen for new expenses after their transaction commits and send on a background thread.
-- **Offline-first expense entry.** The frontend queues expenses in local storage with a client id when there is no connection and sends them later; the API treats a repeated client id as the same expense.
 - **Testing in layers.** Unit tests for the calculations, integration tests against real PostgreSQL in Docker for SQL, locking and security rules, and Playwright tests that drive the real UI against a small mock API.
 
 ## Push notifications
+
+> **Changing (Dec 2026):** the website stopped being an installable app, so it no longer turns notifications on. They are moving to the Android app (Firebase Cloud Messaging); this section describes the Web Push version that is still in the backend until then.
 
 Fifty30 sends real push notifications to the phone, even when the app is closed, using the browser's Web Push standard. There is no app-store app and no push library: the server encrypts and signs every message itself.
 
@@ -129,7 +130,6 @@ Nothing is sent after 23:30. A payment left waiting is not repeated every day, a
 2. Put `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `backend/.env` locally and in the Render dashboard. Optionally set `VAPID_SUBJECT` (a `mailto:` or `https:` contact for the push services; it defaults to `APP_BASE_URL`). The frontend needs nothing; it asks the server for the public key.
 3. Keep the private key secret, and don't change the pair later. A new pair stops every existing subscription, and people have to turn notifications on again.
 
-To try it, open the installed app on an Android phone, go to Settings → Notifications, turn on "Notifications on this phone" and tap **Send a test**. The service worker only exists in the production build, so notifications can't be turned on from `npm run dev`.
 
 ### Limits
 
@@ -144,7 +144,7 @@ The parts I would point a reviewer to:
 - **Money is never a float.** Amounts are whole paise in `BIGINT` columns and JSON integers. The UI parses typed rupees as text; fractional JSON numbers are rejected with a 400.
 - **Stored cycles beat the formula.** Cycles are created lazily ("roll-forward") under a `SELECT … FOR UPDATE` lock on the user with `INSERT … ON CONFLICT DO NOTHING`, so concurrent requests cannot create overlapping cycles. Past cycles keep their salary and pay day forever.
 - **Races are handled in SQL.** Refresh-token rotation is one conditional `UPDATE`; presenting a used refresh token again revokes every session of that user (reuse detection), except one retry within two minutes, so a reply lost on a weak mobile network or two tabs refreshing together do not log anyone out. The app only treats a clear refusal as "logged out"; a network error keeps the user signed in. Confirming a recurring expense locks its row and checks the due date the user was looking at, so two taps or two devices add it once.
-- **Idempotent offline sync.** Each expense saved offline carries a client-generated UUID; a partial unique index on `(user_id, client_id)` makes retries safe.
+- **Idempotent expense create.** A client can send its own UUID with each new expense; a partial unique index on `(user_id, client_id)` makes retries safe (used by the mobile app).
 - **Reports come from `GROUP BY` queries**, never from loading expenses into memory. Expenses are matched to cycles by date range in one JPQL join.
 - **Every query is scoped to the user.** Repositories extend Spring Data's bare `Repository`, so there is no `findById` without a user id; another user's data always answers 404.
 - **Privacy-minded logging and monitoring.** No request bodies, tokens, emails or SQL parameters in logs. Sentry is off unless configured, sends no personal data, strips reset tokens from URLs, and is loaded on demand in the browser.
@@ -157,7 +157,7 @@ The parts I would point a reviewer to:
 
 ```
 backend/    Spring Boot API (feature packages: auth, cycle, expense, recurring, report, notification, …)
-frontend/   React app (pages, components, charts, offline queue, PWA files)
+frontend/   React app (pages, components, charts)
 docs/       Screenshots
 .github/    CI workflow
 ```
@@ -184,7 +184,7 @@ Details, environment variables and the API overview: [backend/README.md](backend
 
 Every pull request runs everything in GitHub Actions ([ci.yml](.github/workflows/ci.yml)):
 
-- **Backend:** unit tests and integration tests against a real PostgreSQL 17 in Docker (Testcontainers), covering auth and token rotation, roll-forward races, reports, recurring expenses, offline retries, row-level security on every table, Web Push encryption (against the RFC example) and reminders run at chosen times.
+- **Backend:** unit tests and integration tests against a real PostgreSQL 17 in Docker (Testcontainers), covering auth and token rotation, roll-forward races, reports, recurring expenses, safe retries, row-level security on every table, Web Push encryption (against the RFC example) and reminders run at chosen times.
   ```bash
   cd backend && ./mvnw test
   ```
@@ -212,8 +212,7 @@ Known trade-offs, mostly from keeping it a free, single-person project:
 - **"Monthly" means pay cycle.** The monthly report has one column per pay cycle, named after the month most of it falls in, not calendar months.
 - **India only:** rupees, Indian number formatting, and dates in India time.
 - **Recurring expenses repeat weekly, monthly or yearly**; nothing in between (such as every two weeks or quarterly), and nothing is logged without a tap.
-- **Notifications depend on the free server being awake** and, on iPhone, on the app being on the Home Screen (see [Push notifications](#push-notifications)).
+- **Notifications depend on the free server being awake** (see [Push notifications](#push-notifications)).
 - **Signing up with an email that is already used says so**, which reveals that the account exists.
 - **Free hosting:** the Render server sleeps when idle, so the first visit after a quiet spell can take up to about three minutes while it wakes. Rate limits are kept in memory on that single server and reset when it restarts.
-- **Offline expenses wait in the browser's storage** (amount, description, date) until they are sent; clearing site data before reconnecting loses them.
 - **The theme choice is per device**, not saved to the account.
