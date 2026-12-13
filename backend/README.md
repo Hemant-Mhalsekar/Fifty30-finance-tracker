@@ -80,6 +80,7 @@ The full list, with request and response shapes, is on the API docs page (spring
 - `PUT /api/settings/name` with `{name, showName}` changes the name (blank clears it) and whether the greeting shows it (`showName: false` hides it but keeps it saved; leave `showName` out to keep the setting). `GET /api/me` returns `name` and `showName`.
 - `GET /api/expenses/export?from=&to=&categoryId=&type=&q=` downloads the matching expenses as a CSV file (oldest first, UTF-8 with a byte order mark so Excel opens it correctly). Cells that a spreadsheet would run as a formula are prefixed with `'`.
 - `POST /api/account/deletion` with `{password}` schedules the account and all its data for deletion in 7 days and ends every session. Logging in before then cancels it (the login response then has `accountRestored: true`). A job deletes due accounts hourly while the server is awake.
+- `POST /api/account/reset` with `{password}` deletes every expense, category, cycle and recurring expense and clears the salary, pay day and opening balance, so setup starts again (204). The account, name, sessions, devices and notification settings stay.
 - `/api/recurring-expenses`: list, create, update, delete, and `POST /{id}/confirm` or `/{id}/skip` for the month that is due.
 
 ## Rate limiting

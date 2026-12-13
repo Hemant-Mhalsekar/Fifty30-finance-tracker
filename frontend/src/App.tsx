@@ -18,7 +18,8 @@ import ResetPassword from './pages/ResetPassword'
 import Settings from './pages/Settings'
 import { setMonitoredUser } from './monitoring'
 import { disablePush, syncPush } from './push'
-import { forgetUser, pendingExpenses, rememberedUser, rememberUser, removePending } from './offline'
+import { showDueOnAppIcon } from './appBadge'
+import { forgetCategories, forgetUser, pendingExpenses, rememberedUser, rememberUser, removePending } from './offline'
 import { useOnline, usePendingSync } from './useOffline'
 
 type Phase = 'waking' | 'offline' | 'serverError' | 'form' | 'ready'
@@ -187,6 +188,16 @@ export default function App() {
     navigate('/', { replace: true })
   }
 
+  // Everything on the server is gone, so the phone forgets it too: expenses waiting to be sent (their
+  // categories no longer exist), the saved categories and the badge. Then setup starts again.
+  async function handleDataReset() {
+    if (me) pendingExpenses(me.id).forEach((p) => removePending(p.clientId))
+    forgetCategories()
+    void showDueOnAppIcon(0)
+    await loadUser()
+    navigate('/onboarding', { replace: true })
+  }
+
   async function handleLogout() {
     setLoggingOut(true)
     // Expenses still waiting stay on the phone for this user's next sign-in.
@@ -304,7 +315,14 @@ export default function App() {
         <Route path="recurring" element={<Recurring />} />
         <Route
           path="settings"
-          element={<Settings me={me} onUserChanged={loadUser} onAccountDeleted={handleAccountDeleted} />}
+          element={
+            <Settings
+              me={me}
+              onUserChanged={loadUser}
+              onAccountDeleted={handleAccountDeleted}
+              onDataReset={handleDataReset}
+            />
+          }
         />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

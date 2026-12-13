@@ -27,6 +27,10 @@ public class AccountController {
     public record DeletionRequest(@NotBlank(message = "Password is required") String password) {
     }
 
+    // Never logged or echoed back.
+    public record ResetRequest(@NotBlank(message = "Password is required") String password) {
+    }
+
     private final AccountService accountService;
 
     public AccountController(AccountService accountService) {
@@ -44,5 +48,17 @@ public class AccountController {
             HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(accountService.requestDeletion(UUID.fromString(jwt.getSubject()), body.password(), request));
+    }
+
+    @Operation(summary = "Reset all data",
+            description = "Needs the password. Deletes every expense, category, cycle and recurring payment and"
+                    + " starts setup again. The account, name, sessions and notification settings stay.")
+    @PostMapping("/reset")
+    public ResponseEntity<Void> resetData(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody ResetRequest body,
+            HttpServletRequest request) {
+        accountService.resetData(UUID.fromString(jwt.getSubject()), body.password(), request);
+        return ResponseEntity.noContent().build();
     }
 }

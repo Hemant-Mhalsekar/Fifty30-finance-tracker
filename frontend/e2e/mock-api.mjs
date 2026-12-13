@@ -351,6 +351,16 @@ function handle(req, res, body) {
     Object.assign(state, { deletionScheduled: true, signedOut: true })
     return send(res, 202, { deleteAfter: `${addDays(today(), 7)}T10:00:00+05:30` })
   }
+  if (path === '/api/account/reset') {
+    if (!body.password) return fail(res, 400, 'Password is required')
+    if (body.password !== 'password123') return fail(res, 400, 'Password is incorrect')
+    // Everything goes except the account, the name and the notification settings; still signed in.
+    const { me, notificationSettings, pushSubscriptions } = state
+    reset({ onboarded: false })
+    Object.assign(state.me, { name: me.name, showName: me.showName })
+    Object.assign(state, { notificationSettings, pushSubscriptions })
+    return send(res, 204)
+  }
   // Reset flow: any email gets 202; only the token below is "valid", and only once.
   if (path === '/api/auth/forgot-password') return send(res, 202)
   if (path === '/api/auth/reset-password') {

@@ -681,6 +681,14 @@ export function requestAccountDeletion(password: string): Promise<{ deleteAfter:
   return sendJson<{ deleteAfter: string }>('/api/account/deletion', 'POST', { password })
 }
 
+/**
+ * Deletes every expense, category, cycle and recurring expense, and the salary and pay day, so setup
+ * starts again. The account and the session stay. A wrong password is a 400, as for deletion.
+ */
+export async function resetAllData(password: string): Promise<void> {
+  await sendJson<null>('/api/account/reset', 'POST', { password })
+}
+
 /** Asks for a reset email. The server answers the same whether or not the account exists. */
 export async function requestPasswordReset(email: string): Promise<void> {
   await sendJson<null>('/api/auth/forgot-password', 'POST', { email })

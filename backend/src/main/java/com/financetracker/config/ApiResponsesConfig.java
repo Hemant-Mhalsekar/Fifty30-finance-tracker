@@ -219,6 +219,9 @@ public class ApiResponsesConfig {
             doc("POST /api/account/deletion", 202, "Deletion scheduled. Every session is ended.",
                     err(400, "Password is required", "Password is incorrect"),
                     err(429)),
+            doc("POST /api/account/reset", 204, "Everything is deleted and setup starts again. The account stays.",
+                    err(400, "Password is required", "Password is incorrect"),
+                    err(429)),
 
             // Health
             doc("GET /api/ping", 200, "The server is up."),
