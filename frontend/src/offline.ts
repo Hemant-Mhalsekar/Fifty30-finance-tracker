@@ -68,6 +68,15 @@ export function rememberedCategories(userId: string): Category[] | null {
   return saved && saved.userId === userId ? saved.categories : null
 }
 
+/** After a reset: the saved categories no longer exist on the server. */
+export function forgetCategories(): void {
+  try {
+    store()?.removeItem(KEYS.categories)
+  } catch {
+    // nothing to forget
+  }
+}
+
 /** On log out: forget the user and categories, but keep their waiting expenses for next time. */
 export function forgetUser(): void {
   try {

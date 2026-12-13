@@ -63,7 +63,7 @@ _Screenshots use sample data._
 - **Feels like an app on a phone.** The dashboard offers to install it (Chrome's own dialog on Android, a short how-to on iPhone; "Not now" waits 30 days), pages fade in and open at the top, buttons and tabs press in and never select text, the app icon shows how many recurring payments are waiting, and a dark-mode start never flashes white.
 - **Installable PWA** with an offline shell, light/dark/system theme, and keyboard and screen-reader support for every chart (each also has a table view or a text legend).
 - **Personal greeting.** Your name is asked when you sign up and used in the greeting; Settings can hide it (it stays saved) or change it.
-- **Accounts.** Name, email and password, password reset by email, short-lived access tokens with rotating refresh tokens, and account deletion (password required, data removed after a 7-day grace period that a login cancels).
+- **Accounts.** Name, email and password, password reset by email, short-lived access tokens with rotating refresh tokens, a data reset that starts over on the same account (password required), and account deletion (password required, data removed after a 7-day grace period that a login cancels).
 
 ## Tech stack
 

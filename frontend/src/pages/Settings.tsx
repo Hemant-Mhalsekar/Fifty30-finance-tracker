@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   changeBonus,
   changeCurrentSalary,
@@ -8,6 +8,7 @@ import {
   changePayDay,
   getCurrentCycle,
   requestAccountDeletion,
+  resetAllData,
   type Cycle,
   type Me,
 } from '../api'
@@ -36,9 +37,12 @@ export default function Settings({
   me,
   onUserChanged,
   onAccountDeleted,
+  onDataReset,
 }: Props & {
   // Called once the deletion is scheduled; the app then signs out on this device.
   onAccountDeleted: (deleteAfter: string) => Promise<void>
+  // Called once everything is deleted; the app then shows setup again.
+  onDataReset: () => Promise<void>
 }) {
   // The current cycle, shared by the salary, split and bonus cards so each sees the others' changes.
   const [cycle, setCycle] = useState<Cycle | null>(null)
@@ -90,6 +94,7 @@ export default function Settings({
         <PayDaySettings me={me} onUserChanged={onUserChanged} />
         <NotificationsCard />
         <AppearanceSettings />
+        <ResetData onReset={onDataReset} />
         <DeleteAccount onDeleted={onAccountDeleted} />
       </div>
     </section>
@@ -609,9 +614,28 @@ function AppearanceSettings() {
   )
 }
 
-// Two steps: a button that opens the form, then the password. The data stays for 7 days and
-// logging in again before then keeps the account.
-function DeleteAccount({ onDeleted }: { onDeleted: (deleteAfter: string) => Promise<void> }) {
+// Two steps for both dangerous actions: a button that opens the form, then the password. The
+// password proves it is the owner, not someone holding an unlocked phone.
+function PasswordConfirmCard({
+  title,
+  children,
+  inputId,
+  openLabel,
+  confirmLabel,
+  busyLabel,
+  cancelLabel,
+  onConfirm,
+}: {
+  title: string
+  children: ReactNode
+  inputId: string
+  openLabel: string
+  confirmLabel: string
+  busyLabel: string
+  cancelLabel: string
+  // May throw; the message is shown under the form.
+  onConfirm: (password: string) => Promise<void>
+}) {
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -627,8 +651,7 @@ function DeleteAccount({ onDeleted }: { onDeleted: (deleteAfter: string) => Prom
     setSubmitting(true)
     setError(null)
     try {
-      const { deleteAfter } = await requestAccountDeletion(password)
-      await onDeleted(deleteAfter)
+      await onConfirm(password)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong')
       setSubmitting(false)
@@ -637,15 +660,12 @@ function DeleteAccount({ onDeleted }: { onDeleted: (deleteAfter: string) => Prom
 
   return (
     <article className="card danger-card">
-      <h2>Delete account</h2>
-      <p className="muted">
-        Deletes your account and everything in it: expenses, categories, cycles and recurring expenses. You are signed
-        out on every device at once, and the data is deleted after 7 days. Logging in before then cancels it.
-      </p>
+      <h2>{title}</h2>
+      <p className="muted">{children}</p>
       {open ? (
         <form onSubmit={handleSubmit} noValidate className="delete-account-form">
-          <label htmlFor="delete-password">Your password</label>
-          <PasswordInput id="delete-password" value={password} onChange={setPassword} autoComplete="current-password" />
+          <label htmlFor={inputId}>Your password</label>
+          <PasswordInput id={inputId} value={password} onChange={setPassword} autoComplete="current-password" />
           {error && (
             <p className="error" role="alert">
               {error}
@@ -653,7 +673,7 @@ function DeleteAccount({ onDeleted }: { onDeleted: (deleteAfter: string) => Prom
           )}
           <div className="form-actions">
             <button type="submit" className="danger" disabled={submitting}>
-              {submitting ? 'Deleting…' : 'Delete my account'}
+              {submitting ? busyLabel : confirmLabel}
             </button>
             <button
               type="button"
@@ -665,17 +685,59 @@ function DeleteAccount({ onDeleted }: { onDeleted: (deleteAfter: string) => Prom
                 setError(null)
               }}
             >
-              Keep my account
+              {cancelLabel}
             </button>
           </div>
         </form>
       ) : (
         <div className="form-actions">
           <button type="button" className="danger-outline" onClick={() => setOpen(true)}>
-            Delete account…
+            {openLabel}
           </button>
         </div>
       )}
     </article>
+  )
+}
+
+// Starts over on the same account: everything is deleted at once and setup asks for the salary again.
+function ResetData({ onReset }: { onReset: () => Promise<void> }) {
+  return (
+    <PasswordConfirmCard
+      title="Reset data"
+      inputId="reset-password"
+      openLabel="Reset data…"
+      confirmLabel="Reset everything"
+      busyLabel="Resetting…"
+      cancelLabel="Keep my data"
+      onConfirm={async (password) => {
+        await resetAllData(password)
+        await onReset()
+      }}
+    >
+      Deletes all your expenses, categories, cycles, recurring expenses and your salary and pay day, then starts setup
+      again. Your account, name, password and notification settings stay. This cannot be undone.
+    </PasswordConfirmCard>
+  )
+}
+
+// The data stays for 7 days and logging in again before then keeps the account.
+function DeleteAccount({ onDeleted }: { onDeleted: (deleteAfter: string) => Promise<void> }) {
+  return (
+    <PasswordConfirmCard
+      title="Delete account"
+      inputId="delete-password"
+      openLabel="Delete account…"
+      confirmLabel="Delete my account"
+      busyLabel="Deleting…"
+      cancelLabel="Keep my account"
+      onConfirm={async (password) => {
+        const { deleteAfter } = await requestAccountDeletion(password)
+        await onDeleted(deleteAfter)
+      }}
+    >
+      Deletes your account and everything in it: expenses, categories, cycles and recurring expenses. You are signed out
+      on every device at once, and the data is deleted after 7 days. Logging in before then cancels it.
+    </PasswordConfirmCard>
   )
 }
