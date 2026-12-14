@@ -1,0 +1,38 @@
+// The app is India-only, like the server: "today" is the date in IST (UTC+5:30, no daylight saving).
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+DateTime _istNow([DateTime? now]) => (now ?? DateTime.now()).toUtc().add(const Duration(hours: 5, minutes: 30));
+
+/// Today's date in India as YYYY-MM-DD.
+String todayIst([DateTime? now]) {
+  final t = _istNow(now);
+  return isoDate(DateTime.utc(t.year, t.month, t.day));
+}
+
+String isoDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime parseIsoDate(String iso) =>
+    DateTime.utc(int.parse(iso.substring(0, 4)), int.parse(iso.substring(5, 7)), int.parse(iso.substring(8, 10)));
+
+/// "2026-12-14" -> "14 Dec 2026".
+String formatDate(String iso) {
+  final d = parseIsoDate(iso);
+  return '${d.day} ${_months[d.month - 1]} ${d.year}';
+}
+
+/// "Good morning" from 5:00, "Good afternoon" from 12:00, "Good evening" from 17:00 (IST).
+String greeting([DateTime? now]) {
+  final hour = _istNow(now).hour;
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/// First word of the name for the greeting; null without a name.
+String? firstName(String? name) {
+  final trimmed = name?.trim() ?? '';
+  if (trimmed.isEmpty) return null;
+  return trimmed.split(RegExp(r'\s+')).first;
+}
