@@ -1,17 +1,15 @@
 package com.financetracker.notification;
 
-import java.util.Optional;
-
-// Used when the VAPID keys are not set: the app runs, notifications are simply unavailable.
+// Used when FIREBASE_SERVICE_ACCOUNT is not set: the app runs, notifications are simply unavailable.
 public class DisabledPushSender implements PushSender {
 
     @Override
-    public Delivery send(PushTarget target, PushMessage message) {
+    public Delivery send(String deviceToken, PushMessage message) {
         return Delivery.FAILED;
     }
 
     @Override
-    public Optional<String> publicKey() {
-        return Optional.empty();
+    public boolean enabled() {
+        return false;
     }
 }

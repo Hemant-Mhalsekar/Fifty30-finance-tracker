@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.security.interfaces.ECPublicKey;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -15,7 +14,6 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -31,9 +29,7 @@ import org.springframework.http.MediaType;
 import com.financetracker.cycle.BudgetSplit;
 import com.financetracker.notification.PushMessage;
 import com.financetracker.notification.PushSender;
-import com.financetracker.notification.PushTarget;
 import com.financetracker.notification.Reminders;
-import com.financetracker.notification.WebPushCrypto;
 
 // Reminders at chosen moments (the real timer is off in tests), against a capturing push sender.
 class ReminderIntegrationTest extends AbstractIntegrationTest {
@@ -56,14 +52,14 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
         final List<Sent> sent = new CopyOnWriteArrayList<>();
 
         @Override
-        public Delivery send(PushTarget target, PushMessage message) {
-            sent.add(new Sent(target.endpoint(), message));
+        public Delivery send(String deviceToken, PushMessage message) {
+            sent.add(new Sent(deviceToken, message));
             return Delivery.DELIVERED;
         }
 
         @Override
-        public Optional<String> publicKey() {
-            return Optional.of("BTestPublicKey");
+        public boolean enabled() {
+            return true;
         }
     }
 
@@ -240,15 +236,15 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
         return to(endpoint).stream().map(PushMessage::title).toList();
     }
 
+    // Registers a phone the way the app does and returns its FCM token, which the capturing
+    // sender records as the address of each notification.
     private String subscribe(String token) throws Exception {
-        String endpoint = "https://fcm.googleapis.com/fcm/send/" + UUID.randomUUID();
-        String key = WebPushCrypto.base64Url(WebPushCrypto.encode((ECPublicKey) WebPushCrypto.newKeyPair().getPublic()));
-        mockMvc.perform(post("/api/notifications/subscribe").header(HttpHeaders.AUTHORIZATION, bearer(token))
+        String device = "fcm-token-" + UUID.randomUUID();
+        mockMvc.perform(post("/api/notifications/devices").header(HttpHeaders.AUTHORIZATION, bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"endpoint\":\"" + endpoint + "\",\"keys\":{\"p256dh\":\"" + key + "\",\"auth\":\""
-                                + WebPushCrypto.base64Url(new byte[16]) + "\"}}"))
+                        .content("{\"token\":\"" + device + "\"}"))
                 .andExpect(status().isNoContent());
-        return endpoint;
+        return device;
     }
 
     private void logNeed(String token, UUID category, long paise) throws Exception {

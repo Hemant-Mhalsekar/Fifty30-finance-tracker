@@ -36,6 +36,8 @@ public class ApiResponsesConfig {
 
     private static final String JSON = "application/json";
     private static final String SETUP_FIRST = "Complete setup first";
+    private static final String DEVICE_TOKEN_REQUIRED = "Device token is required";
+    private static final String REFRESH_TOKEN_REQUIRED = "Refresh token is required";
     private static final String PUSH_NOT_SET_UP = "Notifications are not set up on this server";
     private static final String SALARY_RANGE = "Salary must be between ₹1 and ₹1,00,00,000";
     private static final String PAY_DAY_RANGE = "Pay day must be between 1 and 31";
@@ -83,6 +85,22 @@ public class ApiResponsesConfig {
             doc("POST /api/auth/refresh", 200, "New access token. The refresh cookie is rotated.",
                     err(401, "Invalid refresh token")),
             doc("POST /api/auth/logout", 204, "Logged out. The refresh cookie is cleared."),
+            doc("POST /api/auth/app/register", 201, "Account created. Both tokens are in the body.",
+                    err(400, "Email is required", "Email is not valid", "Email must be at most 254 characters",
+                            "Password is required", PASSWORD_SHORT, PASSWORD_LONG, "Name is required",
+                            NAME_LENGTH, NAME_CHARACTERS),
+                    err(409, "Unable to register with these details"),
+                    err(429)),
+            doc("POST /api/auth/app/login", 200, "Logged in. Both tokens are in the body.",
+                    err(400, "Email is required", "Email must be at most 254 characters", "Password is required",
+                            PASSWORD_LONG),
+                    err(401, "Invalid email or password"),
+                    err(429)),
+            doc("POST /api/auth/app/refresh", 200, "New tokens. Store the new refresh token; the old one is used up.",
+                    err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token"),
+                    err(401, "Invalid refresh token")),
+            doc("POST /api/auth/app/logout", 204, "Logged out. The refresh token is revoked.",
+                    err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token")),
 
             // Onboarding and user
             doc("POST /api/onboarding", 201, "Setup done. Returns the first cycle.",
@@ -204,12 +222,12 @@ public class ApiResponsesConfig {
             doc("PUT /api/settings/name", 200, "The saved name and greeting setting.",
                     err(400, NAME_LENGTH, NAME_CHARACTERS)),
             // Notifications
-            doc("GET /api/notifications/key", 200, "The VAPID public key, or null when notifications are not set up."),
-            doc("POST /api/notifications/subscribe", 204, "Notifications are on for this browser.",
-                    err(400, "Endpoint is required", "This push service is not supported", "Invalid subscription keys"),
+            doc("GET /api/notifications/status", 200, "Whether this server sends notifications."),
+            doc("POST /api/notifications/devices", 204, "Notifications are on for this phone.",
+                    err(400, DEVICE_TOKEN_REQUIRED, "Invalid device token"),
                     err(409, PUSH_NOT_SET_UP)),
-            doc("POST /api/notifications/unsubscribe", 204, "Notifications are off for this browser.",
-                    err(400, "Endpoint is required")),
+            doc("POST /api/notifications/devices/remove", 204, "Notifications are off for this phone.",
+                    err(400, DEVICE_TOKEN_REQUIRED, "Invalid device token")),
             doc("POST /api/notifications/test", 202, "How many of your devices there are and how many accepted it.",
                     err(409, PUSH_NOT_SET_UP, "Turn on notifications on a device first"),
                     err(429)),

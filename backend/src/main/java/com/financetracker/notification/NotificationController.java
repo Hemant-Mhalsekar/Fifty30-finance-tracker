@@ -21,17 +21,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @RequestMapping("/api/notifications")
 public class NotificationController {
 
-    public record KeyView(String publicKey) {
+    // Never logged: the token reaches the phone.
+    public record DeviceRequest(String token) {
     }
 
-    public record Keys(String p256dh, String auth) {
-    }
-
-    // The shape of the browser's PushSubscription.toJSON(); expirationTime is ignored.
-    public record SubscribeRequest(String endpoint, Keys keys) {
-    }
-
-    public record UnsubscribeRequest(String endpoint) {
+    public record StatusView(boolean enabled) {
     }
 
     public record SettingsRequest(Boolean recurringDue, Boolean eveningReminder, Boolean budgetAlerts,
@@ -44,31 +38,28 @@ public class NotificationController {
         this.service = service;
     }
 
-    @Operation(summary = "The key browsers subscribe with",
-            description = "The VAPID public key (base64url) for PushManager.subscribe; null when notifications"
-                    + " are not set up on this server.")
-    @GetMapping("/key")
-    public KeyView key() {
-        return new KeyView(service.publicKey().orElse(null));
+    @Operation(summary = "Whether this server sends notifications",
+            description = "False when it has no Firebase credentials; the app then hides its notification switch.")
+    @GetMapping("/status")
+    public StatusView status() {
+        return new StatusView(service.enabled());
     }
 
-    @Operation(summary = "Turn notifications on for this browser",
-            description = "Send PushSubscription.toJSON(). Only real push services are accepted. Sending a known"
-                    + " endpoint again updates its keys and moves it to you; up to 10 devices are kept, newest first.")
-    @PostMapping("/subscribe")
-    public ResponseEntity<Void> subscribe(@AuthenticationPrincipal Jwt jwt, @RequestBody SubscribeRequest request) {
-        Keys keys = request.keys();
-        service.subscribe(userId(jwt), request.endpoint(), keys == null ? null : keys.p256dh(),
-                keys == null ? null : keys.auth());
+    @Operation(summary = "Turn notifications on for this phone",
+            description = "Send the app's FCM registration token. Sending a known token again moves it to you;"
+                    + " up to 10 devices are kept, newest first. Send it again whenever FCM gives the app a new one.")
+    @PostMapping("/devices")
+    public ResponseEntity<Void> registerDevice(@AuthenticationPrincipal Jwt jwt, @RequestBody DeviceRequest request) {
+        service.registerDevice(userId(jwt), request.token());
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Turn notifications off for this browser",
-            description = "Removes your subscription for the endpoint; an unknown endpoint is not an error.")
-    @PostMapping("/unsubscribe")
-    public ResponseEntity<Void> unsubscribe(@AuthenticationPrincipal Jwt jwt,
-            @RequestBody UnsubscribeRequest request) {
-        service.unsubscribe(userId(jwt), request.endpoint());
+    @Operation(summary = "Turn notifications off for this phone",
+            description = "Removes your device with this token (call it before logging out); an unknown token is"
+                    + " not an error.")
+    @PostMapping("/devices/remove")
+    public ResponseEntity<Void> removeDevice(@AuthenticationPrincipal Jwt jwt, @RequestBody DeviceRequest request) {
+        service.removeDevice(userId(jwt), request.token());
         return ResponseEntity.noContent().build();
     }
 

@@ -3,27 +3,18 @@ package com.financetracker.notification;
 import java.util.regex.Pattern;
 
 /**
- * One notification. The service worker shows title and body, opens url (an app path such as
- * "/recurring") when tapped, and replaces an earlier notification with the same tag instead of
- * stacking them. ttlSeconds is how long the push service keeps it for a phone that is offline.
+ * One notification. The phone shows title and body; the app opens url (an app path such as
+ * "/recurring") when it is tapped. A newer notification with the same tag replaces an older one
+ * instead of stacking. ttlSeconds is how long FCM keeps it for a phone that is offline; urgency
+ * HIGH wakes the phone at once, the others may wait for a convenient moment.
  */
 public record PushMessage(String title, String body, String url, String tag, int ttlSeconds, Urgency urgency) {
 
     public enum Urgency {
-        LOW("low"), NORMAL("normal"), HIGH("high");
-
-        private final String header;
-
-        Urgency(String header) {
-            this.header = header;
-        }
-
-        public String header() {
-            return header;
-        }
+        LOW, NORMAL, HIGH
     }
 
-    // RFC 8030 section 5.4: a Topic is up to 32 base64url characters.
+    // Short and plain, so it works as an Android notification tag and an FCM collapse key.
     private static final Pattern TOPIC = Pattern.compile("[A-Za-z0-9_-]{1,32}");
 
     public PushMessage {

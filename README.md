@@ -51,7 +51,7 @@ _Screenshots use sample data._
 - **Fast expense entry on a phone.** Big amount field, category chips (with icons) ordered by recent use, Today/Yesterday buttons, a note of which bucket the expense counts toward, and "Log again" chips for things you buy often (one tap logs it for today, with Undo).
 - **Expense list.** Search by description, filter by type, dates and category, daily totals that stay right across pages, and the time each expense was logged.
 - **Budget details.** Each bucket for any cycle, broken down by category, with a warning when the previous cycle went over.
-- **Push notifications** (moving to the Android app; the website no longer turns them on). A recurring payment on the morning it is due, an evening nudge only on days nothing was logged, an alert when needs or wants cross 80% or 100% of the plan, the new cycle on pay day and a Sunday summary of the week. Each kind can be switched off in Settings. [How it works](#push-notifications).
+- **Push notifications** in the Android app (Firebase Cloud Messaging). A recurring payment on the morning it is due, an evening nudge only on days nothing was logged, an alert when needs or wants cross 80% or 100% of the plan, the new cycle on pay day and a Sunday summary of the week. Each kind can be switched off in Settings. [How it works](#push-notifications).
 
 - **Recurring expenses.** Weekly (a maid on Saturdays), monthly (rent, SIPs, EMIs) or yearly (insurance, a domain) come due on their day; one tap adds them (with the amount actually paid) or skips that one.
 - **"Did your salary change?"** asked once at the start of each new cycle.
@@ -69,7 +69,7 @@ _Screenshots use sample data._
 
 | Part | Choices |
 | --- | --- |
-| Backend | Java 25, Spring Boot 4.1 (Web MVC, Data JPA, Security, OAuth2 resource server for JWT), Hibernate 7, Flyway, Bucket4j, Sentry, springdoc-openapi; Web Push (RFC 8291/8292) on the JDK's own crypto |
+| Backend | Java 25, Spring Boot 4.1 (Web MVC, Data JPA, Security, OAuth2 resource server for JWT), Hibernate 7, Flyway, Bucket4j, Sentry, springdoc-openapi; Firebase Cloud Messaging over plain HTTPS (no Google library) |
 | Database | PostgreSQL 17 on Supabase (row-level security on, accessed only through the API) |
 | Frontend | React 19, TypeScript, Vite, React Router, plain CSS (no UI library), hand-drawn SVG charts and icons, Inter (self-hosted) |
 | Tests | JUnit 5, Mockito, Testcontainers (real PostgreSQL), Vitest, Playwright |
@@ -87,9 +87,7 @@ _Screenshots use sample data._
 
 ## Push notifications
 
-> **Changing (Dec 2026):** the website stopped being an installable app, so it no longer turns notifications on. They are moving to the Android app (Firebase Cloud Messaging); this section describes the Web Push version that is still in the backend until then.
-
-Fifty30 sends real push notifications to the phone, even when the app is closed, using the browser's Web Push standard. There is no app-store app and no push library: the server encrypts and signs every message itself.
+Fifty30 sends real push notifications to the Android app, even when it is closed, through Firebase Cloud Messaging (FCM). The server talks to FCM over plain HTTPS with the JDK's own HTTP client and crypto: no Firebase or Google library.
 
 ### What is sent
 
@@ -105,36 +103,32 @@ Nothing is sent after 23:30. A payment left waiting is not repeated every day, a
 
 ### How it works
 
-1. **Turning it on.** In Settings, a tap asks the browser for permission. The browser then subscribes to its push service (Firebase Cloud Messaging for Chrome on Android) with the server's public VAPID key and gets back an endpoint URL plus its own encryption keys. The app sends these to `POST /api/notifications/subscribe`.
-2. **Storing the device.** The server only accepts endpoints on known push services, checks that the browser's key is a valid point on the P-256 curve, and stores up to 10 devices per person. A shared phone belongs to whoever turned notifications on last, and logging out turns them off on that phone.
-3. **Deciding what to send.** A job runs every 10 minutes. It doesn't fire at exact times, because the free server sleeps when idle and a missed minute would never come back; each run checks what is due now. Budget alerts react to a new expense instead, after its transaction commits, on a background thread, so saving an expense never waits on a push service.
+1. **Turning it on.** The app asks Android for permission, gets an FCM registration token for this installation and sends it to `POST /api/notifications/devices`. It sends it again whenever FCM issues a new one, and removes it with `POST /api/notifications/devices/remove` before logging out.
+2. **Storing the device.** The server keeps up to 10 devices per person. A shared phone belongs to whoever turned notifications on last.
+3. **Deciding what to send.** A job runs every 10 minutes. It doesn't fire at exact times, because the free server sleeps when idle and a missed minute would never come back; each run checks what is due now. Budget alerts react to a new expense instead, after its transaction commits, on a background thread, so saving an expense never waits on FCM.
 4. **Sending once.** Before sending, the server claims a row in `notification_log` (person, kind, day or cycle) with `INSERT … ON CONFLICT DO NOTHING`. Only the first claim sends, so restarts, redeploys and overlapping runs can't send the same reminder twice. If no device accepted the message, the claim is released and the next run tries again.
-5. **Encrypting and signing.** Each message is encrypted for that one browser (RFC 8291: ECDH on P-256, HKDF-SHA-256, AES-128-GCM, a fresh key and salt every time) and signed with a VAPID token (RFC 8292, ES256 JWT). The push service only sees ciphertext.
-6. **Showing it.** The service worker decrypts nothing itself (the browser has already done that); it shows the title and text and, when tapped, opens the page the message names. Only paths inside the app are followed.
+5. **Authenticating to Google.** The server signs a short JWT with the Firebase service account's RSA key (RS256) and swaps it at Google's token endpoint for an OAuth access token (RFC 7523), which it reuses until 5 minutes before it expires. A 401 from FCM gets one fresh token and one retry.
+6. **Showing it.** Each message carries a title, text, an Android channel and tag (a newer one replaces an older one of the same kind), a time to live, and the app screen to open when tapped.
 
 ### Engineering details
 
-- **No third-party crypto or push library.** [`WebPushCrypto`](backend/src/main/java/com/financetracker/notification/WebPushCrypto.java) and [`VapidKeys`](backend/src/main/java/com/financetracker/notification/VapidKeys.java) use only the JDK. A unit test reproduces the worked example from RFC 8291 byte for byte, and another decrypts what the sender actually posted to a local stand-in push service.
-- **No SSRF.** The server POSTs to the endpoint a browser gives it, so endpoints must be `https`, on port 443, on Google's, Mozilla's, Apple's or Microsoft's push hosts. Anything else is refused with a 400.
-- **Dead devices clean themselves up.** A push service answering 404 or 410 means the subscription is gone, and the server deletes it.
-- **Privacy.** Logs only show the push service host and HTTP status, never the endpoint path, which identifies a browser. Messages are short and carry no account data beyond the amounts shown.
-- **Fails safe.** Without VAPID keys the app runs normally and simply offers no notifications. A key pair that doesn't match stops the server at startup instead of failing every push later.
+- **No Google library.** [`FcmServiceAccount`](backend/src/main/java/com/financetracker/notification/FcmServiceAccount.java) reads the service account and signs the JWT; [`FcmSender`](backend/src/main/java/com/financetracker/notification/FcmSender.java) gets and caches the access token and calls the FCM HTTP v1 API. Tests run both against a local stand-in for Google's token endpoint and FCM and verify the JWT signature with the public key.
+- **The key only goes to Google.** The signed request is only ever posted to `https://oauth2.googleapis.com/token`; a service account file pointing anywhere else stops the server at startup.
+- **Dead devices clean themselves up.** FCM answering `UNREGISTERED` (or a 400 about the token) means the app was uninstalled or its token replaced, and the server deletes it.
+- **Privacy.** Logs only show the HTTP status, never the device token, which FCM may echo back. Messages are short and carry no account data beyond the amounts shown.
+- **Fails safe.** Without a service account the app runs normally and sends no notifications. One that is set but unusable stops the server at startup instead of failing every notification later.
+- **History.** Until December 2026 the website was an installable PWA and the server sent Web Push itself, with message encryption (RFC 8291) and VAPID signing (RFC 8292) written on the JDK and checked against the RFC's worked example. That code is in pull requests #50–#52.
 
 ### Setting it up
 
-1. Generate a key pair for each environment (local and Render use different pairs):
-   ```bash
-   cd backend
-   java src/main/java/com/financetracker/notification/VapidKeyGenerator.java
-   ```
-2. Put `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `backend/.env` locally and in the Render dashboard. Optionally set `VAPID_SUBJECT` (a `mailto:` or `https:` contact for the push services; it defaults to `APP_BASE_URL`). The frontend needs nothing; it asks the server for the public key.
-3. Keep the private key secret, and don't change the pair later. A new pair stops every existing subscription, and people have to turn notifications on again.
-
+1. Create a Firebase project, add an Android app with the app's package name, and download `google-services.json` for the app.
+2. In Firebase console → Project settings → Service accounts, generate a private key. Put the file's contents in `FIREBASE_SERVICE_ACCOUNT` in `backend/.env` locally and in the Render dashboard: the JSON itself, or base64 of it as one line (`base64 -i key.json | tr -d '\n'`).
+3. Keep the file secret and out of the repository. If it leaks, delete that key in the Google Cloud console and make a new one; devices stay registered.
 
 ### Limits
 
-- **iPhone** only gets notifications when Fifty30 is added to the Home Screen (iOS 16.4 or later); Safari tabs can't receive them.
-- **Timing follows the free server.** Reminders go out within about 10 minutes of their time while the server is awake (the keep-alive covers roughly 08:00 to 01:05). A message is kept by the push service for a few hours if the phone is offline.
+- **Android only.** There is no iPhone app.
+- **Timing follows the free server.** Reminders go out within about 10 minutes of their time while the server is awake (the keep-alive covers roughly 08:00 to 01:05). FCM keeps a message for a few hours if the phone is offline.
 - **Budget alerts also reach the phone that logged the expense**, next to the in-app note.
 
 ## Engineering notes
@@ -149,7 +143,7 @@ The parts I would point a reviewer to:
 - **Every query is scoped to the user.** Repositories extend Spring Data's bare `Repository`, so there is no `findById` without a user id; another user's data always answers 404.
 - **Privacy-minded logging and monitoring.** No request bodies, tokens, emails or SQL parameters in logs. Sentry is off unless configured, sends no personal data, strips reset tokens from URLs, and is loaded on demand in the browser.
 - **Totals that stay right across pages.** The expense list returns the total for every match and per-day totals counted over all matches, so a day split across two pages still shows its real total. Search, type and date filters share one JPQL fragment with the CSV export.
-- **Web Push without a push library.** Message encryption (RFC 8291: ECDH on P-256, HKDF, AES-128-GCM) and the VAPID signature (RFC 8292, ES256) are written on the JDK alone and checked against the RFC's own worked example. The server only posts to known push services (no SSRF through a crafted endpoint), and every reminder first claims a row in a send log (`INSERT … ON CONFLICT DO NOTHING`), so restarts, redeploys and a sleeping free server never send the same reminder twice.
+- **Notifications without a push library.** FCM is called over plain HTTPS with a hand-signed service-account JWT, and every reminder first claims a row in a send log (`INSERT … ON CONFLICT DO NOTHING`), so restarts, redeploys and a sleeping free server never send the same reminder twice.
 - **Instant page switches without stale data.** GET answers are kept in memory for two minutes and shared between components asking at once; any change (POST/PUT/DELETE) or a new access token clears them, so edits show at once and one person's data never shows for the next. Nothing is written to browser storage.
 - **Accessibility.** 44 px touch targets and 16 px inputs (both checked by a browser test), all text at 4.5:1 contrast in both themes, colour never the only signal in charts (every chart prints its values).
 
@@ -184,7 +178,7 @@ Details, environment variables and the API overview: [backend/README.md](backend
 
 Every pull request runs everything in GitHub Actions ([ci.yml](.github/workflows/ci.yml)):
 
-- **Backend:** unit tests and integration tests against a real PostgreSQL 17 in Docker (Testcontainers), covering auth and token rotation, roll-forward races, reports, recurring expenses, safe retries, row-level security on every table, Web Push encryption (against the RFC example) and reminders run at chosen times.
+- **Backend:** unit tests and integration tests against a real PostgreSQL 17 in Docker (Testcontainers), covering auth and token rotation, roll-forward races, reports, recurring expenses, safe retries, row-level security on every table, the FCM client (against a local stand-in for Google's token endpoint and FCM) and reminders run at chosen times.
   ```bash
   cd backend && ./mvnw test
   ```
@@ -199,7 +193,7 @@ Deploys happen on every push to `main` and do not run tests, so pull requests ar
 
 | Where | What | Settings |
 | --- | --- | --- |
-| Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (push notifications), `SENTRY_DSN` |
+| Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `FIREBASE_SERVICE_ACCOUNT` (push notifications), `SENTRY_DSN` |
 | Vercel | `frontend/` | optional `VITE_SENTRY_DSN` |
 | Supabase | PostgreSQL | connect through the session pooler; Flyway runs the migrations on start |
 

@@ -555,8 +555,7 @@ class IntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated());
 
         // Notification rows too, written straight to the tables (no push service in this test).
-        jdbcTemplate.update("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, 'k', 'a')",
-                userId, "https://fcm.googleapis.com/fcm/send/" + userId);
+        jdbcTemplate.update("INSERT INTO push_devices (user_id, token) VALUES (?, ?)", userId, "fcm-token-" + userId);
         jdbcTemplate.update("INSERT INTO notification_settings (user_id) VALUES (?)", userId);
         jdbcTemplate.update("INSERT INTO notification_log (user_id, kind, period_key) VALUES (?, 'evening', '2026-11-28')",
                 userId);
@@ -570,7 +569,7 @@ class IntegrationTest extends AbstractIntegrationTest {
         assertEquals(0, countForUser("cycles", userId));
         assertEquals(0, countForUser("refresh_tokens", userId));
         assertEquals(0, countForUser("recurring_expenses", userId));
-        assertEquals(0, countForUser("push_subscriptions", userId));
+        assertEquals(0, countForUser("push_devices", userId));
         assertEquals(0, countForUser("notification_settings", userId));
         assertEquals(0, countForUser("notification_log", userId));
 
@@ -592,7 +591,7 @@ class IntegrationTest extends AbstractIntegrationTest {
                         + "AND c.relrowsecurity",
                 Integer.class);
         // users, refresh_tokens, categories, cycles, expenses, app_meta, password_reset_tokens,
-        // recurring_expenses, push_subscriptions, notification_settings, notification_log
+        // recurring_expenses, push_devices, notification_settings, notification_log
         assertEquals(11, rlsTableCount);
     }
 
