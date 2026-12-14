@@ -50,3 +50,4 @@ app.*.map.json
 # Output saved for review (flutter analyze / flutter test > file)
 /analyze.txt
 /test.txt
+/run.txt

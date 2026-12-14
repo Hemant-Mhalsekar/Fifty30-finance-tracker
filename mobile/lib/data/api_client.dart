@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_exception.dart';
@@ -86,6 +87,7 @@ class ApiClient {
       try {
         final response = await _raw('GET', '/api/ping', null, timeout: const Duration(seconds: 20));
         if (response.statusCode == 200) return ServerState.up;
+        if (kDebugMode) debugPrint('Ping answered HTTP ${response.statusCode}');
         networkErrors = 0;
       } on ApiException catch (e) {
         // Two network errors in a row: no internet, rather than a sleeping server.
@@ -170,7 +172,9 @@ class ApiClient {
   Future<http.Response> _raw(String method, String path, Object? body,
       {bool authorized = false, Duration timeout = _timeout}) async {
     final request = http.Request(method, Uri.parse('$baseUrl$path'))
-      ..headers['Accept'] = 'application/json';
+      // JSON first, but anything else too: /api/ping answers plain text "ok", and a strict
+      // "application/json" there gets 406 Not Acceptable.
+      ..headers['Accept'] = 'application/json, */*;q=0.5';
     if (authorized && _accessToken != null) request.headers['Authorization'] = 'Bearer $_accessToken';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json; charset=utf-8';
@@ -178,12 +182,10 @@ class ApiClient {
     }
     try {
       return await http.Response.fromStream(await _http.send(request).timeout(timeout)).timeout(timeout);
-    } on TimeoutException {
-      throw const ApiException(0, noConnectionMessage);
-    } on http.ClientException {
-      throw const ApiException(0, noConnectionMessage);
-    } on Exception {
-      // SocketException, HandshakeException and friends from dart:io.
+    } on Exception catch (e) {
+      // TimeoutException, ClientException, SocketException, HandshakeException and friends.
+      // Debug builds say which one in the log (never the body or headers, which hold tokens).
+      if (kDebugMode) debugPrint('API $method $path failed: ${e.runtimeType}: $e');
       throw const ApiException(0, noConnectionMessage);
     }
   }

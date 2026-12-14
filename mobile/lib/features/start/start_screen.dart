@@ -16,7 +16,7 @@ class StartScreen extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
 
     final Widget body = switch (session) {
-      ServerUnavailable(:final offline) => Column(
+      ServerUnavailable(:final offline, :final detail) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(offline ? "You're offline." : 'Could not reach the server.',
@@ -28,6 +28,10 @@ class StartScreen extends ConsumerWidget {
                   : 'Check your connection and try again. The free server can take up to 3 minutes to wake up.',
               style: TextStyle(color: p.muted),
             ),
+            if (detail != null) ...[
+              const SizedBox(height: 8),
+              Text('Error: $detail', style: TextStyle(color: p.muted, fontSize: 12)),
+            ],
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () => ref.read(sessionProvider.notifier).start(),
