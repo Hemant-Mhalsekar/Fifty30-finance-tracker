@@ -1,0 +1,66 @@
+# Builds the Android app on GitHub and publishes the APK as a release, so it can be installed on a
+# phone straight from the Releases page (no cable or emulator needed).
+#
+# To release: tag a commit `app-v<version>` and push the tag, for example
+#   git tag app-v0.1.0 && git push origin app-v0.1.0
+# "Run workflow" on the Actions tab builds the same APK as a downloadable artifact, without a release.
+name: Android release
+
+on:
+  push:
+    tags: ['app-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Build and publish the APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v6
+
+      # The Android build (Gradle) needs a JDK; Flutter brings its own Dart.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      # Signed with a debug key for now (see mobile/README.md): fine for installing on your own
+      # phone, not for the Play Store.
+      - name: Build the release APK
+        run: flutter build apk --release
+
+      - name: Keep the APK with the run
+        uses: actions/upload-artifact@v6
+        with:
+          name: fifty30-apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
+
+      - name: Publish a GitHub release with the APK
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="fifty30-${GITHUB_REF_NAME#app-}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" \
+            --title "Fifty30 for Android ${GITHUB_REF_NAME#app-}" \
+            --prerelease \
+            --notes "Open this page on your Android phone, tap $apk to download it, then open it to install (allow installs from your browser when Android asks). Uninstall the previous version first: each build is signed with a new key for now."
