@@ -1,12 +1,9 @@
 package com.financetracker.notification;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,72 +15,55 @@ import org.springframework.web.server.ResponseStatusException;
 import com.financetracker.ratelimit.RateLimiter;
 
 /**
- * Push subscriptions, per-person notification settings, and sending. Sending never throws and
- * never holds a transaction open while it waits on a push service.
+ * App installations that get notifications, per-person notification settings, and sending.
+ * Sending never throws and never holds a transaction open while it waits on FCM.
  */
 @Service
 public class NotificationService {
 
     static final int MAX_DEVICES = 10;
 
-    // The server POSTs to the endpoint a browser gives it, so only real push services are
-    // accepted; anything else could point the server at an internal address.
-    private static final Set<String> PUSH_HOSTS =
-            Set.of("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com");
-    private static final List<String> PUSH_HOST_SUFFIXES = List.of(".notify.windows.com", ".push.apple.com");
+    // FCM registration tokens are long strings of these characters; anything else is junk.
+    private static final Pattern DEVICE_TOKEN = Pattern.compile("[A-Za-z0-9_:-]{20,4096}");
 
     public record SendResult(int devices, int delivered) {
     }
 
-    private final PushSubscriptionRepository subscriptions;
+    private final PushDeviceRepository devices;
     private final NotificationSettingsRepository settings;
     private final PushSender sender;
     private final RateLimiter rateLimiter;
     private final TransactionTemplate transaction;
 
-    public NotificationService(PushSubscriptionRepository subscriptions, NotificationSettingsRepository settings,
+    public NotificationService(PushDeviceRepository devices, NotificationSettingsRepository settings,
             PushSender sender, RateLimiter rateLimiter, PlatformTransactionManager transactionManager) {
-        this.subscriptions = subscriptions;
+        this.devices = devices;
         this.settings = settings;
         this.sender = sender;
         this.rateLimiter = rateLimiter;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    public Optional<String> publicKey() {
-        return sender.publicKey();
+    /** Whether this server can send at all (it has Firebase credentials). */
+    public boolean enabled() {
+        return sender.enabled();
     }
 
     @Transactional
-    public void subscribe(UUID userId, String endpoint, String p256dh, String auth) {
+    public void registerDevice(UUID userId, String token) {
         requireEnabled();
-        String checkedEndpoint = checkEndpoint(endpoint);
-        byte[] publicKey;
-        byte[] secret;
-        try {
-            publicKey = WebPushCrypto.encode(WebPushCrypto.publicKey(WebPushCrypto.fromBase64Url(p256dh)));
-            secret = WebPushCrypto.fromBase64Url(auth);
-        } catch (IllegalArgumentException | NullPointerException e) {
-            throw invalidKeys();
-        }
-        if (secret.length != WebPushCrypto.AUTH_SECRET_LENGTH) {
-            throw invalidKeys();
-        }
-        if (subscriptions.upsert(userId, checkedEndpoint, WebPushCrypto.base64Url(publicKey),
-                WebPushCrypto.base64Url(secret)) == 0) {
-            // The account was deleted while the token was still valid.
+        String checked = checkToken(token);
+        if (devices.upsert(userId, checked) == 0) {
+            // The account was deleted while the access token was still valid.
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unauthorized");
         }
-        subscriptions.keepNewest(userId, MAX_DEVICES);
+        devices.keepNewest(userId, MAX_DEVICES);
     }
 
-    // Only removes this user's own row; an unknown endpoint is already "off", so no error.
+    // Only removes this user's own row; an unknown token is already "off", so no error.
     @Transactional
-    public void unsubscribe(UUID userId, String endpoint) {
-        if (endpoint == null || endpoint.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Endpoint is required");
-        }
-        subscriptions.deleteByEndpointAndUser(endpoint.trim(), userId);
+    public void removeDevice(UUID userId, String token) {
+        devices.deleteByTokenAndUser(checkToken(token), userId);
     }
 
     @Transactional(readOnly = true)
@@ -108,7 +88,7 @@ public class NotificationService {
     public SendResult sendTest(UUID userId) {
         requireEnabled();
         rateLimiter.consume("push-test", userId.toString(), 5, Duration.ofMinutes(10));
-        if (subscriptions.countByUserId(userId) == 0) {
+        if (devices.countByUserId(userId) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Turn on notifications on a device first");
         }
         return sendToUser(userId, new PushMessage("Notifications are on",
@@ -121,58 +101,40 @@ public class NotificationService {
      * Returns how many accepted it; failures are logged by the sender, never thrown.
      */
     public SendResult sendToUser(UUID userId, PushMessage message) {
-        List<PushSubscription> devices = subscriptions.findAllByUserId(userId);
+        List<PushDevice> found = devices.findAllByUserId(userId);
         int delivered = 0;
-        for (PushSubscription device : devices) {
+        for (PushDevice device : found) {
             PushSender.Delivery result;
             try {
-                result = sender.send(device.target(), message);
+                result = sender.send(device.getToken(), message);
             } catch (RuntimeException e) {
-                // A stored key that no longer parses, or a bug: one device never stops the others.
+                // A bug or a signing failure: one device never stops the others.
                 result = PushSender.Delivery.FAILED;
             }
             if (result == PushSender.Delivery.DELIVERED) {
                 delivered++;
             } else if (result == PushSender.Delivery.GONE) {
-                transaction.executeWithoutResult(status -> subscriptions.deleteGone(device.getEndpoint()));
+                transaction.executeWithoutResult(status -> devices.deleteGone(device.getToken()));
             }
         }
-        return new SendResult(devices.size(), delivered);
+        return new SendResult(found.size(), delivered);
     }
 
     private void requireEnabled() {
-        if (sender.publicKey().isEmpty()) {
+        if (!sender.enabled()) {
             // 409 rather than 503: the server is fine, this feature is just not configured.
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Notifications are not set up on this server");
         }
     }
 
-    static String checkEndpoint(String endpoint) {
-        if (endpoint == null || endpoint.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Endpoint is required");
+    static String checkToken(String token) {
+        if (token == null || token.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Device token is required");
         }
-        String trimmed = endpoint.trim();
-        URI uri;
-        try {
-            uri = new URI(trimmed);
-        } catch (URISyntaxException e) {
-            throw unsupported();
-        }
-        String host = uri.getHost();
-        boolean knownHost = host != null
-                && (PUSH_HOSTS.contains(host) || PUSH_HOST_SUFFIXES.stream().anyMatch(host::endsWith));
-        if (trimmed.length() > 2048 || !"https".equals(uri.getScheme()) || uri.getUserInfo() != null
-                || (uri.getPort() != -1 && uri.getPort() != 443) || !knownHost) {
-            throw unsupported();
+        String trimmed = token.trim();
+        if (!DEVICE_TOKEN.matcher(trimmed).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid device token");
         }
         return trimmed;
-    }
-
-    private static ResponseStatusException unsupported() {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "This push service is not supported");
-    }
-
-    private static ResponseStatusException invalidKeys() {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid subscription keys");
     }
 }

@@ -44,13 +44,11 @@ app:
     brevo-api-key: ${BREVO_API_KEY:}
     from-address: ${MAIL_FROM_ADDRESS:}
     from-name: Fifty30
-  # Push notifications (NotificationConfig). Without both keys the app runs and offers none.
-  # Make a pair with: java backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java
+  # Push notifications through Firebase Cloud Messaging (NotificationConfig). Without the
+  # service account the app runs and sends none. The value is the service account JSON from
+  # Firebase (Project settings > Service accounts), as JSON or base64 of it.
   push:
-    vapid-public-key: ${VAPID_PUBLIC_KEY:}
-    vapid-private-key: ${VAPID_PRIVATE_KEY:}
-    # Who push services contact if this server misbehaves (RFC 8292): a mailto: or the site's URL.
-    vapid-subject: ${VAPID_SUBJECT:${app.base-url}}
+    fcm-service-account: ${FIREBASE_SERVICE_ACCOUNT:}
   # Reminder timer (ReminderJobs). Off only in tests, which pick the time themselves.
   reminders:
     scheduled: true

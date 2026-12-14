@@ -1,29 +1,21 @@
 package com.financetracker.auth;
 
-import java.time.Clock;
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 import com.financetracker.ratelimit.AuthRateLimits;
-import com.financetracker.user.DisplayNames;
-import com.financetracker.user.User;
-import com.financetracker.user.UserRepository;
 import com.financetracker.web.ApiExceptionHandler.ApiError;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,29 +31,22 @@ public class AuthController {
 
     private static final String REFRESH_COOKIE = "refresh_token";
 
-    private final UserRepository users;
-    private final PasswordEncoder passwordEncoder;
+    private final AuthService authService;
     private final TokenService tokenService;
     private final RefreshTokenService refreshTokenService;
     private final boolean cookieSecure;
     private final AuthRateLimits rateLimits;
     private final PasswordResetService passwordResetService;
-    private final Clock clock;
-    // Used for unknown emails so login takes about as long whether or not the email exists.
-    private final String dummyHash;
 
-    public AuthController(UserRepository users, PasswordEncoder passwordEncoder, TokenService tokenService,
-            RefreshTokenService refreshTokenService, @Value("${app.cookie.secure}") boolean cookieSecure,
-            AuthRateLimits rateLimits, PasswordResetService passwordResetService, Clock clock) {
-        this.users = users;
-        this.passwordEncoder = passwordEncoder;
+    public AuthController(AuthService authService, TokenService tokenService, RefreshTokenService refreshTokenService,
+            @Value("${app.cookie.secure}") boolean cookieSecure, AuthRateLimits rateLimits,
+            PasswordResetService passwordResetService) {
+        this.authService = authService;
         this.tokenService = tokenService;
         this.refreshTokenService = refreshTokenService;
         this.cookieSecure = cookieSecure;
         this.rateLimits = rateLimits;
         this.passwordResetService = passwordResetService;
-        this.clock = clock;
-        this.dummyHash = passwordEncoder.encode("not-a-real-password");
     }
 
     @Operation(summary = "Create an account",
@@ -70,23 +55,10 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<TokenResponse> register(
             @Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
-        rateLimits.checkRegister(httpRequest);
-        String name = DisplayNames.normalize(request.name());
-        if (users.existsByEmail(request.email())) {
-            throw emailTaken();
-        }
-        User user;
-        try {
-            // Flush now so a simultaneous duplicate registration fails here, not after the response.
-            User created = new User(request.email(), passwordEncoder.encode(request.password()));
-            created.setDisplayName(name);
-            user = users.saveAndFlush(created);
-        } catch (DataIntegrityViolationException e) {
-            throw emailTaken();
-        }
+        UUID userId = authService.register(request, httpRequest);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(user.getId())).toString())
-                .body(new TokenResponse(tokenService.createAccessToken(user.getId())));
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(userId)).toString())
+                .body(new TokenResponse(tokenService.createAccessToken(userId)));
     }
 
     @Operation(summary = "Log in",
@@ -95,30 +67,10 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-        // Before the password check, so a blocked attempt costs no BCrypt work.
-        rateLimits.checkLogin(httpRequest, request.email());
-        User user = users.findByEmail(request.email()).orElse(null);
-        String hash = user != null ? user.getPasswordHash() : dummyHash;
-        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
-
-        // Same response for unknown email and wrong password.
-        if (user == null || !passwordMatches) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
-        }
-
-        // An account past its deletion time is gone, even if the hourly job has not run yet
-        // (the free server sleeps). Before that time, logging in keeps the account.
-        boolean restored = false;
-        if (user.getDeletionScheduledAt() != null) {
-            if (!user.getDeletionScheduledAt().isAfter(OffsetDateTime.now(clock))) {
-                users.deleteScheduledUpTo(OffsetDateTime.now(clock));
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
-            }
-            restored = users.cancelDeletion(user.getId()) == 1;
-        }
+        AuthService.LoggedIn user = authService.login(request, httpRequest);
         return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(user.getId())).toString())
-                .body(new TokenResponse(tokenService.createAccessToken(user.getId()), restored));
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(user.userId())).toString())
+                .body(new TokenResponse(tokenService.createAccessToken(user.userId()), user.accountRestored()));
     }
 
     // Always 202 with no body, whether or not the email has an account, so it reveals nothing.
@@ -189,9 +141,5 @@ public class AuthController {
                 .secure(cookieSecure)
                 .sameSite("Strict")
                 .path("/api/auth");
-    }
-
-    private static ResponseStatusException emailTaken() {
-        return new ResponseStatusException(HttpStatus.CONFLICT, "Unable to register with these details");
     }
 }

@@ -1,0 +1,3201 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8b2ba05..886d5d7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -47,7 +47,7 @@
+ - APP_BASE_URL (frontend address for email links; production https://fifty30-finance-tracker.vercel.app; default http://localhost:5173)
+ - Optional: BREVO_API_KEY and MAIL_FROM_ADDRESS (a Brevo-verified sender). Without both, MailConfig uses DisabledEmailSender: the app runs, no email is sent.
+ - Optional: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE (overrides the yml default)
+-- Optional (28 Nov 2026): VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (push notifications, base64url P-256; generate per environment with java backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java; both unset = DisabledPushSender, notifications off; a mismatched or malformed pair stops startup; rotating them kills every subscription), VAPID_SUBJECT (mailto: or https:, default APP_BASE_URL). Add them on Render BEFORE merging the notifications branch.
++- Optional (14 Dec 2026): FIREBASE_SERVICE_ACCOUNT = the Firebase service account JSON (Project settings > Service accounts > Generate new private key), raw or base64 on one line. Unset = DisabledPushSender, notifications off; set but unusable (bad JSON, not service_account, missing fields, key not PKCS#8 RSA, token_uri not https://oauth2.googleapis.com/token, odd project_id) stops startup. Secret. Replaced VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT, which can be deleted from Render after the FCM branch is deployed.
+ - Optional (18 Nov 2026): SENTRY_DSN and SENTRY_ENVIRONMENT (default production) on Render for backend error monitoring; VITE_SENTRY_DSN (and optional VITE_SENTRY_ENVIRONMENT) in Vercel for the frontend (build-time, so redeploy after setting). Unset = no monitoring. A DSN is not a secret in the browser, but keep it out of the repo anyway.
+ - Set them in backend/.env locally (gitignored) and in the Render dashboard. Add a variable on Render BEFORE pushing code that needs it (a missing JWT_SECRET once crashed a deploy).
+ - application.yml also sets: ddl-auto validate, open-in-view false, Flyway on, server.port ${PORT:8080}, spring.jackson.deserialization.accept-float-as-int false.
+@@ -70,6 +70,7 @@
+ - V14 (branch feature/final-touches, 27 Nov 2026; applied when that branch is deployed): recurring_expenses.frequency text NOT NULL default 'MONTHLY' (WEEKLY/MONTHLY/YEARLY), day_of_week smallint null 1..7 (ISO, 1 = Monday), month_of_year smallint null 1..12, day_of_month now nullable; recurring_expenses_schedule_check allows only the fields of the frequency (WEEKLY day_of_week; MONTHLY day_of_month; YEARLY month_of_year + day_of_month).
+ - V15 (branch feature/notifications, 28 Nov 2026; applied when that branch is deployed): push_subscriptions(id, user_id fk cascade, endpoint text UNIQUE 1..2048, p256dh text, auth text (base64url), subscribed_at; index user_id; RLS on); notification_settings(user_id pk fk cascade, recurring_due, evening_reminder, budget_alerts, cycle_summary booleans NOT NULL default true; no row = all on; RLS on).
+ - V16 (branch feature/notifications-2, 28 Nov 2026; applied when deployed): notification_log(user_id fk cascade, kind text 1..40, period_key text 1..40, sent_at default now(); PK (user_id, kind, period_key); index sent_at; RLS on). Rows older than 90 days are deleted by the reminder run.
++- V17 (branch feature/app-backend, 14 Dec 2026): DROP TABLE push_subscriptions (the website stopped subscribing); push_devices(id, user_id fk cascade, token text UNIQUE 1..4096 (FCM registration token), registered_at default now(); index user_id; RLS on). Table count stays 11.
+ - V12 (branch feature/split-bonus-balance, 19 Nov 2026; reaches the live database when that branch is deployed, after which V1 to V12 are applied): cycles.bonus_paise bigint NOT NULL default 0 (0..1,000,000,000); cycles_paise_total_check now needs + wants + savings = salary_paise + bonus_paise; users.opening_balance_paise bigint null (0..100,000,000,000).
+ 
+ ## Domain rules
+@@ -97,7 +98,7 @@
+ - History (18 Nov 2026): GET /api/cycles/history?date=YYYY-MM-DD (optional, default today)&count=1..12 (default 6) -> [{cycle, needsSpentPaise, wantsSpentPaise, investedPaise, savedPaise}] oldest first, ending with the stored cycle containing the date (404 if none; 400 "Count must be between 1 and 12"; rolls forward first, 409 before onboarding). Totals come from ONE query joining expenses to cycles by date range (ExpenseRepository.sumByCycle, JPQL entity join); cycles via findByUserIdAndPeriodStartLessThanEqualOrderByPeriodStartDesc with Limit.
+ 
+ - Account deletion (18 Nov 2026, owner chose password re-entry and a 7-day grace period): POST /api/account/deletion {password} -> 202 {deleteAfter} (now + 7 days, IST offset). Checks the login rate limits first, then BCrypt; wrong password = 400 "Password is incorrect" (deliberately not 401, which the app reads as logged out); missing = 400 "Password is required". Sets users.deletion_scheduled_at and revokes every refresh token. Login during the grace period cancels it (UserRepository.cancelDeletion, one conditional UPDATE) and returns TokenResponse.accountRestored = true; login after the deadline deletes due accounts and answers the normal 401. account/AccountDeletionJob deletes due accounts 7 minutes after start and then hourly (fixed delay) with one JPQL bulk DELETE on users; the database cascades to every user table; logs only the count. Frontend: Settings > Delete account (opens a password form, "Delete my account" / "Keep my account"); on success the app removes that user's waiting offline expenses, forgets the remembered user, logs out and shows the deletion date above the login form; a login that cancels it shows "Welcome back. Your account will not be deleted." (AppShell flash with OK). e2e/account-deletion.spec.ts (2 tests), AccountDeletionIntegrationTest (3).
+-- Reset data (13 Dec 2026, branch feature/reset-data, owner: keep the account, ask for the password): POST /api/account/reset {password} -> 204. Same password check and login rate limits as deletion (AccountService.checkPassword; 400 "Password is required" / "Password is incorrect", 429). Locks the user row (findByIdForUpdate), then deletes the user's rows in expenses, recurring_expenses, categories, cycles and notification_log (children first; JdbcTemplate in the same transaction) and sets pay_day, pending_pay_day, pending_pay_day_from and opening_balance_paise to NULL, so /api/me has payDay null and the app shows onboarding, which seeds the default categories again. Kept: users row, name/showName, password, refresh tokens (no sign-out), push_subscriptions, notification_settings, password_reset_tokens. Frontend: Settings > Reset data (PasswordConfirmCard shared with Delete account; "Reset data…", "Reset everything" / "Keep my data"); App.handleDataReset removes that user's waiting offline expenses, the remembered categories and the icon badge, reloads /api/me and goes to /onboarding. Another device left open sees 409 "Complete setup first" until it reloads. Tests: ResetDataIntegrationTest (2), e2e/reset-data.spec.ts (2).
++- Reset data (13 Dec 2026, branch feature/reset-data, owner: keep the account, ask for the password): POST /api/account/reset {password} -> 204. Same password check and login rate limits as deletion (AccountService.checkPassword; 400 "Password is required" / "Password is incorrect", 429). Locks the user row (findByIdForUpdate), then deletes the user's rows in expenses, recurring_expenses, categories, cycles and notification_log (children first; JdbcTemplate in the same transaction) and sets pay_day, pending_pay_day, pending_pay_day_from and opening_balance_paise to NULL, so /api/me has payDay null and the app shows onboarding, which seeds the default categories again. Kept: users row, name/showName, password, refresh tokens (no sign-out), push_devices, notification_settings, password_reset_tokens. Frontend: Settings > Reset data (PasswordConfirmCard shared with Delete account; "Reset data…", "Reset everything" / "Keep my data"); App.handleDataReset removes that user's waiting offline expenses, the remembered categories and the icon badge, reloads /api/me and goes to /onboarding. Another device left open sees 409 "Complete setup first" until it reloads. Tests: ResetDataIntegrationTest (2), e2e/reset-data.spec.ts (2).
+ - API docs (18 Nov 2026, branch feature/api-docs, owner chose public): springdoc serves Swagger UI at /api/docs (redirects to the UI files under /api/...) and the OpenAPI JSON at /api/docs/openapi, all under /api so the Vercel proxy serves them. SecurityConfig permits GET /api/docs, /api/docs/**, /api/swagger-ui/** only. config/OpenApiConfig: info text (paise, dates, errors, how to Authorize), server url "/" (relative, so Try it out goes through Vercel, not the Render host the backend sees), global bearerAuth requirement, an OpenApiCustomizer that removes it from /api/auth/*, /api/ping and /api/health, and the tag order. Controllers carry @Tag and an @Operation summary per endpoint; keep them when adding endpoints. persist-authorization is off (the pasted token is not kept in the browser). Responses (19 Nov 2026): config/ApiResponsesConfig holds one table, DOCS, keyed "METHOD /path", with each endpoint's real success code (201/202/204, not springdoc's blanket 200) and its 400/404/409/429/503 messages; an OpenApiCustomizer writes them out with an ApiError schema and an example, and adds the shared ones itself (400 "Malformed request body" for a body, "Invalid value for parameter 'x'" for typed parameters, 401 "Missing or invalid access token" on non-public endpoints, Retry-After on 429). springdoc.default-produces-media-type is application/json (export overridden to text/csv). A NEW ENDPOINT OR ERROR MESSAGE MUST BE ADDED TO DOCS: ApiDocsIntegrationTest fails when an endpoint is missing from the table or an entry no longer matches one. ApiDocsIntegrationTest (3).
+ - Redesign data (18 Nov 2026, branch feature/redesign): GET /api/me also returns name (null until given). PUT /api/settings/name {name} -> {name}; user/DisplayNames.normalize strips, collapses spaces, blank = null, max 50 code points (400 "Name must be at most 50 characters"), control characters 400; UserRepository.updateDisplayName is one UPDATE. POST /api/onboarding takes an optional name (checked before onboarding, saved after; the app no longer sends it since names are asked at sign-up). ExpenseView has createdAt (Expense.createdAt is @Generated, so Hibernate reads the DB default back after insert and a new expense already has it). GET /api/expenses and /export take type (BudgetType; bad value 400) and q (description contains, case-insensitive; max 100 chars else 400 "Search must be at most 100 characters"); expense/ExpenseFilter builds the filter (dates default 1900-01-01..9999-12-31, from > to 400) and a lower-case LIKE pattern with ! as the escape character (backslash clashes with HQL string escapes). ExpenseRepository.search/searchAll/sumFiltered/sumByDayIn share one JPQL FILTERED fragment with nullable parameters. ExpensePage adds totalPaise (every match) and dayTotals [{date, totalPaise}] for the dates on the page, newest first, counted over every match (a day split across pages still adds up); both are skipped (0, []) for an empty page. Tests: RedesignDataIntegrationTest (2), ExpenseFilterTest (2), DisplayNamesTest (3), ExpenseServiceTest search length.
+ - Name at sign-up (18 Nov 2026, branch feature/name-at-signup, owner chose required + hide-but-keep): POST /api/auth/register requires name (@NotBlank "Name is required", then DisplayNames.normalize, checked after the register rate limit). GET /api/me also returns showName. PUT /api/settings/name {name, showName?} -> {name, showName}; showName left out keeps the setting; false greets without the name but keeps it. Frontend: AuthForm register mode has "Your name" (required, given-name), onboarding no longer asks, Settings Profile has a role="switch" checkbox "Show my name in the greeting" (the invisible input covers the row for a 44px target) and one Save, Dashboard uses the name only when showName. Onboarding still accepts an optional name in the API (unused by the app). Tests: RedesignDataIntegrationTest.nameIsRequiredAtSignUpAndCanBeHiddenWithoutLosingIt; every register call in the integration tests now sends a name; e2e sign-up test and settings hide/show test.
+@@ -110,11 +111,13 @@
+ - Split, bonus, opening balance (19 Nov 2026, branch feature/split-bonus-balance): PUT /api/cycles/current/split {split: BALANCED|HIGH_RENT|SAVER|LOW_COST} -> CycleView; PUT /api/cycles/current/bonus {bonusPaise 0..1,000,000,000} -> CycleView (0 removes it); PUT /api/settings/opening-balance {openingBalancePaise 0..100,000,000,000 or null} -> {openingBalancePaise}. POST /api/onboarding also takes optional split and openingBalancePaise. GET /api/me returns openingBalancePaise. Reports and history count saved against income (salary + bonus). Split and bonus give 409 before onboarding; opening balance does not. SplitBonusBalanceIntegrationTest (3).
+ - Recurring expenses (V6, frequencies V14): GET /api/recurring-expenses -> [{id, categoryId, type|null, amountPaise, description, frequency, dayOfMonth|null, dayOfWeek|null, monthOfYear|null, nextDueDate, paused, due}] due first; POST (201) {categoryId, type?, amountPaise, description, frequency? (default MONTHLY), dayOfMonth | dayOfWeek | monthOfYear+dayOfMonth} (400 "Day of week must be between 1 (Monday) and 7 (Sunday)", "Month must be between 1 and 12", "That month does not have this day"); PUT /{id} full replace plus paused; DELETE /{id} (204, keeps logged expenses); POST /{id}/confirm {dueDate, amountPaise, expenseDate?} -> 201 {expense, recurring}; POST /{id}/skip {dueDate} -> recurring. 409 when dueDate is not the waiting one, paused, or not due yet.
+ 
+-- Notifications (28 Nov 2026, branch feature/notifications, owner: Android, Web Push, "write the best code"; NO third-party push library): notification/WebPushCrypto = RFC 8291 aes128gcm on the JDK (ECDH P-256, HKDF-SHA-256, AES-128-GCM; explicit on-curve check because KeyFactory accepts any point; max plaintext 3993 bytes so the body stays within 4096), verified against the RFC 8291 example; VapidKeys = RFC 8292 ES256 JWT (SHA256withECDSAinP1363Format gives raw R||S), aud = push service origin, exp 12 h, header "vapid t=..., k=..."; parse() checks the pair signs/verifies together. WebPushSender (JDK HttpClient): POST with Content-Encoding aes128gcm, TTL, Urgency, Topic (= tag, max 32 base64url chars); 2xx DELIVERED, 404/410 GONE, else FAILED; logs host + status only (the endpoint path identifies a browser). PushSender interface, DisabledPushSender, NotificationConfig. NotificationService: endpoints only https on known push hosts (fcm.googleapis.com, updates.push.services.mozilla.com, web.push.apple.com, *.notify.windows.com, *.push.apple.com; no userinfo, port 443) because the server POSTs to them (SSRF); keys validated (65-byte on-curve point, 16-byte auth); upsert ON CONFLICT (endpoint) moves a shared browser to whoever subscribed last; keeps the 10 newest devices per user; sendToUser never throws, never holds a transaction while sending, deletes GONE subscriptions. API: GET /api/notifications/key {publicKey|null}; POST /subscribe {endpoint, keys{p256dh, auth}} 204 (400 "Endpoint is required" / "This push service is not supported" / "Invalid subscription keys"; 409 "Notifications are not set up on this server", 409 not 503 because 5xx ResponseStatusExceptions become 500 in ApiExceptionHandler); POST /unsubscribe {endpoint} 204 (own rows only, unknown = no error); POST /test 202 {devices, delivered} (409 "Turn on notifications on a device first", 5 per 10 min per user); GET/PUT /settings {recurringDue, eveningReminder, budgetAlerts, cycleSummary} (PUT needs all four, 400 "All four settings are required"). Tests: WebPushCryptoTest (RFC vector, round trip, bad keys), VapidKeysTest, WebPushSenderTest (local com.sun.net.httpserver stand-in; decrypts what was sent with test-only PushDecryption), NotificationIntegrationTest (capturing PushSender; 5 tests). Frontend: push.ts (pushState unsupported/unavailable/denied/off/on, enablePush from a tap, disablePush server first then browser, syncPush on every start re-sends the subscription and resubscribes if the server key changed), components/NotificationsCard in Settings (device switch, Send a test, four kind switches saved at once with revert on error), App calls syncPush when ready and stops push on logout/reset/deletion (max 3 s); public/sw.js push (shows title/body, icon-192, monochrome badge-96.png, tag, only in-app paths) and notificationclick (focus an open window and navigate, else open one). The SW is production-only, so dev/e2e show "not available". Tests: push.test.ts (5), e2e notifications.spec.ts. Step 2 (28 Nov 2026, branch feature/notifications-2): notification/Reminders + ReminderJobs + ReminderQueries (JdbcTemplate). ReminderJobs.run every 10 min (fixed delay, initial 2 min; app.reminders.scheduled=false in tests, which call Reminders.runDue(ZonedDateTime) themselves) and ReminderQueries.forgetSentBefore(90 days). Windows in IST, nothing after 23:30: recurring due from 09:00 (only when a payment's next_due_date is today; one payment "Rent is due today" + amount, several "3 payments are due" + names; url /recurring), new cycle from 09:00 (current cycle starts today and a cycle ended yesterday, so never for the very first cycle; plan amounts + "Did your salary change?"; url /), Sunday summary from 19:00 (Mon..Sun needs+wants and count, left for the cycle; url /reports?view=trends&by=weeks), evening reminder from 21:00 only if no expense was CREATED since IST midnight (url /add). Budget alerts: ExpenseService publishes expense/ExpenseCreated (new rows only, not clientId replays; ExpenseService now takes ApplicationEventPublisher); ReminderJobs.onExpenseCreated is a @TransactionalEventListener (after commit) that runs Reminders.afterExpense on a virtual thread: needs/wants only, expense dated in the current cycle, crossed 80% (near) or 100% (reached), once per level per cycle. Recipients = onboarded users with a subscription and that kind on (no settings row = on). Every send claims (user, kind, period) in notification_log first; if no device accepted it the claim is released so the next run retries. Rupees.format = Indian grouping. Tests: ReminderIntegrationTest (5, capturing sender, chosen times), RupeesTest (2).
++- Notifications, FCM (14 Dec 2026, branch feature/app-backend, owner: replace Web Push with FCM, JDK only, no Google library; the Web Push code of 28 Nov 2026 (WebPushCrypto RFC 8291, VapidKeys RFC 8292, WebPushSender, push_subscriptions) was deleted, it lives in PRs #50-#52): notification/FcmServiceAccount (record projectId, clientEmail, PrivateKey, tokenUri; parse() reads raw JSON or base64, checks type service_account, required fields, project_id [a-z0-9-]{4,40}, token_uri must be Google's, PKCS#8 RSA key test-signed at startup; toString hides everything but the project id; signedAssertion = RS256 JWT {iss, scope firebase.messaging, aud token_uri, iat, exp +3600}). FcmSender (JDK HttpClient): RFC 7523 jwt-bearer grant to the token endpoint, access token cached until 5 min before expiry (synchronized), POST https://fcm.googleapis.com/v1/projects/{id}/messages:send with {message:{token, notification{title, body}, data{url, tag?}, android{priority HIGH|NORMAL, ttl "Ns", collapse_key=tag, notification{channel_id "reminders", tag}}}}; a 401 gets one fresh token and one retry; 2xx DELIVERED, 404 or "UNREGISTERED" or a 400 mentioning "registration token" GONE, else FAILED; logs only the status (FCM can echo the token). PushSender.send(deviceToken, message) + enabled(). NotificationConfig: FcmSender when app.push.fcm-service-account (FIREBASE_SERVICE_ACCOUNT) is set, else DisabledPushSender. PushDevice + PushDeviceRepository (native upsert ON CONFLICT (token) moves a shared phone to whoever registered last; keepNewest 10; deleteByTokenAndUser; deleteGone). NotificationService: device tokens must match [A-Za-z0-9_:-]{20,4096} (400 "Device token is required" / "Invalid device token"); sendToUser unchanged in spirit (never throws, no transaction while sending, deletes GONE devices). API: GET /api/notifications/status {enabled}; POST /devices {token} 204 (409 "Notifications are not set up on this server"); POST /devices/remove {token} 204 (own rows only, unknown = no error); POST /test, GET/PUT /settings unchanged. PushMessage.Urgency is LOW/NORMAL/HIGH only. Tests: FcmSenderTest (local HttpServer stand-in for the token endpoint and FCM; verifies the JWT signature with the public key, message shape, token reuse, 401 renew once, error mapping, unreachable), FcmServiceAccountTest, NotificationIntegrationTest (5, capturing sender), ReminderIntegrationTest registers devices. Step 2 (28 Nov 2026, branch feature/notifications-2): notification/Reminders + ReminderJobs + ReminderQueries (JdbcTemplate). ReminderJobs.run every 10 min (fixed delay, initial 2 min; app.reminders.scheduled=false in tests, which call Reminders.runDue(ZonedDateTime) themselves) and ReminderQueries.forgetSentBefore(90 days). Windows in IST, nothing after 23:30: recurring due from 09:00 (only when a payment's next_due_date is today; one payment "Rent is due today" + amount, several "3 payments are due" + names; url /recurring), new cycle from 09:00 (current cycle starts today and a cycle ended yesterday, so never for the very first cycle; plan amounts + "Did your salary change?"; url /), Sunday summary from 19:00 (Mon..Sun needs+wants and count, left for the cycle; url /reports?view=trends&by=weeks), evening reminder from 21:00 only if no expense was CREATED since IST midnight (url /add). Budget alerts: ExpenseService publishes expense/ExpenseCreated (new rows only, not clientId replays; ExpenseService now takes ApplicationEventPublisher); ReminderJobs.onExpenseCreated is a @TransactionalEventListener (after commit) that runs Reminders.afterExpense on a virtual thread: needs/wants only, expense dated in the current cycle, crossed 80% (near) or 100% (reached), once per level per cycle. Recipients = onboarded users with a subscription and that kind on (no settings row = on). Every send claims (user, kind, period) in notification_log first; if no device accepted it the claim is released so the next run retries. Rupees.format = Indian grouping. Tests: ReminderIntegrationTest (5, capturing sender, chosen times), RupeesTest (2).
++
++- App sign-in (14 Dec 2026, branch feature/app-backend, owner: separate endpoints): auth/AuthService holds register and password login (moved out of AuthController unchanged: rate limits, dummy hash, deletion grace/restore). auth/AppAuthController /api/auth/app: POST /register (201) and /login (200) -> AppTokenResponse {accessToken, refreshToken, accountRestored}, no cookie; POST /refresh {refreshToken} -> new pair (same rotate(): rotation, 2-minute single retry grace, reuse = revoke all; 401 "Invalid refresh token"); POST /logout {refreshToken} 204 (revoke + closeGrace; unknown is fine). AppRefreshRequest: @NotBlank "Refresh token is required", @Size max 200 "Invalid refresh token" (400). Permitted in SecurityConfig; public in the docs (prefix /api/auth/). The app must not send an Authorization header to them (the resource server rejects an expired bearer before permitAll). Tests: AppAuthIntegrationTest (3).
+ 
+ ## Security decisions (keep them)
+ - Access token: HS256 JWT, 15 minutes, subject = user UUID, signed with JWT_SECRET (startup fails if missing or under 32 bytes). Stateless sessions, CSRF disabled (bearer tokens), BCrypt passwords (min 8 chars, max 72 bytes), email trimmed and lowercased.
+-- Refresh token: 32 random bytes (SecureRandom), base64url; only its SHA-256 hash is stored; 30 days; cookie refresh_token (HttpOnly, SameSite=Strict, Path=/api/auth, Secure from COOKIE_SECURE). Rotation is ONE atomic conditional UPDATE (revokeIfActive); presenting a revoked token again revokes all of that user's tokens (reuse detection). Grace (V13, 27 Nov 2026, branch feature/final-touches): a token replaced by rotation less than 2 minutes ago (RefreshTokenService.REUSE_GRACE) may be presented ONCE more and gets its own new token (rotateIfActive sets rotated_at; useGraceIfAllowed is one conditional UPDATE on grace_used), which covers a lost response and two tabs refreshing at once; a third use, a use after 2 minutes, or any use after revokeAllByUserId (which also sets grace_used) or after logout (closeGrace) is reuse. The frontend still never sends two refreshes at once in one tab.
++- Refresh token: 32 random bytes (SecureRandom), base64url; only its SHA-256 hash is stored; 30 days; for the Android app it travels in the JSON body (see App sign-in), for the website in the cookie refresh_token (HttpOnly, SameSite=Strict, Path=/api/auth, Secure from COOKIE_SECURE). Rotation is ONE atomic conditional UPDATE (revokeIfActive); presenting a revoked token again revokes all of that user's tokens (reuse detection). Grace (V13, 27 Nov 2026, branch feature/final-touches): a token replaced by rotation less than 2 minutes ago (RefreshTokenService.REUSE_GRACE) may be presented ONCE more and gets its own new token (rotateIfActive sets rotated_at; useGraceIfAllowed is one conditional UPDATE on grace_used), which covers a lost response and two tabs refreshing at once; a third use, a use after 2 minutes, or any use after revokeAllByUserId (which also sets grace_used) or after logout (closeGrace) is reuse. The frontend still never sends two refreshes at once in one tab.
+ - Login returns the same 401 for unknown email and wrong password (dummy hash for timing). Duplicate email returns a generic 409 (known trade-off: it reveals registered emails).
+ - Repositories extend the bare Spring Data Repository (not JpaRepository) so there is no findById without a user: every query takes userId. Use saveAndFlush/flush THROUGH the repository (not an injected EntityManager) so database errors become DataIntegrityViolationException and map to 409 instead of 500.
+ - Races are handled with atomic SQL (conditional UPDATE, ON CONFLICT DO NOTHING), not read-then-write in Java.
+diff --git a/README.md b/README.md
+index 00818f1..65e5fc4 100644
+--- a/README.md
++++ b/README.md
+@@ -51,7 +51,7 @@ _Screenshots use sample data._
+ - **Fast expense entry on a phone.** Big amount field, category chips (with icons) ordered by recent use, Today/Yesterday buttons, a note of which bucket the expense counts toward, and "Log again" chips for things you buy often (one tap logs it for today, with Undo).
+ - **Expense list.** Search by description, filter by type, dates and category, daily totals that stay right across pages, and the time each expense was logged.
+ - **Budget details.** Each bucket for any cycle, broken down by category, with a warning when the previous cycle went over.
+-- **Push notifications** (moving to the Android app; the website no longer turns them on). A recurring payment on the morning it is due, an evening nudge only on days nothing was logged, an alert when needs or wants cross 80% or 100% of the plan, the new cycle on pay day and a Sunday summary of the week. Each kind can be switched off in Settings. [How it works](#push-notifications).
++- **Push notifications** in the Android app (Firebase Cloud Messaging). A recurring payment on the morning it is due, an evening nudge only on days nothing was logged, an alert when needs or wants cross 80% or 100% of the plan, the new cycle on pay day and a Sunday summary of the week. Each kind can be switched off in Settings. [How it works](#push-notifications).
+ 
+ - **Recurring expenses.** Weekly (a maid on Saturdays), monthly (rent, SIPs, EMIs) or yearly (insurance, a domain) come due on their day; one tap adds them (with the amount actually paid) or skips that one.
+ - **"Did your salary change?"** asked once at the start of each new cycle.
+@@ -69,7 +69,7 @@ _Screenshots use sample data._
+ 
+ | Part | Choices |
+ | --- | --- |
+-| Backend | Java 25, Spring Boot 4.1 (Web MVC, Data JPA, Security, OAuth2 resource server for JWT), Hibernate 7, Flyway, Bucket4j, Sentry, springdoc-openapi; Web Push (RFC 8291/8292) on the JDK's own crypto |
++| Backend | Java 25, Spring Boot 4.1 (Web MVC, Data JPA, Security, OAuth2 resource server for JWT), Hibernate 7, Flyway, Bucket4j, Sentry, springdoc-openapi; Firebase Cloud Messaging over plain HTTPS (no Google library) |
+ | Database | PostgreSQL 17 on Supabase (row-level security on, accessed only through the API) |
+ | Frontend | React 19, TypeScript, Vite, React Router, plain CSS (no UI library), hand-drawn SVG charts and icons, Inter (self-hosted) |
+ | Tests | JUnit 5, Mockito, Testcontainers (real PostgreSQL), Vitest, Playwright |
+@@ -87,9 +87,7 @@ _Screenshots use sample data._
+ 
+ ## Push notifications
+ 
+-> **Changing (Dec 2026):** the website stopped being an installable app, so it no longer turns notifications on. They are moving to the Android app (Firebase Cloud Messaging); this section describes the Web Push version that is still in the backend until then.
+-
+-Fifty30 sends real push notifications to the phone, even when the app is closed, using the browser's Web Push standard. There is no app-store app and no push library: the server encrypts and signs every message itself.
++Fifty30 sends real push notifications to the Android app, even when it is closed, through Firebase Cloud Messaging (FCM). The server talks to FCM over plain HTTPS with the JDK's own HTTP client and crypto: no Firebase or Google library.
+ 
+ ### What is sent
+ 
+@@ -105,36 +103,32 @@ Nothing is sent after 23:30. A payment left waiting is not repeated every day, a
+ 
+ ### How it works
+ 
+-1. **Turning it on.** In Settings, a tap asks the browser for permission. The browser then subscribes to its push service (Firebase Cloud Messaging for Chrome on Android) with the server's public VAPID key and gets back an endpoint URL plus its own encryption keys. The app sends these to `POST /api/notifications/subscribe`.
+-2. **Storing the device.** The server only accepts endpoints on known push services, checks that the browser's key is a valid point on the P-256 curve, and stores up to 10 devices per person. A shared phone belongs to whoever turned notifications on last, and logging out turns them off on that phone.
+-3. **Deciding what to send.** A job runs every 10 minutes. It doesn't fire at exact times, because the free server sleeps when idle and a missed minute would never come back; each run checks what is due now. Budget alerts react to a new expense instead, after its transaction commits, on a background thread, so saving an expense never waits on a push service.
++1. **Turning it on.** The app asks Android for permission, gets an FCM registration token for this installation and sends it to `POST /api/notifications/devices`. It sends it again whenever FCM issues a new one, and removes it with `POST /api/notifications/devices/remove` before logging out.
++2. **Storing the device.** The server keeps up to 10 devices per person. A shared phone belongs to whoever turned notifications on last.
++3. **Deciding what to send.** A job runs every 10 minutes. It doesn't fire at exact times, because the free server sleeps when idle and a missed minute would never come back; each run checks what is due now. Budget alerts react to a new expense instead, after its transaction commits, on a background thread, so saving an expense never waits on FCM.
+ 4. **Sending once.** Before sending, the server claims a row in `notification_log` (person, kind, day or cycle) with `INSERT … ON CONFLICT DO NOTHING`. Only the first claim sends, so restarts, redeploys and overlapping runs can't send the same reminder twice. If no device accepted the message, the claim is released and the next run tries again.
+-5. **Encrypting and signing.** Each message is encrypted for that one browser (RFC 8291: ECDH on P-256, HKDF-SHA-256, AES-128-GCM, a fresh key and salt every time) and signed with a VAPID token (RFC 8292, ES256 JWT). The push service only sees ciphertext.
+-6. **Showing it.** The service worker decrypts nothing itself (the browser has already done that); it shows the title and text and, when tapped, opens the page the message names. Only paths inside the app are followed.
++5. **Authenticating to Google.** The server signs a short JWT with the Firebase service account's RSA key (RS256) and swaps it at Google's token endpoint for an OAuth access token (RFC 7523), which it reuses until 5 minutes before it expires. A 401 from FCM gets one fresh token and one retry.
++6. **Showing it.** Each message carries a title, text, an Android channel and tag (a newer one replaces an older one of the same kind), a time to live, and the app screen to open when tapped.
+ 
+ ### Engineering details
+ 
+-- **No third-party crypto or push library.** [`WebPushCrypto`](backend/src/main/java/com/financetracker/notification/WebPushCrypto.java) and [`VapidKeys`](backend/src/main/java/com/financetracker/notification/VapidKeys.java) use only the JDK. A unit test reproduces the worked example from RFC 8291 byte for byte, and another decrypts what the sender actually posted to a local stand-in push service.
+-- **No SSRF.** The server POSTs to the endpoint a browser gives it, so endpoints must be `https`, on port 443, on Google's, Mozilla's, Apple's or Microsoft's push hosts. Anything else is refused with a 400.
+-- **Dead devices clean themselves up.** A push service answering 404 or 410 means the subscription is gone, and the server deletes it.
+-- **Privacy.** Logs only show the push service host and HTTP status, never the endpoint path, which identifies a browser. Messages are short and carry no account data beyond the amounts shown.
+-- **Fails safe.** Without VAPID keys the app runs normally and simply offers no notifications. A key pair that doesn't match stops the server at startup instead of failing every push later.
++- **No Google library.** [`FcmServiceAccount`](backend/src/main/java/com/financetracker/notification/FcmServiceAccount.java) reads the service account and signs the JWT; [`FcmSender`](backend/src/main/java/com/financetracker/notification/FcmSender.java) gets and caches the access token and calls the FCM HTTP v1 API. Tests run both against a local stand-in for Google's token endpoint and FCM and verify the JWT signature with the public key.
++- **The key only goes to Google.** The signed request is only ever posted to `https://oauth2.googleapis.com/token`; a service account file pointing anywhere else stops the server at startup.
++- **Dead devices clean themselves up.** FCM answering `UNREGISTERED` (or a 400 about the token) means the app was uninstalled or its token replaced, and the server deletes it.
++- **Privacy.** Logs only show the HTTP status, never the device token, which FCM may echo back. Messages are short and carry no account data beyond the amounts shown.
++- **Fails safe.** Without a service account the app runs normally and sends no notifications. One that is set but unusable stops the server at startup instead of failing every notification later.
++- **History.** Until December 2026 the website was an installable PWA and the server sent Web Push itself, with message encryption (RFC 8291) and VAPID signing (RFC 8292) written on the JDK and checked against the RFC's worked example. That code is in pull requests #50–#52.
+ 
+ ### Setting it up
+ 
+-1. Generate a key pair for each environment (local and Render use different pairs):
+-   ```bash
+-   cd backend
+-   java src/main/java/com/financetracker/notification/VapidKeyGenerator.java
+-   ```
+-2. Put `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `backend/.env` locally and in the Render dashboard. Optionally set `VAPID_SUBJECT` (a `mailto:` or `https:` contact for the push services; it defaults to `APP_BASE_URL`). The frontend needs nothing; it asks the server for the public key.
+-3. Keep the private key secret, and don't change the pair later. A new pair stops every existing subscription, and people have to turn notifications on again.
+-
++1. Create a Firebase project, add an Android app with the app's package name, and download `google-services.json` for the app.
++2. In Firebase console → Project settings → Service accounts, generate a private key. Put the file's contents in `FIREBASE_SERVICE_ACCOUNT` in `backend/.env` locally and in the Render dashboard: the JSON itself, or base64 of it as one line (`base64 -i key.json | tr -d '\n'`).
++3. Keep the file secret and out of the repository. If it leaks, delete that key in the Google Cloud console and make a new one; devices stay registered.
+ 
+ ### Limits
+ 
+-- **iPhone** only gets notifications when Fifty30 is added to the Home Screen (iOS 16.4 or later); Safari tabs can't receive them.
+-- **Timing follows the free server.** Reminders go out within about 10 minutes of their time while the server is awake (the keep-alive covers roughly 08:00 to 01:05). A message is kept by the push service for a few hours if the phone is offline.
++- **Android only.** There is no iPhone app.
++- **Timing follows the free server.** Reminders go out within about 10 minutes of their time while the server is awake (the keep-alive covers roughly 08:00 to 01:05). FCM keeps a message for a few hours if the phone is offline.
+ - **Budget alerts also reach the phone that logged the expense**, next to the in-app note.
+ 
+ ## Engineering notes
+@@ -149,7 +143,7 @@ The parts I would point a reviewer to:
+ - **Every query is scoped to the user.** Repositories extend Spring Data's bare `Repository`, so there is no `findById` without a user id; another user's data always answers 404.
+ - **Privacy-minded logging and monitoring.** No request bodies, tokens, emails or SQL parameters in logs. Sentry is off unless configured, sends no personal data, strips reset tokens from URLs, and is loaded on demand in the browser.
+ - **Totals that stay right across pages.** The expense list returns the total for every match and per-day totals counted over all matches, so a day split across two pages still shows its real total. Search, type and date filters share one JPQL fragment with the CSV export.
+-- **Web Push without a push library.** Message encryption (RFC 8291: ECDH on P-256, HKDF, AES-128-GCM) and the VAPID signature (RFC 8292, ES256) are written on the JDK alone and checked against the RFC's own worked example. The server only posts to known push services (no SSRF through a crafted endpoint), and every reminder first claims a row in a send log (`INSERT … ON CONFLICT DO NOTHING`), so restarts, redeploys and a sleeping free server never send the same reminder twice.
++- **Notifications without a push library.** FCM is called over plain HTTPS with a hand-signed service-account JWT, and every reminder first claims a row in a send log (`INSERT … ON CONFLICT DO NOTHING`), so restarts, redeploys and a sleeping free server never send the same reminder twice.
+ - **Instant page switches without stale data.** GET answers are kept in memory for two minutes and shared between components asking at once; any change (POST/PUT/DELETE) or a new access token clears them, so edits show at once and one person's data never shows for the next. Nothing is written to browser storage.
+ - **Accessibility.** 44 px touch targets and 16 px inputs (both checked by a browser test), all text at 4.5:1 contrast in both themes, colour never the only signal in charts (every chart prints its values).
+ 
+@@ -184,7 +178,7 @@ Details, environment variables and the API overview: [backend/README.md](backend
+ 
+ Every pull request runs everything in GitHub Actions ([ci.yml](.github/workflows/ci.yml)):
+ 
+-- **Backend:** unit tests and integration tests against a real PostgreSQL 17 in Docker (Testcontainers), covering auth and token rotation, roll-forward races, reports, recurring expenses, safe retries, row-level security on every table, Web Push encryption (against the RFC example) and reminders run at chosen times.
++- **Backend:** unit tests and integration tests against a real PostgreSQL 17 in Docker (Testcontainers), covering auth and token rotation, roll-forward races, reports, recurring expenses, safe retries, row-level security on every table, the FCM client (against a local stand-in for Google's token endpoint and FCM) and reminders run at chosen times.
+   ```bash
+   cd backend && ./mvnw test
+   ```
+@@ -199,7 +193,7 @@ Deploys happen on every push to `main` and do not run tests, so pull requests ar
+ 
+ | Where | What | Settings |
+ | --- | --- | --- |
+-| Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (push notifications), `SENTRY_DSN` |
++| Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `FIREBASE_SERVICE_ACCOUNT` (push notifications), `SENTRY_DSN` |
+ | Vercel | `frontend/` | optional `VITE_SENTRY_DSN` |
+ | Supabase | PostgreSQL | connect through the session pooler; Flyway runs the migrations on start |
+ 
+diff --git a/backend/README.md b/backend/README.md
+index d9a17e8..78ee5ad 100644
+--- a/backend/README.md
++++ b/backend/README.md
+@@ -20,8 +20,7 @@ Spring Boot app (Maven, Java).
+ | `BREVO_API_KEY` | Optional | `backend/.env` locally, Render dashboard in production | Brevo API key for sending email. Without it (or without `MAIL_FROM_ADDRESS`) the app runs but sends no email. |
+ | `MAIL_FROM_ADDRESS` | Optional | `backend/.env` locally, Render dashboard in production | Sender address. Must be a sender verified in Brevo. |
+ | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | Optional | `backend/.env` locally, Render dashboard in production | Overrides the default pool size. |
+-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional | `.env` locally, Render dashboard | Push notification keys, base64url. Make a pair per environment with `java src/main/java/com/financetracker/notification/VapidKeyGenerator.java` (run from `backend/`). Without both, notifications are off; a mismatched pair stops the app at startup. Changing them stops every existing subscription. |
+-| `VAPID_SUBJECT` | Optional | Render dashboard | Contact for push services, a `mailto:` or `https:` URL. Defaults to `APP_BASE_URL`. |
++| `FIREBASE_SERVICE_ACCOUNT` | Optional | `.env` locally, Render dashboard | Firebase service account (Project settings → Service accounts → Generate new private key), as the JSON or base64 of it on one line. Without it, notifications are off; an unusable one stops the app at startup. Secret. |
+ | `SENTRY_DSN` | Optional | Render dashboard | Sentry project DSN. Without it, error monitoring is off and nothing is sent. |
+ | `SENTRY_ENVIRONMENT` | Optional | Render dashboard | Environment name shown in Sentry. Defaults to `production`. |
+ 
+@@ -77,6 +76,8 @@ The full list, with request and response shapes, is on the API docs page (spring
+ - `POST /api/expenses` accepts an optional `clientId` (UUID). Sending the same `clientId` again returns the expense already stored, so offline retries never add it twice.
+ - `GET /api/expenses?from=&to=&categoryId=&type=&q=&page=&size=` lists expenses newest first. `type` is `NEED`, `WANT` or `INVESTMENT`; `q` searches descriptions (contains, any case). Besides the page it returns `totalPaise` for every match and `dayTotals` for the dates on the page, counted over every match so a day split across pages still adds up. Each expense has `createdAt` (when it was logged).
+ - `POST /api/auth/register` needs `{email, password, name}`; the name (up to 50 characters) is used in the greeting.
++- The Android app signs in with `POST /api/auth/app/register`, `/login`, `/refresh` and `/logout`. They follow the same rules as the website's, but the refresh token is in the JSON body (`{accessToken, refreshToken, accountRestored}`; refresh and logout take `{refreshToken}`) instead of an HttpOnly cookie, and the app keeps it in Android's encrypted storage. Do not send an `Authorization` header to these: an expired access token there is refused before the endpoint runs.
++- Notifications: `POST /api/notifications/devices` `{token}` registers the app's FCM token, `POST /api/notifications/devices/remove` `{token}` removes it, `GET /api/notifications/status` says whether the server can send.
+ - `PUT /api/settings/name` with `{name, showName}` changes the name (blank clears it) and whether the greeting shows it (`showName: false` hides it but keeps it saved; leave `showName` out to keep the setting). `GET /api/me` returns `name` and `showName`.
+ - `GET /api/expenses/export?from=&to=&categoryId=&type=&q=` downloads the matching expenses as a CSV file (oldest first, UTF-8 with a byte order mark so Excel opens it correctly). Cells that a spreadsheet would run as a formula are prefixed with `'`.
+ - `POST /api/account/deletion` with `{password}` schedules the account and all its data for deletion in 7 days and ends every session. Logging in before then cancels it (the login response then has `accountRestored: true`). A job deletes due accounts hourly while the server is awake.
+diff --git a/backend/src/main/java/com/financetracker/auth/AppAuthController.java b/backend/src/main/java/com/financetracker/auth/AppAuthController.java
+new file mode 100644
+index 0000000..33e0da3
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/auth/AppAuthController.java
+@@ -0,0 +1,81 @@
++package com.financetracker.auth;
++
++import java.util.Optional;
++import java.util.UUID;
++
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++import org.springframework.web.bind.annotation.PostMapping;
++import org.springframework.web.bind.annotation.RequestBody;
++import org.springframework.web.bind.annotation.RequestMapping;
++import org.springframework.web.bind.annotation.RestController;
++import org.springframework.web.server.ResponseStatusException;
++
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.validation.Valid;
++
++import io.swagger.v3.oas.annotations.Operation;
++import io.swagger.v3.oas.annotations.tags.Tag;
++
++/**
++ * Sign-in for the Android app. The same accounts, rate limits, 30-day refresh tokens, rotation,
++ * 2-minute retry grace and reuse detection as the website; only the transport differs: the
++ * refresh token travels in the JSON body instead of an HttpOnly cookie, because a native app has
++ * no cookie jar it can protect and keeps the token in Android's encrypted storage instead.
++ */
++@Tag(name = "Auth")
++@RestController
++@RequestMapping("/api/auth/app")
++public class AppAuthController {
++
++    private final AuthService authService;
++    private final TokenService tokenService;
++    private final RefreshTokenService refreshTokenService;
++
++    public AppAuthController(AuthService authService, TokenService tokenService,
++            RefreshTokenService refreshTokenService) {
++        this.authService = authService;
++        this.tokenService = tokenService;
++        this.refreshTokenService = refreshTokenService;
++    }
++
++    @Operation(summary = "Create an account (app)",
++            description = "Like /api/auth/register, but both tokens come back in the body.")
++    @PostMapping("/register")
++    public ResponseEntity<AppTokenResponse> register(
++            @Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
++        UUID userId = authService.register(request, httpRequest);
++        return ResponseEntity.status(HttpStatus.CREATED).body(tokensFor(userId, false));
++    }
++
++    @Operation(summary = "Log in (app)", description = "Like /api/auth/login, but both tokens come back in the body.")
++    @PostMapping("/login")
++    public AppTokenResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
++        AuthService.LoggedIn user = authService.login(request, httpRequest);
++        return tokensFor(user.userId(), user.accountRestored());
++    }
++
++    @Operation(summary = "Get new tokens (app)",
++            description = "Send the refresh token; it is replaced by a new one, which the app must store."
++                    + " Sending a replaced token again within 2 minutes is allowed once (a lost response);"
++                    + " any other reuse ends every session of that user.")
++    @PostMapping("/refresh")
++    public AppTokenResponse refresh(@Valid @RequestBody AppRefreshRequest request) {
++        Optional<RefreshTokenService.Rotated> rotated = refreshTokenService.rotate(request.refreshToken());
++        // Unknown, expired, revoked: all the same answer.
++        RefreshTokenService.Rotated next = rotated
++                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
++        return new AppTokenResponse(tokenService.createAccessToken(next.userId()), next.token(), false);
++    }
++
++    @Operation(summary = "Log out (app)", description = "Revokes the refresh token. An unknown token is not an error.")
++    @PostMapping("/logout")
++    public ResponseEntity<Void> logout(@Valid @RequestBody AppRefreshRequest request) {
++        refreshTokenService.revoke(request.refreshToken());
++        return ResponseEntity.noContent().build();
++    }
++
++    private AppTokenResponse tokensFor(UUID userId, boolean restored) {
++        return new AppTokenResponse(tokenService.createAccessToken(userId), refreshTokenService.issue(userId), restored);
++    }
++}
+diff --git a/backend/src/main/java/com/financetracker/auth/AppRefreshRequest.java b/backend/src/main/java/com/financetracker/auth/AppRefreshRequest.java
+new file mode 100644
+index 0000000..042bee0
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/auth/AppRefreshRequest.java
+@@ -0,0 +1,11 @@
++package com.financetracker.auth;
++
++import jakarta.validation.constraints.NotBlank;
++import jakarta.validation.constraints.Size;
++
++// Never logged or echoed back. A real token is 43 characters; anything far longer is junk.
++public record AppRefreshRequest(
++        @NotBlank(message = "Refresh token is required")
++        @Size(max = 200, message = "Invalid refresh token")
++        String refreshToken) {
++}
+diff --git a/backend/src/main/java/com/financetracker/auth/AppTokenResponse.java b/backend/src/main/java/com/financetracker/auth/AppTokenResponse.java
+new file mode 100644
+index 0000000..e3c98f0
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/auth/AppTokenResponse.java
+@@ -0,0 +1,6 @@
++package com.financetracker.auth;
++
++// What the Android app gets: both tokens in the body (it keeps the refresh token in Android's
++// encrypted storage). accountRestored: this login cancelled a scheduled account deletion.
++public record AppTokenResponse(String accessToken, String refreshToken, boolean accountRestored) {
++}
+diff --git a/backend/src/main/java/com/financetracker/auth/AuthController.java b/backend/src/main/java/com/financetracker/auth/AuthController.java
+index 75cd9cc..bec980b 100644
+--- a/backend/src/main/java/com/financetracker/auth/AuthController.java
++++ b/backend/src/main/java/com/financetracker/auth/AuthController.java
+@@ -1,29 +1,21 @@
+ package com.financetracker.auth;
+ 
+-import java.time.Clock;
+ import java.time.Duration;
+-import java.time.OffsetDateTime;
+ import java.util.Optional;
+ import java.util.UUID;
+ 
+ import org.springframework.beans.factory.annotation.Value;
+-import org.springframework.dao.DataIntegrityViolationException;
+ import org.springframework.http.HttpHeaders;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseCookie;
+ import org.springframework.http.ResponseEntity;
+-import org.springframework.security.crypto.password.PasswordEncoder;
+ import org.springframework.web.bind.annotation.CookieValue;
+ import org.springframework.web.bind.annotation.PostMapping;
+ import org.springframework.web.bind.annotation.RequestBody;
+ import org.springframework.web.bind.annotation.RequestMapping;
+ import org.springframework.web.bind.annotation.RestController;
+-import org.springframework.web.server.ResponseStatusException;
+ 
+ import com.financetracker.ratelimit.AuthRateLimits;
+-import com.financetracker.user.DisplayNames;
+-import com.financetracker.user.User;
+-import com.financetracker.user.UserRepository;
+ import com.financetracker.web.ApiExceptionHandler.ApiError;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
+@@ -39,29 +31,22 @@ public class AuthController {
+ 
+     private static final String REFRESH_COOKIE = "refresh_token";
+ 
+-    private final UserRepository users;
+-    private final PasswordEncoder passwordEncoder;
++    private final AuthService authService;
+     private final TokenService tokenService;
+     private final RefreshTokenService refreshTokenService;
+     private final boolean cookieSecure;
+     private final AuthRateLimits rateLimits;
+     private final PasswordResetService passwordResetService;
+-    private final Clock clock;
+-    // Used for unknown emails so login takes about as long whether or not the email exists.
+-    private final String dummyHash;
+-
+-    public AuthController(UserRepository users, PasswordEncoder passwordEncoder, TokenService tokenService,
+-            RefreshTokenService refreshTokenService, @Value("${app.cookie.secure}") boolean cookieSecure,
+-            AuthRateLimits rateLimits, PasswordResetService passwordResetService, Clock clock) {
+-        this.users = users;
+-        this.passwordEncoder = passwordEncoder;
++
++    public AuthController(AuthService authService, TokenService tokenService, RefreshTokenService refreshTokenService,
++            @Value("${app.cookie.secure}") boolean cookieSecure, AuthRateLimits rateLimits,
++            PasswordResetService passwordResetService) {
++        this.authService = authService;
+         this.tokenService = tokenService;
+         this.refreshTokenService = refreshTokenService;
+         this.cookieSecure = cookieSecure;
+         this.rateLimits = rateLimits;
+         this.passwordResetService = passwordResetService;
+-        this.clock = clock;
+-        this.dummyHash = passwordEncoder.encode("not-a-real-password");
+     }
+ 
+     @Operation(summary = "Create an account",
+@@ -70,23 +55,10 @@ public class AuthController {
+     @PostMapping("/register")
+     public ResponseEntity<TokenResponse> register(
+             @Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
+-        rateLimits.checkRegister(httpRequest);
+-        String name = DisplayNames.normalize(request.name());
+-        if (users.existsByEmail(request.email())) {
+-            throw emailTaken();
+-        }
+-        User user;
+-        try {
+-            // Flush now so a simultaneous duplicate registration fails here, not after the response.
+-            User created = new User(request.email(), passwordEncoder.encode(request.password()));
+-            created.setDisplayName(name);
+-            user = users.saveAndFlush(created);
+-        } catch (DataIntegrityViolationException e) {
+-            throw emailTaken();
+-        }
++        UUID userId = authService.register(request, httpRequest);
+         return ResponseEntity.status(HttpStatus.CREATED)
+-                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(user.getId())).toString())
+-                .body(new TokenResponse(tokenService.createAccessToken(user.getId())));
++                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(userId)).toString())
++                .body(new TokenResponse(tokenService.createAccessToken(userId)));
+     }
+ 
+     @Operation(summary = "Log in",
+@@ -95,30 +67,10 @@ public class AuthController {
+     @PostMapping("/login")
+     public ResponseEntity<TokenResponse> login(
+             @Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+-        // Before the password check, so a blocked attempt costs no BCrypt work.
+-        rateLimits.checkLogin(httpRequest, request.email());
+-        User user = users.findByEmail(request.email()).orElse(null);
+-        String hash = user != null ? user.getPasswordHash() : dummyHash;
+-        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
+-
+-        // Same response for unknown email and wrong password.
+-        if (user == null || !passwordMatches) {
+-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+-        }
+-
+-        // An account past its deletion time is gone, even if the hourly job has not run yet
+-        // (the free server sleeps). Before that time, logging in keeps the account.
+-        boolean restored = false;
+-        if (user.getDeletionScheduledAt() != null) {
+-            if (!user.getDeletionScheduledAt().isAfter(OffsetDateTime.now(clock))) {
+-                users.deleteScheduledUpTo(OffsetDateTime.now(clock));
+-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+-            }
+-            restored = users.cancelDeletion(user.getId()) == 1;
+-        }
++        AuthService.LoggedIn user = authService.login(request, httpRequest);
+         return ResponseEntity.ok()
+-                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(user.getId())).toString())
+-                .body(new TokenResponse(tokenService.createAccessToken(user.getId()), restored));
++                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(user.userId())).toString())
++                .body(new TokenResponse(tokenService.createAccessToken(user.userId()), user.accountRestored()));
+     }
+ 
+     // Always 202 with no body, whether or not the email has an account, so it reveals nothing.
+@@ -190,8 +142,4 @@ public class AuthController {
+                 .sameSite("Strict")
+                 .path("/api/auth");
+     }
+-
+-    private static ResponseStatusException emailTaken() {
+-        return new ResponseStatusException(HttpStatus.CONFLICT, "Unable to register with these details");
+-    }
+ }
+diff --git a/backend/src/main/java/com/financetracker/auth/AuthService.java b/backend/src/main/java/com/financetracker/auth/AuthService.java
+new file mode 100644
+index 0000000..b61c9fd
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/auth/AuthService.java
+@@ -0,0 +1,96 @@
++package com.financetracker.auth;
++
++import java.time.Clock;
++import java.time.OffsetDateTime;
++import java.util.UUID;
++
++import org.springframework.dao.DataIntegrityViolationException;
++import org.springframework.http.HttpStatus;
++import org.springframework.security.crypto.password.PasswordEncoder;
++import org.springframework.stereotype.Service;
++import org.springframework.web.server.ResponseStatusException;
++
++import com.financetracker.ratelimit.AuthRateLimits;
++import com.financetracker.user.DisplayNames;
++import com.financetracker.user.User;
++import com.financetracker.user.UserRepository;
++
++import jakarta.servlet.http.HttpServletRequest;
++
++/**
++ * Registration and password login, shared by the website (refresh token in a cookie) and the
++ * Android app (refresh token in the response body). The controllers only decide how the
++ * tokens travel.
++ */
++@Service
++public class AuthService {
++
++    /** Who logged in, and whether this login cancelled a scheduled account deletion. */
++    public record LoggedIn(UUID userId, boolean accountRestored) {
++    }
++
++    private final UserRepository users;
++    private final PasswordEncoder passwordEncoder;
++    private final AuthRateLimits rateLimits;
++    private final Clock clock;
++    // Used for unknown emails so login takes about as long whether or not the email exists.
++    private final String dummyHash;
++
++    public AuthService(UserRepository users, PasswordEncoder passwordEncoder, AuthRateLimits rateLimits, Clock clock) {
++        this.users = users;
++        this.passwordEncoder = passwordEncoder;
++        this.rateLimits = rateLimits;
++        this.clock = clock;
++        this.dummyHash = passwordEncoder.encode("not-a-real-password");
++    }
++
++    /** Creates the account and returns its id. 409 if the email is already registered. */
++    public UUID register(RegisterRequest request, HttpServletRequest httpRequest) {
++        rateLimits.checkRegister(httpRequest);
++        String name = DisplayNames.normalize(request.name());
++        if (users.existsByEmail(request.email())) {
++            throw emailTaken();
++        }
++        try {
++            // Flush now so a simultaneous duplicate registration fails here, not after the response.
++            User created = new User(request.email(), passwordEncoder.encode(request.password()));
++            created.setDisplayName(name);
++            return users.saveAndFlush(created).getId();
++        } catch (DataIntegrityViolationException e) {
++            throw emailTaken();
++        }
++    }
++
++    /** Checks the password. The same 401 for an unknown email and a wrong password. */
++    public LoggedIn login(LoginRequest request, HttpServletRequest httpRequest) {
++        // Before the password check, so a blocked attempt costs no BCrypt work.
++        rateLimits.checkLogin(httpRequest, request.email());
++        User user = users.findByEmail(request.email()).orElse(null);
++        String hash = user != null ? user.getPasswordHash() : dummyHash;
++        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
++
++        if (user == null || !passwordMatches) {
++            throw invalidLogin();
++        }
++
++        // An account past its deletion time is gone, even if the hourly job has not run yet
++        // (the free server sleeps). Before that time, logging in keeps the account.
++        boolean restored = false;
++        if (user.getDeletionScheduledAt() != null) {
++            if (!user.getDeletionScheduledAt().isAfter(OffsetDateTime.now(clock))) {
++                users.deleteScheduledUpTo(OffsetDateTime.now(clock));
++                throw invalidLogin();
++            }
++            restored = users.cancelDeletion(user.getId()) == 1;
++        }
++        return new LoggedIn(user.getId(), restored);
++    }
++
++    private static ResponseStatusException invalidLogin() {
++        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
++    }
++
++    private static ResponseStatusException emailTaken() {
++        return new ResponseStatusException(HttpStatus.CONFLICT, "Unable to register with these details");
++    }
++}
+diff --git a/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java b/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java
+index 75f2697..73a17d1 100644
+--- a/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java
++++ b/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java
+@@ -36,6 +36,8 @@ public class ApiResponsesConfig {
+ 
+     private static final String JSON = "application/json";
+     private static final String SETUP_FIRST = "Complete setup first";
++    private static final String DEVICE_TOKEN_REQUIRED = "Device token is required";
++    private static final String REFRESH_TOKEN_REQUIRED = "Refresh token is required";
+     private static final String PUSH_NOT_SET_UP = "Notifications are not set up on this server";
+     private static final String SALARY_RANGE = "Salary must be between ₹1 and ₹1,00,00,000";
+     private static final String PAY_DAY_RANGE = "Pay day must be between 1 and 31";
+@@ -83,6 +85,22 @@ public class ApiResponsesConfig {
+             doc("POST /api/auth/refresh", 200, "New access token. The refresh cookie is rotated.",
+                     err(401, "Invalid refresh token")),
+             doc("POST /api/auth/logout", 204, "Logged out. The refresh cookie is cleared."),
++            doc("POST /api/auth/app/register", 201, "Account created. Both tokens are in the body.",
++                    err(400, "Email is required", "Email is not valid", "Email must be at most 254 characters",
++                            "Password is required", PASSWORD_SHORT, PASSWORD_LONG, "Name is required",
++                            NAME_LENGTH, NAME_CHARACTERS),
++                    err(409, "Unable to register with these details"),
++                    err(429)),
++            doc("POST /api/auth/app/login", 200, "Logged in. Both tokens are in the body.",
++                    err(400, "Email is required", "Email must be at most 254 characters", "Password is required",
++                            PASSWORD_LONG),
++                    err(401, "Invalid email or password"),
++                    err(429)),
++            doc("POST /api/auth/app/refresh", 200, "New tokens. Store the new refresh token; the old one is used up.",
++                    err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token"),
++                    err(401, "Invalid refresh token")),
++            doc("POST /api/auth/app/logout", 204, "Logged out. The refresh token is revoked.",
++                    err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token")),
+ 
+             // Onboarding and user
+             doc("POST /api/onboarding", 201, "Setup done. Returns the first cycle.",
+@@ -204,12 +222,12 @@ public class ApiResponsesConfig {
+             doc("PUT /api/settings/name", 200, "The saved name and greeting setting.",
+                     err(400, NAME_LENGTH, NAME_CHARACTERS)),
+             // Notifications
+-            doc("GET /api/notifications/key", 200, "The VAPID public key, or null when notifications are not set up."),
+-            doc("POST /api/notifications/subscribe", 204, "Notifications are on for this browser.",
+-                    err(400, "Endpoint is required", "This push service is not supported", "Invalid subscription keys"),
++            doc("GET /api/notifications/status", 200, "Whether this server sends notifications."),
++            doc("POST /api/notifications/devices", 204, "Notifications are on for this phone.",
++                    err(400, DEVICE_TOKEN_REQUIRED, "Invalid device token"),
+                     err(409, PUSH_NOT_SET_UP)),
+-            doc("POST /api/notifications/unsubscribe", 204, "Notifications are off for this browser.",
+-                    err(400, "Endpoint is required")),
++            doc("POST /api/notifications/devices/remove", 204, "Notifications are off for this phone.",
++                    err(400, DEVICE_TOKEN_REQUIRED, "Invalid device token")),
+             doc("POST /api/notifications/test", 202, "How many of your devices there are and how many accepted it.",
+                     err(409, PUSH_NOT_SET_UP, "Turn on notifications on a device first"),
+                     err(429)),
+diff --git a/backend/src/main/java/com/financetracker/config/OpenApiConfig.java b/backend/src/main/java/com/financetracker/config/OpenApiConfig.java
+index d642f0b..b03f79b 100644
+--- a/backend/src/main/java/com/financetracker/config/OpenApiConfig.java
++++ b/backend/src/main/java/com/financetracker/config/OpenApiConfig.java
+@@ -60,7 +60,7 @@ public class OpenApiConfig {
+                         tag("Recurring expenses", "Weekly, monthly or yearly payments that are asked about when due."),
+                         tag("Reports", "Raw totals for the weekly, monthly, yearly, savings and category reports."),
+                         tag("Settings", "Name, opening balance and pay day changes."),
+-                        tag("Notifications", "Push notifications: subscribe a browser, choose which ones, send a test."),
++                        tag("Notifications", "Push notifications to the Android app: register a phone, choose which ones, send a test."),
+                         tag("Account", "Account deletion."),
+                         tag("Health", "Liveness and database checks. No token needed.")));
+     }
+diff --git a/backend/src/main/java/com/financetracker/config/SecurityConfig.java b/backend/src/main/java/com/financetracker/config/SecurityConfig.java
+index cc6c01c..5e98922 100644
+--- a/backend/src/main/java/com/financetracker/config/SecurityConfig.java
++++ b/backend/src/main/java/com/financetracker/config/SecurityConfig.java
+@@ -39,7 +39,10 @@ public class SecurityConfig {
+                         .requestMatchers(HttpMethod.GET, "/api/docs", "/api/docs/**", "/api/swagger-ui/**").permitAll()
+                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
+                                 "/api/auth/refresh", "/api/auth/logout",
+-                                "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
++                                "/api/auth/forgot-password", "/api/auth/reset-password",
++                                // The Android app's sign-in (AppAuthController).
++                                "/api/auth/app/register", "/api/auth/app/login", "/api/auth/app/refresh",
++                                "/api/auth/app/logout").permitAll()
+                         .anyRequest().authenticated())
+                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorizedEntryPoint))
+                 .oauth2ResourceServer(oauth -> oauth
+diff --git a/backend/src/main/java/com/financetracker/notification/DisabledPushSender.java b/backend/src/main/java/com/financetracker/notification/DisabledPushSender.java
+index fc96825..6ed26d7 100644
+--- a/backend/src/main/java/com/financetracker/notification/DisabledPushSender.java
++++ b/backend/src/main/java/com/financetracker/notification/DisabledPushSender.java
+@@ -1,17 +1,15 @@
+ package com.financetracker.notification;
+ 
+-import java.util.Optional;
+-
+-// Used when the VAPID keys are not set: the app runs, notifications are simply unavailable.
++// Used when FIREBASE_SERVICE_ACCOUNT is not set: the app runs, notifications are simply unavailable.
+ public class DisabledPushSender implements PushSender {
+ 
+     @Override
+-    public Delivery send(PushTarget target, PushMessage message) {
++    public Delivery send(String deviceToken, PushMessage message) {
+         return Delivery.FAILED;
+     }
+ 
+     @Override
+-    public Optional<String> publicKey() {
+-        return Optional.empty();
++    public boolean enabled() {
++        return false;
+     }
+ }
+diff --git a/backend/src/main/java/com/financetracker/notification/FcmSender.java b/backend/src/main/java/com/financetracker/notification/FcmSender.java
+new file mode 100644
+index 0000000..2bd3f77
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/notification/FcmSender.java
+@@ -0,0 +1,178 @@
++package com.financetracker.notification;
++
++import java.io.IOException;
++import java.net.URI;
++import java.net.URLEncoder;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.nio.charset.StandardCharsets;
++import java.time.Clock;
++import java.time.Duration;
++import java.time.Instant;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++
++import tools.jackson.core.JacksonException;
++import tools.jackson.databind.JsonNode;
++import tools.jackson.databind.json.JsonMapper;
++
++/**
++ * Sends notifications through the Firebase Cloud Messaging HTTP v1 API with the JDK HttpClient,
++ * no Google library. The service account's signed JWT is swapped for an OAuth access token,
++ * which is kept until 5 minutes before it expires; a 401 from FCM gets one fresh token and
++ * one retry.
++ */
++public class FcmSender implements PushSender {
++
++    private static final Logger log = LoggerFactory.getLogger(FcmSender.class);
++
++    // Android shows notifications in this channel; the app creates it on first start.
++    static final String CHANNEL_ID = "reminders";
++
++    private final HttpClient http;
++    private final FcmServiceAccount account;
++    private final URI sendUri;
++    private final JsonMapper json;
++    private final Clock clock;
++
++    // Guarded by this.
++    private String accessToken;
++    private Instant accessTokenRenewAt = Instant.MIN;
++
++    public FcmSender(FcmServiceAccount account, JsonMapper json, Clock clock) {
++        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), account,
++                URI.create("https://fcm.googleapis.com/v1/projects/" + account.projectId() + "/messages:send"),
++                json, clock);
++    }
++
++    FcmSender(HttpClient http, FcmServiceAccount account, URI sendUri, JsonMapper json, Clock clock) {
++        this.http = http;
++        this.account = account;
++        this.sendUri = sendUri;
++        this.json = json;
++        this.clock = clock;
++    }
++
++    @Override
++    public boolean enabled() {
++        return true;
++    }
++
++    @Override
++    public Delivery send(String deviceToken, PushMessage message) {
++        String body = json.writeValueAsString(Map.of("message", message(deviceToken, message)));
++        try {
++            HttpResponse<String> response = post(body, accessToken(false));
++            if (response.statusCode() == 401) {
++                // The cached access token was revoked or expired early: one fresh one, one retry.
++                response = post(body, accessToken(true));
++            }
++            return delivery(response);
++        } catch (IOException e) {
++            log.warn("FCM send failed: {}", e.getClass().getSimpleName());
++            return Delivery.FAILED;
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++            return Delivery.FAILED;
++        }
++    }
++
++    private HttpResponse<String> post(String body, String bearer) throws IOException, InterruptedException {
++        HttpRequest request = HttpRequest.newBuilder(sendUri)
++                .timeout(Duration.ofSeconds(15))
++                .header("Authorization", "Bearer " + bearer)
++                .header("Content-Type", "application/json; charset=UTF-8")
++                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
++                .build();
++        return http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
++    }
++
++    private static Delivery delivery(HttpResponse<String> response) {
++        int status = response.statusCode();
++        if (status / 100 == 2) {
++            return Delivery.DELIVERED;
++        }
++        String error = response.body() == null ? "" : response.body();
++        // UNREGISTERED (404): the app was uninstalled or its token replaced. A 400 about the
++        // registration token: the stored token was never valid. Either way, forget the device.
++        if (status == 404 || error.contains("\"UNREGISTERED\"")
++                || (status == 400 && error.contains("registration token"))) {
++            return Delivery.GONE;
++        }
++        // Only the status: the body can echo the device token.
++        log.warn("FCM returned HTTP {}", status);
++        return Delivery.FAILED;
++    }
++
++    /** The FCM HTTP v1 message: shown by Android itself, with the app path as data. */
++    private static Map<String, Object> message(String deviceToken, PushMessage message) {
++        Map<String, Object> notification = new LinkedHashMap<>();
++        notification.put("title", message.title());
++        notification.put("body", message.body());
++
++        Map<String, Object> data = new LinkedHashMap<>();
++        data.put("url", message.url());
++
++        Map<String, Object> androidNotification = new LinkedHashMap<>();
++        androidNotification.put("channel_id", CHANNEL_ID);
++
++        Map<String, Object> android = new LinkedHashMap<>();
++        android.put("priority", message.urgency() == PushMessage.Urgency.HIGH ? "HIGH" : "NORMAL");
++        android.put("ttl", message.ttlSeconds() + "s");
++        if (message.tag() != null) {
++            data.put("tag", message.tag());
++            // FCM keeps only the newest one per key for an offline phone; Android replaces the
++            // shown notification with the same tag.
++            android.put("collapse_key", message.tag());
++            androidNotification.put("tag", message.tag());
++        }
++        android.put("notification", androidNotification);
++
++        Map<String, Object> body = new LinkedHashMap<>();
++        body.put("token", deviceToken);
++        body.put("notification", notification);
++        body.put("data", data);
++        body.put("android", android);
++        return body;
++    }
++
++    private synchronized String accessToken(boolean renew) throws IOException, InterruptedException {
++        Instant now = clock.instant();
++        if (!renew && accessToken != null && now.isBefore(accessTokenRenewAt)) {
++            return accessToken;
++        }
++        String form = "grant_type=" + URLEncoder.encode("urn:ietf:params:oauth:grant-type:jwt-bearer", StandardCharsets.UTF_8)
++                + "&assertion=" + URLEncoder.encode(account.signedAssertion(now, json), StandardCharsets.UTF_8);
++        HttpRequest request = HttpRequest.newBuilder(account.tokenUri())
++                .timeout(Duration.ofSeconds(15))
++                .header("Content-Type", "application/x-www-form-urlencoded")
++                .POST(HttpRequest.BodyPublishers.ofString(form, StandardCharsets.UTF_8))
++                .build();
++        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
++        if (response.statusCode() != 200) {
++            throw new IOException("Google token endpoint returned HTTP " + response.statusCode());
++        }
++        String token;
++        long expiresIn;
++        try {
++            JsonNode answer = json.readTree(response.body());
++            JsonNode tokenNode = answer.get("access_token");
++            JsonNode expiresNode = answer.get("expires_in");
++            token = tokenNode == null ? null : tokenNode.asText();
++            expiresIn = expiresNode == null ? 3600 : expiresNode.asLong();
++        } catch (JacksonException e) {
++            throw new IOException("Google token endpoint answered something unreadable");
++        }
++        if (token == null || token.isBlank()) {
++            throw new IOException("Google token endpoint gave no access token");
++        }
++        accessToken = token;
++        // Renew 5 minutes early so a token never expires on the way to FCM.
++        accessTokenRenewAt = now.plusSeconds(Math.max(60, expiresIn - 300));
++        return accessToken;
++    }
++}
+diff --git a/backend/src/main/java/com/financetracker/notification/FcmServiceAccount.java b/backend/src/main/java/com/financetracker/notification/FcmServiceAccount.java
+new file mode 100644
+index 0000000..f693fba
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/notification/FcmServiceAccount.java
+@@ -0,0 +1,136 @@
++package com.financetracker.notification;
++
++import java.net.URI;
++import java.nio.charset.StandardCharsets;
++import java.security.GeneralSecurityException;
++import java.security.KeyFactory;
++import java.security.PrivateKey;
++import java.security.Signature;
++import java.security.spec.PKCS8EncodedKeySpec;
++import java.time.Instant;
++import java.util.Base64;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++import tools.jackson.core.JacksonException;
++import tools.jackson.databind.JsonNode;
++import tools.jackson.databind.json.JsonMapper;
++
++/**
++ * The Firebase service account the server sends notifications as (the JSON file from Firebase
++ * console > Project settings > Service accounts). It signs short-lived JWTs (RS256) that Google's
++ * token endpoint swaps for an OAuth access token (RFC 7523), so no Google library is needed.
++ */
++public record FcmServiceAccount(String projectId, String clientEmail, PrivateKey privateKey, URI tokenUri) {
++
++    static final URI GOOGLE_TOKEN_URI = URI.create("https://oauth2.googleapis.com/token");
++    static final String SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
++
++    /**
++     * Reads the service account from the FIREBASE_SERVICE_ACCOUNT value: the JSON itself, or the
++     * JSON in base64 (easier to paste into a dashboard as one line). Anything wrong is an
++     * IllegalArgumentException, which stops startup, like a malformed JWT_SECRET.
++     */
++    public static FcmServiceAccount parse(String value, JsonMapper json) {
++        String text = value.trim();
++        if (!text.startsWith("{")) {
++            try {
++                // Line breaks from a pasted, wrapped value are fine; anything else is not base64.
++                text = new String(Base64.getDecoder().decode(text.replaceAll("\\s", "")), StandardCharsets.UTF_8)
++                        .trim();
++            } catch (IllegalArgumentException e) {
++                throw invalid("it is neither JSON nor base64");
++            }
++        }
++        JsonNode node;
++        try {
++            node = json.readTree(text);
++        } catch (JacksonException e) {
++            throw invalid("it is not valid JSON");
++        }
++        if (!"service_account".equals(field(node, "type"))) {
++            throw invalid("type must be service_account");
++        }
++        String projectId = required(node, "project_id");
++        String clientEmail = required(node, "client_email");
++        String pem = required(node, "private_key");
++        // The token endpoint is in the file, but the server only ever posts the signed
++        // assertion to Google's own endpoint.
++        String tokenUri = field(node, "token_uri");
++        if (tokenUri != null && !GOOGLE_TOKEN_URI.toString().equals(tokenUri)) {
++            throw invalid("token_uri must be " + GOOGLE_TOKEN_URI);
++        }
++        if (!projectId.matches("[a-z0-9-]{4,40}")) {
++            throw invalid("project_id is not a Firebase project id");
++        }
++        return new FcmServiceAccount(projectId, clientEmail, rsaKey(pem), GOOGLE_TOKEN_URI);
++    }
++
++    /** A JWT asking for FCM access, valid for an hour from now, signed with the account's key. */
++    String signedAssertion(Instant now, JsonMapper json) {
++        Map<String, Object> header = new LinkedHashMap<>();
++        header.put("alg", "RS256");
++        header.put("typ", "JWT");
++        Map<String, Object> claims = new LinkedHashMap<>();
++        claims.put("iss", clientEmail);
++        claims.put("scope", SCOPE);
++        claims.put("aud", tokenUri.toString());
++        claims.put("iat", now.getEpochSecond());
++        claims.put("exp", now.getEpochSecond() + 3600);
++        String signingInput = base64Url(json.writeValueAsString(header).getBytes(StandardCharsets.UTF_8)) + "."
++                + base64Url(json.writeValueAsString(claims).getBytes(StandardCharsets.UTF_8));
++        try {
++            Signature signature = Signature.getInstance("SHA256withRSA");
++            signature.initSign(privateKey);
++            signature.update(signingInput.getBytes(StandardCharsets.US_ASCII));
++            return signingInput + "." + base64Url(signature.sign());
++        } catch (GeneralSecurityException e) {
++            throw new IllegalStateException("Could not sign the FCM access request", e);
++        }
++    }
++
++    // Never print the key, even by accident in a log line.
++    @Override
++    public String toString() {
++        return "FcmServiceAccount[projectId=" + projectId + "]";
++    }
++
++    private static PrivateKey rsaKey(String pem) {
++        String base64 = pem.replace("-----BEGIN PRIVATE KEY-----", "")
++                .replace("-----END PRIVATE KEY-----", "")
++                .replaceAll("\\s", "");
++        try {
++            byte[] der = Base64.getDecoder().decode(base64);
++            PrivateKey key = KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(der));
++            // Sign once now, so a broken key stops startup instead of every notification later.
++            Signature signature = Signature.getInstance("SHA256withRSA");
++            signature.initSign(key);
++            signature.update(new byte[] {1});
++            signature.sign();
++            return key;
++        } catch (IllegalArgumentException | GeneralSecurityException e) {
++            throw invalid("private_key is not a PKCS#8 RSA key");
++        }
++    }
++
++    private static String required(JsonNode node, String name) {
++        String value = field(node, name);
++        if (value == null || value.isBlank()) {
++            throw invalid(name + " is missing");
++        }
++        return value;
++    }
++
++    private static String field(JsonNode node, String name) {
++        JsonNode value = node.get(name);
++        return value == null || value.isNull() ? null : value.asText();
++    }
++
++    static String base64Url(byte[] bytes) {
++        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
++    }
++
++    private static IllegalArgumentException invalid(String why) {
++        return new IllegalArgumentException("FIREBASE_SERVICE_ACCOUNT is not usable: " + why);
++    }
++}
+diff --git a/backend/src/main/java/com/financetracker/notification/NotificationConfig.java b/backend/src/main/java/com/financetracker/notification/NotificationConfig.java
+index 172334d..b1c38da 100644
+--- a/backend/src/main/java/com/financetracker/notification/NotificationConfig.java
++++ b/backend/src/main/java/com/financetracker/notification/NotificationConfig.java
+@@ -11,18 +11,15 @@ import tools.jackson.databind.json.JsonMapper;
+ @Configuration
+ public class NotificationConfig {
+ 
+-    // Without both keys the app runs and simply offers no notifications. Keys that are set but
+-    // wrong stop the app at startup, like a missing JWT_SECRET, instead of failing every push.
++    // Without the service account the app runs and simply sends no notifications. One that is
++    // set but unusable stops the app at startup, like a missing JWT_SECRET, instead of failing
++    // every notification later.
+     @Bean
+-    PushSender pushSender(
+-            JsonMapper jsonMapper,
+-            Clock clock,
+-            @Value("${app.push.vapid-public-key}") String publicKey,
+-            @Value("${app.push.vapid-private-key}") String privateKey,
+-            @Value("${app.push.vapid-subject}") String subject) {
+-        if (publicKey.isBlank() || privateKey.isBlank()) {
++    PushSender pushSender(JsonMapper jsonMapper, Clock clock,
++            @Value("${app.push.fcm-service-account}") String serviceAccount) {
++        if (serviceAccount.isBlank()) {
+             return new DisabledPushSender();
+         }
+-        return new WebPushSender(VapidKeys.parse(publicKey, privateKey, subject), jsonMapper, clock);
++        return new FcmSender(FcmServiceAccount.parse(serviceAccount, jsonMapper), jsonMapper, clock);
+     }
+ }
+diff --git a/backend/src/main/java/com/financetracker/notification/NotificationController.java b/backend/src/main/java/com/financetracker/notification/NotificationController.java
+index 85b4663..c49e9ab 100644
+--- a/backend/src/main/java/com/financetracker/notification/NotificationController.java
++++ b/backend/src/main/java/com/financetracker/notification/NotificationController.java
+@@ -21,17 +21,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
+ @RequestMapping("/api/notifications")
+ public class NotificationController {
+ 
+-    public record KeyView(String publicKey) {
++    // Never logged: the token reaches the phone.
++    public record DeviceRequest(String token) {
+     }
+ 
+-    public record Keys(String p256dh, String auth) {
+-    }
+-
+-    // The shape of the browser's PushSubscription.toJSON(); expirationTime is ignored.
+-    public record SubscribeRequest(String endpoint, Keys keys) {
+-    }
+-
+-    public record UnsubscribeRequest(String endpoint) {
++    public record StatusView(boolean enabled) {
+     }
+ 
+     public record SettingsRequest(Boolean recurringDue, Boolean eveningReminder, Boolean budgetAlerts,
+@@ -44,31 +38,28 @@ public class NotificationController {
+         this.service = service;
+     }
+ 
+-    @Operation(summary = "The key browsers subscribe with",
+-            description = "The VAPID public key (base64url) for PushManager.subscribe; null when notifications"
+-                    + " are not set up on this server.")
+-    @GetMapping("/key")
+-    public KeyView key() {
+-        return new KeyView(service.publicKey().orElse(null));
++    @Operation(summary = "Whether this server sends notifications",
++            description = "False when it has no Firebase credentials; the app then hides its notification switch.")
++    @GetMapping("/status")
++    public StatusView status() {
++        return new StatusView(service.enabled());
+     }
+ 
+-    @Operation(summary = "Turn notifications on for this browser",
+-            description = "Send PushSubscription.toJSON(). Only real push services are accepted. Sending a known"
+-                    + " endpoint again updates its keys and moves it to you; up to 10 devices are kept, newest first.")
+-    @PostMapping("/subscribe")
+-    public ResponseEntity<Void> subscribe(@AuthenticationPrincipal Jwt jwt, @RequestBody SubscribeRequest request) {
+-        Keys keys = request.keys();
+-        service.subscribe(userId(jwt), request.endpoint(), keys == null ? null : keys.p256dh(),
+-                keys == null ? null : keys.auth());
++    @Operation(summary = "Turn notifications on for this phone",
++            description = "Send the app's FCM registration token. Sending a known token again moves it to you;"
++                    + " up to 10 devices are kept, newest first. Send it again whenever FCM gives the app a new one.")
++    @PostMapping("/devices")
++    public ResponseEntity<Void> registerDevice(@AuthenticationPrincipal Jwt jwt, @RequestBody DeviceRequest request) {
++        service.registerDevice(userId(jwt), request.token());
+         return ResponseEntity.noContent().build();
+     }
+ 
+-    @Operation(summary = "Turn notifications off for this browser",
+-            description = "Removes your subscription for the endpoint; an unknown endpoint is not an error.")
+-    @PostMapping("/unsubscribe")
+-    public ResponseEntity<Void> unsubscribe(@AuthenticationPrincipal Jwt jwt,
+-            @RequestBody UnsubscribeRequest request) {
+-        service.unsubscribe(userId(jwt), request.endpoint());
++    @Operation(summary = "Turn notifications off for this phone",
++            description = "Removes your device with this token (call it before logging out); an unknown token is"
++                    + " not an error.")
++    @PostMapping("/devices/remove")
++    public ResponseEntity<Void> removeDevice(@AuthenticationPrincipal Jwt jwt, @RequestBody DeviceRequest request) {
++        service.removeDevice(userId(jwt), request.token());
+         return ResponseEntity.noContent().build();
+     }
+ 
+diff --git a/backend/src/main/java/com/financetracker/notification/NotificationService.java b/backend/src/main/java/com/financetracker/notification/NotificationService.java
+index c5ddd90..632e861 100644
+--- a/backend/src/main/java/com/financetracker/notification/NotificationService.java
++++ b/backend/src/main/java/com/financetracker/notification/NotificationService.java
+@@ -1,12 +1,9 @@
+ package com.financetracker.notification;
+ 
+-import java.net.URI;
+-import java.net.URISyntaxException;
+ import java.time.Duration;
+ import java.util.List;
+-import java.util.Optional;
+-import java.util.Set;
+ import java.util.UUID;
++import java.util.regex.Pattern;
+ 
+ import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
+@@ -18,72 +15,55 @@ import org.springframework.web.server.ResponseStatusException;
+ import com.financetracker.ratelimit.RateLimiter;
+ 
+ /**
+- * Push subscriptions, per-person notification settings, and sending. Sending never throws and
+- * never holds a transaction open while it waits on a push service.
++ * App installations that get notifications, per-person notification settings, and sending.
++ * Sending never throws and never holds a transaction open while it waits on FCM.
+  */
+ @Service
+ public class NotificationService {
+ 
+     static final int MAX_DEVICES = 10;
+ 
+-    // The server POSTs to the endpoint a browser gives it, so only real push services are
+-    // accepted; anything else could point the server at an internal address.
+-    private static final Set<String> PUSH_HOSTS =
+-            Set.of("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com");
+-    private static final List<String> PUSH_HOST_SUFFIXES = List.of(".notify.windows.com", ".push.apple.com");
++    // FCM registration tokens are long strings of these characters; anything else is junk.
++    private static final Pattern DEVICE_TOKEN = Pattern.compile("[A-Za-z0-9_:-]{20,4096}");
+ 
+     public record SendResult(int devices, int delivered) {
+     }
+ 
+-    private final PushSubscriptionRepository subscriptions;
++    private final PushDeviceRepository devices;
+     private final NotificationSettingsRepository settings;
+     private final PushSender sender;
+     private final RateLimiter rateLimiter;
+     private final TransactionTemplate transaction;
+ 
+-    public NotificationService(PushSubscriptionRepository subscriptions, NotificationSettingsRepository settings,
++    public NotificationService(PushDeviceRepository devices, NotificationSettingsRepository settings,
+             PushSender sender, RateLimiter rateLimiter, PlatformTransactionManager transactionManager) {
+-        this.subscriptions = subscriptions;
++        this.devices = devices;
+         this.settings = settings;
+         this.sender = sender;
+         this.rateLimiter = rateLimiter;
+         this.transaction = new TransactionTemplate(transactionManager);
+     }
+ 
+-    public Optional<String> publicKey() {
+-        return sender.publicKey();
++    /** Whether this server can send at all (it has Firebase credentials). */
++    public boolean enabled() {
++        return sender.enabled();
+     }
+ 
+     @Transactional
+-    public void subscribe(UUID userId, String endpoint, String p256dh, String auth) {
++    public void registerDevice(UUID userId, String token) {
+         requireEnabled();
+-        String checkedEndpoint = checkEndpoint(endpoint);
+-        byte[] publicKey;
+-        byte[] secret;
+-        try {
+-            publicKey = WebPushCrypto.encode(WebPushCrypto.publicKey(WebPushCrypto.fromBase64Url(p256dh)));
+-            secret = WebPushCrypto.fromBase64Url(auth);
+-        } catch (IllegalArgumentException | NullPointerException e) {
+-            throw invalidKeys();
+-        }
+-        if (secret.length != WebPushCrypto.AUTH_SECRET_LENGTH) {
+-            throw invalidKeys();
+-        }
+-        if (subscriptions.upsert(userId, checkedEndpoint, WebPushCrypto.base64Url(publicKey),
+-                WebPushCrypto.base64Url(secret)) == 0) {
+-            // The account was deleted while the token was still valid.
++        String checked = checkToken(token);
++        if (devices.upsert(userId, checked) == 0) {
++            // The account was deleted while the access token was still valid.
+             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unauthorized");
+         }
+-        subscriptions.keepNewest(userId, MAX_DEVICES);
++        devices.keepNewest(userId, MAX_DEVICES);
+     }
+ 
+-    // Only removes this user's own row; an unknown endpoint is already "off", so no error.
++    // Only removes this user's own row; an unknown token is already "off", so no error.
+     @Transactional
+-    public void unsubscribe(UUID userId, String endpoint) {
+-        if (endpoint == null || endpoint.isBlank()) {
+-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Endpoint is required");
+-        }
+-        subscriptions.deleteByEndpointAndUser(endpoint.trim(), userId);
++    public void removeDevice(UUID userId, String token) {
++        devices.deleteByTokenAndUser(checkToken(token), userId);
+     }
+ 
+     @Transactional(readOnly = true)
+@@ -108,7 +88,7 @@ public class NotificationService {
+     public SendResult sendTest(UUID userId) {
+         requireEnabled();
+         rateLimiter.consume("push-test", userId.toString(), 5, Duration.ofMinutes(10));
+-        if (subscriptions.countByUserId(userId) == 0) {
++        if (devices.countByUserId(userId) == 0) {
+             throw new ResponseStatusException(HttpStatus.CONFLICT, "Turn on notifications on a device first");
+         }
+         return sendToUser(userId, new PushMessage("Notifications are on",
+@@ -121,58 +101,40 @@ public class NotificationService {
+      * Returns how many accepted it; failures are logged by the sender, never thrown.
+      */
+     public SendResult sendToUser(UUID userId, PushMessage message) {
+-        List<PushSubscription> devices = subscriptions.findAllByUserId(userId);
++        List<PushDevice> found = devices.findAllByUserId(userId);
+         int delivered = 0;
+-        for (PushSubscription device : devices) {
++        for (PushDevice device : found) {
+             PushSender.Delivery result;
+             try {
+-                result = sender.send(device.target(), message);
++                result = sender.send(device.getToken(), message);
+             } catch (RuntimeException e) {
+-                // A stored key that no longer parses, or a bug: one device never stops the others.
++                // A bug or a signing failure: one device never stops the others.
+                 result = PushSender.Delivery.FAILED;
+             }
+             if (result == PushSender.Delivery.DELIVERED) {
+                 delivered++;
+             } else if (result == PushSender.Delivery.GONE) {
+-                transaction.executeWithoutResult(status -> subscriptions.deleteGone(device.getEndpoint()));
++                transaction.executeWithoutResult(status -> devices.deleteGone(device.getToken()));
+             }
+         }
+-        return new SendResult(devices.size(), delivered);
++        return new SendResult(found.size(), delivered);
+     }
+ 
+     private void requireEnabled() {
+-        if (sender.publicKey().isEmpty()) {
++        if (!sender.enabled()) {
+             // 409 rather than 503: the server is fine, this feature is just not configured.
+             throw new ResponseStatusException(HttpStatus.CONFLICT, "Notifications are not set up on this server");
+         }
+     }
+ 
+-    static String checkEndpoint(String endpoint) {
+-        if (endpoint == null || endpoint.isBlank()) {
+-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Endpoint is required");
+-        }
+-        String trimmed = endpoint.trim();
+-        URI uri;
+-        try {
+-            uri = new URI(trimmed);
+-        } catch (URISyntaxException e) {
+-            throw unsupported();
++    static String checkToken(String token) {
++        if (token == null || token.isBlank()) {
++            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Device token is required");
+         }
+-        String host = uri.getHost();
+-        boolean knownHost = host != null
+-                && (PUSH_HOSTS.contains(host) || PUSH_HOST_SUFFIXES.stream().anyMatch(host::endsWith));
+-        if (trimmed.length() > 2048 || !"https".equals(uri.getScheme()) || uri.getUserInfo() != null
+-                || (uri.getPort() != -1 && uri.getPort() != 443) || !knownHost) {
+-            throw unsupported();
++        String trimmed = token.trim();
++        if (!DEVICE_TOKEN.matcher(trimmed).matches()) {
++            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid device token");
+         }
+         return trimmed;
+     }
+-
+-    private static ResponseStatusException unsupported() {
+-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "This push service is not supported");
+-    }
+-
+-    private static ResponseStatusException invalidKeys() {
+-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid subscription keys");
+-    }
+ }
+diff --git a/backend/src/main/java/com/financetracker/notification/PushDevice.java b/backend/src/main/java/com/financetracker/notification/PushDevice.java
+new file mode 100644
+index 0000000..c017641
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/notification/PushDevice.java
+@@ -0,0 +1,49 @@
++package com.financetracker.notification;
++
++import java.time.OffsetDateTime;
++import java.util.UUID;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++
++// One app installation that allowed notifications. Written only by PushDeviceRepository's
++// native upsert; read to send.
++@Entity
++@Table(name = "push_devices")
++public class PushDevice {
++
++    @Id
++    private UUID id;
++
++    @Column(name = "user_id", nullable = false)
++    private UUID userId;
++
++    // The FCM registration token. Secret-ish: it lets anyone with server credentials reach the phone.
++    @Column(nullable = false)
++    private String token;
++
++    @Column(name = "registered_at", nullable = false, insertable = false, updatable = false)
++    private OffsetDateTime registeredAt;
++
++    protected PushDevice() {
++        // required by JPA
++    }
++
++    public UUID getId() {
++        return id;
++    }
++
++    public UUID getUserId() {
++        return userId;
++    }
++
++    public String getToken() {
++        return token;
++    }
++
++    public OffsetDateTime getRegisteredAt() {
++        return registeredAt;
++    }
++}
+diff --git a/backend/src/main/java/com/financetracker/notification/PushDeviceRepository.java b/backend/src/main/java/com/financetracker/notification/PushDeviceRepository.java
+new file mode 100644
+index 0000000..84045e5
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/notification/PushDeviceRepository.java
+@@ -0,0 +1,45 @@
++package com.financetracker.notification;
++
++import java.util.List;
++import java.util.UUID;
++
++import org.springframework.data.jpa.repository.Modifying;
++import org.springframework.data.jpa.repository.Query;
++import org.springframework.data.repository.Repository;
++import org.springframework.data.repository.query.Param;
++
++// Bare Repository like the others: every query names the user, except the cleanup of a token
++// FCM itself reported gone.
++public interface PushDeviceRepository extends Repository<PushDevice, UUID> {
++
++    List<PushDevice> findAllByUserId(UUID userId);
++
++    long countByUserId(UUID userId);
++
++    // One statement: a new installation is added, a known one (the same token) moves to this
++    // user. Selecting from users makes it a no-op (0) for a deleted account.
++    @Modifying(clearAutomatically = true, flushAutomatically = true)
++    @Query(value = """
++            insert into push_devices (user_id, token)
++            select id, :token from users where id = :userId
++            on conflict (token) do update set user_id = excluded.user_id, registered_at = now()
++            """, nativeQuery = true)
++    int upsert(@Param("userId") UUID userId, @Param("token") String token);
++
++    // Keeps the newest `keep` installations of a user, so old phones do not pile up.
++    @Modifying(clearAutomatically = true, flushAutomatically = true)
++    @Query(value = """
++            delete from push_devices where user_id = :userId and id not in (
++                select id from push_devices where user_id = :userId
++                order by registered_at desc, id limit :keep)
++            """, nativeQuery = true)
++    int keepNewest(@Param("userId") UUID userId, @Param("keep") int keep);
++
++    @Modifying(clearAutomatically = true, flushAutomatically = true)
++    @Query("delete from PushDevice d where d.token = :token and d.userId = :userId")
++    int deleteByTokenAndUser(@Param("token") String token, @Param("userId") UUID userId);
++
++    @Modifying(clearAutomatically = true, flushAutomatically = true)
++    @Query("delete from PushDevice d where d.token = :token")
++    int deleteGone(@Param("token") String token);
++}
+diff --git a/backend/src/main/java/com/financetracker/notification/PushMessage.java b/backend/src/main/java/com/financetracker/notification/PushMessage.java
+index fc5a6d7..df25568 100644
+--- a/backend/src/main/java/com/financetracker/notification/PushMessage.java
++++ b/backend/src/main/java/com/financetracker/notification/PushMessage.java
+@@ -3,27 +3,18 @@ package com.financetracker.notification;
+ import java.util.regex.Pattern;
+ 
+ /**
+- * One notification. The service worker shows title and body, opens url (an app path such as
+- * "/recurring") when tapped, and replaces an earlier notification with the same tag instead of
+- * stacking them. ttlSeconds is how long the push service keeps it for a phone that is offline.
++ * One notification. The phone shows title and body; the app opens url (an app path such as
++ * "/recurring") when it is tapped. A newer notification with the same tag replaces an older one
++ * instead of stacking. ttlSeconds is how long FCM keeps it for a phone that is offline; urgency
++ * HIGH wakes the phone at once, the others may wait for a convenient moment.
+  */
+ public record PushMessage(String title, String body, String url, String tag, int ttlSeconds, Urgency urgency) {
+ 
+     public enum Urgency {
+-        LOW("low"), NORMAL("normal"), HIGH("high");
+-
+-        private final String header;
+-
+-        Urgency(String header) {
+-            this.header = header;
+-        }
+-
+-        public String header() {
+-            return header;
+-        }
++        LOW, NORMAL, HIGH
+     }
+ 
+-    // RFC 8030 section 5.4: a Topic is up to 32 base64url characters.
++    // Short and plain, so it works as an Android notification tag and an FCM collapse key.
+     private static final Pattern TOPIC = Pattern.compile("[A-Za-z0-9_-]{1,32}");
+ 
+     public PushMessage {
+diff --git a/backend/src/main/java/com/financetracker/notification/PushSender.java b/backend/src/main/java/com/financetracker/notification/PushSender.java
+index 90db166..5ec1717 100644
+--- a/backend/src/main/java/com/financetracker/notification/PushSender.java
++++ b/backend/src/main/java/com/financetracker/notification/PushSender.java
+@@ -1,21 +1,19 @@
+ package com.financetracker.notification;
+ 
+-import java.util.Optional;
+-
+-/** Sends one push to one browser. Never throws: the result says what happened. */
++/** Sends one notification to one app installation. Never throws: the result says what happened. */
+ public interface PushSender {
+ 
+     enum Delivery {
+-        /** Accepted by the push service. */
++        /** Accepted by Firebase Cloud Messaging. */
+         DELIVERED,
+-        /** The subscription no longer exists (HTTP 404 or 410): forget it. */
++        /** The device token is no longer valid (app uninstalled, data cleared): forget it. */
+         GONE,
+-        /** Anything else (service down, rate limited, bad request): try again next time. */
++        /** Anything else (service down, rate limited, bad credentials): try again next time. */
+         FAILED
+     }
+ 
+-    Delivery send(PushTarget target, PushMessage message);
++    Delivery send(String deviceToken, PushMessage message);
+ 
+-    /** The VAPID public key browsers subscribe with; empty when notifications are not set up. */
+-    Optional<String> publicKey();
++    /** False when the server has no Firebase credentials: the app runs and sends nothing. */
++    boolean enabled();
+ }
+diff --git a/backend/src/main/java/com/financetracker/notification/PushSubscription.java b/backend/src/main/java/com/financetracker/notification/PushSubscription.java
+deleted file mode 100644
+index ae48f1f..0000000
+--- a/backend/src/main/java/com/financetracker/notification/PushSubscription.java
++++ /dev/null
+@@ -1,57 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.time.OffsetDateTime;
+-import java.util.UUID;
+-
+-import jakarta.persistence.Column;
+-import jakarta.persistence.Entity;
+-import jakarta.persistence.Id;
+-import jakarta.persistence.Table;
+-
+-// Written only by PushSubscriptionRepository's native upsert; read to send.
+-@Entity
+-@Table(name = "push_subscriptions")
+-public class PushSubscription {
+-
+-    @Id
+-    private UUID id;
+-
+-    @Column(name = "user_id", nullable = false)
+-    private UUID userId;
+-
+-    @Column(nullable = false)
+-    private String endpoint;
+-
+-    @Column(nullable = false)
+-    private String p256dh;
+-
+-    @Column(nullable = false)
+-    private String auth;
+-
+-    @Column(name = "subscribed_at", nullable = false, insertable = false, updatable = false)
+-    private OffsetDateTime subscribedAt;
+-
+-    protected PushSubscription() {
+-        // required by JPA
+-    }
+-
+-    public UUID getId() {
+-        return id;
+-    }
+-
+-    public UUID getUserId() {
+-        return userId;
+-    }
+-
+-    public String getEndpoint() {
+-        return endpoint;
+-    }
+-
+-    public OffsetDateTime getSubscribedAt() {
+-        return subscribedAt;
+-    }
+-
+-    PushTarget target() {
+-        return new PushTarget(endpoint, WebPushCrypto.fromBase64Url(p256dh), WebPushCrypto.fromBase64Url(auth));
+-    }
+-}
+diff --git a/backend/src/main/java/com/financetracker/notification/PushSubscriptionRepository.java b/backend/src/main/java/com/financetracker/notification/PushSubscriptionRepository.java
+deleted file mode 100644
+index acf6c2e..0000000
+--- a/backend/src/main/java/com/financetracker/notification/PushSubscriptionRepository.java
++++ /dev/null
+@@ -1,48 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.util.List;
+-import java.util.UUID;
+-
+-import org.springframework.data.jpa.repository.Modifying;
+-import org.springframework.data.jpa.repository.Query;
+-import org.springframework.data.repository.Repository;
+-import org.springframework.data.repository.query.Param;
+-
+-// Bare Repository like the others: every query names the user, except the cleanup of an endpoint
+-// the push service itself reported gone.
+-public interface PushSubscriptionRepository extends Repository<PushSubscription, UUID> {
+-
+-    List<PushSubscription> findAllByUserId(UUID userId);
+-
+-    long countByUserId(UUID userId);
+-
+-    // One statement: a new browser is added, a known one (the same endpoint) moves to this user
+-    // with its fresh keys. Selecting from users makes it a no-op (0) for a deleted account.
+-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+-    @Query(value = """
+-            insert into push_subscriptions (user_id, endpoint, p256dh, auth)
+-            select id, :endpoint, :p256dh, :auth from users where id = :userId
+-            on conflict (endpoint) do update
+-                set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
+-                    subscribed_at = now()
+-            """, nativeQuery = true)
+-    int upsert(@Param("userId") UUID userId, @Param("endpoint") String endpoint,
+-            @Param("p256dh") String p256dh, @Param("auth") String auth);
+-
+-    // Keeps the newest `keep` browsers of a user, so old phones do not pile up.
+-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+-    @Query(value = """
+-            delete from push_subscriptions where user_id = :userId and id not in (
+-                select id from push_subscriptions where user_id = :userId
+-                order by subscribed_at desc, id limit :keep)
+-            """, nativeQuery = true)
+-    int keepNewest(@Param("userId") UUID userId, @Param("keep") int keep);
+-
+-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+-    @Query("delete from PushSubscription s where s.endpoint = :endpoint and s.userId = :userId")
+-    int deleteByEndpointAndUser(@Param("endpoint") String endpoint, @Param("userId") UUID userId);
+-
+-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+-    @Query("delete from PushSubscription s where s.endpoint = :endpoint")
+-    int deleteGone(@Param("endpoint") String endpoint);
+-}
+diff --git a/backend/src/main/java/com/financetracker/notification/PushTarget.java b/backend/src/main/java/com/financetracker/notification/PushTarget.java
+deleted file mode 100644
+index aa4e5c6..0000000
+--- a/backend/src/main/java/com/financetracker/notification/PushTarget.java
++++ /dev/null
+@@ -1,5 +0,0 @@
+-package com.financetracker.notification;
+-
+-/** Where one browser receives pushes: its push service URL and the keys it gave when subscribing. */
+-public record PushTarget(String endpoint, byte[] p256dh, byte[] auth) {
+-}
+diff --git a/backend/src/main/java/com/financetracker/notification/ReminderQueries.java b/backend/src/main/java/com/financetracker/notification/ReminderQueries.java
+index 9cff5a3..4a9f2fb 100644
+--- a/backend/src/main/java/com/financetracker/notification/ReminderQueries.java
++++ b/backend/src/main/java/com/financetracker/notification/ReminderQueries.java
+@@ -27,7 +27,7 @@ public class ReminderQueries {
+     /** Set-up people with at least one device and this kind switched on (no settings row = on). */
+     public List<UUID> recipients(NotificationKind kind) {
+         return jdbc.queryForList("""
+-                select distinct s.user_id from push_subscriptions s
++                select distinct s.user_id from push_devices s
+                 join users u on u.id = s.user_id and u.pay_day is not null
+                 left join notification_settings n on n.user_id = s.user_id
+                 where coalesce(n.%s, true)
+@@ -37,7 +37,7 @@ public class ReminderQueries {
+     public boolean wants(UUID userId, NotificationKind kind) {
+         Boolean wants = jdbc.queryForObject("""
+                 select exists (
+-                    select 1 from push_subscriptions s
++                    select 1 from push_devices s
+                     left join notification_settings n on n.user_id = s.user_id
+                     where s.user_id = ? and coalesce(n.%s, true))
+                 """.formatted(kind.column), Boolean.class, userId);
+diff --git a/backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java b/backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java
+deleted file mode 100644
+index 9dce337..0000000
+--- a/backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java
++++ /dev/null
+@@ -1,50 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.math.BigInteger;
+-import java.security.KeyPairGenerator;
+-import java.security.SecureRandom;
+-import java.security.interfaces.ECPrivateKey;
+-import java.security.interfaces.ECPublicKey;
+-import java.security.spec.ECGenParameterSpec;
+-import java.util.Base64;
+-
+-/**
+- * Prints a new VAPID key pair for the environment. Uses nothing outside the JDK, so it runs
+- * straight from source:
+- *
+- * java backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java
+- *
+- * Generate the pair once per environment (local and Render differ) and keep the private key secret.
+- * Changing the keys later stops every existing subscription; users then turn notifications on again.
+- */
+-public final class VapidKeyGenerator {
+-
+-    private VapidKeyGenerator() {
+-    }
+-
+-    public static void main(String[] args) throws Exception {
+-        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+-        generator.initialize(new ECGenParameterSpec("secp256r1"), new SecureRandom());
+-        var pair = generator.generateKeyPair();
+-        ECPublicKey publicKey = (ECPublicKey) pair.getPublic();
+-        ECPrivateKey privateKey = (ECPrivateKey) pair.getPrivate();
+-
+-        byte[] point = new byte[65];
+-        point[0] = 4;
+-        put(publicKey.getW().getAffineX(), point, 1);
+-        put(publicKey.getW().getAffineY(), point, 33);
+-        byte[] scalar = new byte[32];
+-        put(privateKey.getS(), scalar, 0);
+-
+-        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
+-        System.out.println("VAPID_PUBLIC_KEY=" + b64.encodeToString(point));
+-        System.out.println("VAPID_PRIVATE_KEY=" + b64.encodeToString(scalar));
+-    }
+-
+-    private static void put(BigInteger value, byte[] out, int offset) {
+-        byte[] bytes = value.toByteArray();
+-        int start = Math.max(0, bytes.length - 32);
+-        int length = bytes.length - start;
+-        System.arraycopy(bytes, start, out, offset + 32 - length, length);
+-    }
+-}
+diff --git a/backend/src/main/java/com/financetracker/notification/VapidKeys.java b/backend/src/main/java/com/financetracker/notification/VapidKeys.java
+deleted file mode 100644
+index dbe921a..0000000
+--- a/backend/src/main/java/com/financetracker/notification/VapidKeys.java
++++ /dev/null
+@@ -1,115 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.nio.charset.StandardCharsets;
+-import java.security.GeneralSecurityException;
+-import java.security.KeyPair;
+-import java.security.Signature;
+-import java.security.interfaces.ECPrivateKey;
+-import java.security.interfaces.ECPublicKey;
+-import java.time.Instant;
+-
+-/**
+- * The server's own key pair for Voluntary Application Server Identification (RFC 8292). The
+- * browser is given the public key when it subscribes; every push then carries a JWT signed with
+- * the private key, so the push service accepts messages for that subscription from this server only.
+- */
+-public final class VapidKeys {
+-
+-    // RFC 8292 allows up to 24 hours; shorter limits the damage if a request is ever replayed.
+-    static final long TOKEN_LIFETIME_SECONDS = 12 * 60 * 60;
+-
+-    private final ECPrivateKey privateKey;
+-    private final ECPublicKey publicKey;
+-    private final String publicKeyText;
+-    private final String subject;
+-
+-    private VapidKeys(ECPrivateKey privateKey, ECPublicKey publicKey, String subject) {
+-        this.privateKey = privateKey;
+-        this.publicKey = publicKey;
+-        this.publicKeyText = WebPushCrypto.base64Url(WebPushCrypto.encode(publicKey));
+-        this.subject = subject;
+-    }
+-
+-    /**
+-     * Parses the base64url keys from the environment and checks that they belong together, so a
+-     * pasted-wrong key stops the app at startup instead of failing every push silently.
+-     */
+-    public static VapidKeys parse(String publicKeyText, String privateKeyText, String subject) {
+-        // http only for a local run; push services expect a reachable contact.
+-        if (subject == null || !(subject.startsWith("mailto:") || subject.startsWith("https://")
+-                || subject.startsWith("http://localhost"))) {
+-            throw new IllegalArgumentException("VAPID subject must be a mailto: or https: URL");
+-        }
+-        ECPublicKey publicKey;
+-        ECPrivateKey privateKey;
+-        try {
+-            publicKey = WebPushCrypto.publicKey(WebPushCrypto.fromBase64Url(publicKeyText));
+-            privateKey = WebPushCrypto.privateKey(WebPushCrypto.fromBase64Url(privateKeyText));
+-        } catch (IllegalArgumentException e) {
+-            // The message never contains the key itself.
+-            throw new IllegalArgumentException("VAPID keys are not valid base64url P-256 keys");
+-        }
+-        VapidKeys keys = new VapidKeys(privateKey, publicKey, subject);
+-        byte[] probe = "fifty30-vapid-check".getBytes(StandardCharsets.US_ASCII);
+-        if (!verify(publicKey, probe, keys.sign(probe))) {
+-            throw new IllegalArgumentException("VAPID public and private keys do not belong together");
+-        }
+-        return keys;
+-    }
+-
+-    static VapidKeys of(KeyPair pair, String subject) {
+-        return new VapidKeys((ECPrivateKey) pair.getPrivate(), (ECPublicKey) pair.getPublic(), subject);
+-    }
+-
+-    /** What the browser passes as applicationServerKey when it subscribes. */
+-    public String publicKey() {
+-        return publicKeyText;
+-    }
+-
+-    /** The Authorization header for a push to the given push service origin (RFC 8292 section 3). */
+-    public String authorization(String audience, Instant now) {
+-        String header = base64Json("{\"typ\":\"JWT\",\"alg\":\"ES256\"}");
+-        String claims = base64Json("{\"aud\":\"" + json(audience) + "\",\"exp\":"
+-                + (now.getEpochSecond() + TOKEN_LIFETIME_SECONDS) + ",\"sub\":\"" + json(subject) + "\"}");
+-        String signingInput = header + "." + claims;
+-        String signature = WebPushCrypto.base64Url(sign(signingInput.getBytes(StandardCharsets.US_ASCII)));
+-        return "vapid t=" + signingInput + "." + signature + ", k=" + publicKeyText;
+-    }
+-
+-    // ES256 in JWTs is the raw 64-byte R || S, which is what the P1363 format gives directly.
+-    private byte[] sign(byte[] data) {
+-        try {
+-            Signature signer = Signature.getInstance("SHA256withECDSAinP1363Format");
+-            signer.initSign(privateKey);
+-            signer.update(data);
+-            return signer.sign();
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalStateException("VAPID signing failed", e);
+-        }
+-    }
+-
+-    static boolean verify(ECPublicKey key, byte[] data, byte[] signature) {
+-        try {
+-            Signature verifier = Signature.getInstance("SHA256withECDSAinP1363Format");
+-            verifier.initVerify(key);
+-            verifier.update(data);
+-            return verifier.verify(signature);
+-        } catch (GeneralSecurityException e) {
+-            return false;
+-        }
+-    }
+-
+-    ECPublicKey publicKeyValue() {
+-        return publicKey;
+-    }
+-
+-    private static String base64Json(String json) {
+-        return WebPushCrypto.base64Url(json.getBytes(StandardCharsets.UTF_8));
+-    }
+-
+-    // The audience is a URL origin and the subject a mailto: or https: URL, so quotes and
+-    // backslashes are the only characters that could break the JSON.
+-    private static String json(String value) {
+-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+-    }
+-}
+diff --git a/backend/src/main/java/com/financetracker/notification/WebPushCrypto.java b/backend/src/main/java/com/financetracker/notification/WebPushCrypto.java
+deleted file mode 100644
+index 8de9732..0000000
+--- a/backend/src/main/java/com/financetracker/notification/WebPushCrypto.java
++++ /dev/null
+@@ -1,219 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.io.ByteArrayOutputStream;
+-import java.math.BigInteger;
+-import java.nio.ByteBuffer;
+-import java.nio.charset.StandardCharsets;
+-import java.security.AlgorithmParameters;
+-import java.security.GeneralSecurityException;
+-import java.security.KeyFactory;
+-import java.security.KeyPair;
+-import java.security.KeyPairGenerator;
+-import java.security.SecureRandom;
+-import java.security.interfaces.ECPrivateKey;
+-import java.security.interfaces.ECPublicKey;
+-import java.security.spec.ECFieldFp;
+-import java.security.spec.ECGenParameterSpec;
+-import java.security.spec.ECParameterSpec;
+-import java.security.spec.ECPoint;
+-import java.security.spec.ECPrivateKeySpec;
+-import java.security.spec.ECPublicKeySpec;
+-import java.util.Arrays;
+-import java.util.Base64;
+-
+-import javax.crypto.Cipher;
+-import javax.crypto.KeyAgreement;
+-import javax.crypto.Mac;
+-import javax.crypto.spec.GCMParameterSpec;
+-import javax.crypto.spec.SecretKeySpec;
+-
+-/**
+- * Message encryption for Web Push (RFC 8291, "aes128gcm" content coding of RFC 8188), written on
+- * the JDK alone: ECDH on P-256, HKDF-SHA-256 and AES-128-GCM. A push service only ever sees the
+- * encrypted body; the browser that subscribed holds the private key that opens it.
+- */
+-public final class WebPushCrypto {
+-
+-    /** Uncompressed P-256 public key: 0x04, then X and Y, 32 bytes each. */
+-    public static final int PUBLIC_KEY_LENGTH = 65;
+-    public static final int AUTH_SECRET_LENGTH = 16;
+-    // One record holds the whole message (RFC 8291 allows nothing else).
+-    static final int RECORD_SIZE = 4096;
+-    // Push services accept at most 4096 bytes of body: header (salt 16 + record size 4 + key id
+-    // length 1 + key id 65) and the record (message + delimiter 1 + GCM tag 16).
+-    public static final int MAX_PLAINTEXT = 4096 - 86 - 17;
+-
+-    private static final ECParameterSpec P256 = p256();
+-    private static final SecureRandom RANDOM = new SecureRandom();
+-    private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
+-    private static final Base64.Decoder B64_DECODER = Base64.getUrlDecoder();
+-
+-    private WebPushCrypto() {
+-    }
+-
+-    /** Encrypts with a fresh key pair and salt, as every message must. */
+-    public static byte[] encrypt(byte[] userAgentPublicKey, byte[] authSecret, byte[] plaintext) {
+-        byte[] salt = new byte[16];
+-        RANDOM.nextBytes(salt);
+-        return encrypt(userAgentPublicKey, authSecret, plaintext, newKeyPair(), salt);
+-    }
+-
+-    // Fixed key pair and salt only for the RFC 8291 test vector.
+-    static byte[] encrypt(byte[] userAgentPublicKey, byte[] authSecret, byte[] plaintext, KeyPair serverKeys,
+-            byte[] salt) {
+-        if (plaintext.length > MAX_PLAINTEXT) {
+-            throw new IllegalArgumentException("Push message too long: " + plaintext.length + " bytes");
+-        }
+-        if (authSecret.length != AUTH_SECRET_LENGTH) {
+-            throw new IllegalArgumentException("Auth secret must be 16 bytes");
+-        }
+-        try {
+-            ECPublicKey userAgentKey = publicKey(userAgentPublicKey);
+-            byte[] serverPublic = encode((ECPublicKey) serverKeys.getPublic());
+-
+-            KeyAgreement agreement = KeyAgreement.getInstance("ECDH");
+-            agreement.init(serverKeys.getPrivate());
+-            agreement.doPhase(userAgentKey, true);
+-            byte[] sharedSecret = agreement.generateSecret();
+-
+-            // RFC 8291 section 3.4: mix in the auth secret and both public keys, then derive the
+-            // content key and nonce from the per-message salt (RFC 8188 section 2.2).
+-            byte[] keyInfo = concat("WebPush: info\0".getBytes(StandardCharsets.US_ASCII),
+-                    userAgentPublicKey, serverPublic);
+-            byte[] ikm = hkdfExpand(hkdfExtract(authSecret, sharedSecret), keyInfo, 32);
+-            byte[] prk = hkdfExtract(salt, ikm);
+-            byte[] contentKey = hkdfExpand(prk, "Content-Encoding: aes128gcm\0".getBytes(StandardCharsets.US_ASCII), 16);
+-            byte[] nonce = hkdfExpand(prk, "Content-Encoding: nonce\0".getBytes(StandardCharsets.US_ASCII), 12);
+-
+-            Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
+-            gcm.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(contentKey, "AES"), new GCMParameterSpec(128, nonce));
+-            // 0x02 marks the last (and only) record; no further padding.
+-            byte[] padded = Arrays.copyOf(plaintext, plaintext.length + 1);
+-            padded[plaintext.length] = 2;
+-            byte[] ciphertext = gcm.doFinal(padded);
+-
+-            ByteBuffer body = ByteBuffer.allocate(16 + 4 + 1 + serverPublic.length + ciphertext.length);
+-            body.put(salt).putInt(RECORD_SIZE).put((byte) serverPublic.length).put(serverPublic).put(ciphertext);
+-            return body.array();
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalStateException("Web Push encryption failed", e);
+-        }
+-    }
+-
+-    /** A fresh P-256 key pair. */
+-    public static KeyPair newKeyPair() {
+-        try {
+-            KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+-            generator.initialize(new ECGenParameterSpec("secp256r1"), RANDOM);
+-            return generator.generateKeyPair();
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalStateException(e);
+-        }
+-    }
+-
+-    /** Uncompressed point bytes to a key; rejects anything that is not a point on P-256. */
+-    public static ECPublicKey publicKey(byte[] encoded) {
+-        if (encoded == null || encoded.length != PUBLIC_KEY_LENGTH || encoded[0] != 4) {
+-            throw new IllegalArgumentException("Not an uncompressed P-256 public key");
+-        }
+-        BigInteger x = new BigInteger(1, Arrays.copyOfRange(encoded, 1, 33));
+-        BigInteger y = new BigInteger(1, Arrays.copyOfRange(encoded, 33, 65));
+-        // KeyFactory accepts any coordinates, so check y^2 = x^3 + ax + b (mod p) here.
+-        if (!onCurve(x, y)) {
+-            throw new IllegalArgumentException("Point is not on P-256");
+-        }
+-        try {
+-            return (ECPublicKey) KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(new ECPoint(x, y), P256));
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalArgumentException("Not a P-256 public key", e);
+-        }
+-    }
+-
+-    /** A 32-byte private scalar to a key. */
+-    public static ECPrivateKey privateKey(byte[] scalar) {
+-        if (scalar == null || scalar.length != 32) {
+-            throw new IllegalArgumentException("A P-256 private key is 32 bytes");
+-        }
+-        try {
+-            return (ECPrivateKey) KeyFactory.getInstance("EC")
+-                    .generatePrivate(new ECPrivateKeySpec(new BigInteger(1, scalar), P256));
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalArgumentException("Not a P-256 private key", e);
+-        }
+-    }
+-
+-    /** A key as 0x04 || X || Y, each coordinate padded to 32 bytes. */
+-    public static byte[] encode(ECPublicKey key) {
+-        byte[] out = new byte[PUBLIC_KEY_LENGTH];
+-        out[0] = 4;
+-        copyUnsigned(key.getW().getAffineX(), out, 1);
+-        copyUnsigned(key.getW().getAffineY(), out, 33);
+-        return out;
+-    }
+-
+-    /** The private scalar as exactly 32 bytes. */
+-    public static byte[] encode(ECPrivateKey key) {
+-        byte[] out = new byte[32];
+-        copyUnsigned(key.getS(), out, 0);
+-        return out;
+-    }
+-
+-    public static String base64Url(byte[] bytes) {
+-        return B64.encodeToString(bytes);
+-    }
+-
+-    /** Accepts base64url with or without padding; throws IllegalArgumentException otherwise. */
+-    public static byte[] fromBase64Url(String text) {
+-        return B64_DECODER.decode(text.trim());
+-    }
+-
+-    static byte[] hkdfExtract(byte[] salt, byte[] ikm) throws GeneralSecurityException {
+-        Mac mac = Mac.getInstance("HmacSHA256");
+-        mac.init(new SecretKeySpec(salt, "HmacSHA256"));
+-        return mac.doFinal(ikm);
+-    }
+-
+-    // Every length used here is at most one SHA-256 block, so one round of HKDF-Expand suffices.
+-    static byte[] hkdfExpand(byte[] prk, byte[] info, int length) throws GeneralSecurityException {
+-        Mac mac = Mac.getInstance("HmacSHA256");
+-        mac.init(new SecretKeySpec(prk, "HmacSHA256"));
+-        mac.update(info);
+-        mac.update((byte) 1);
+-        return Arrays.copyOf(mac.doFinal(), length);
+-    }
+-
+-    private static boolean onCurve(BigInteger x, BigInteger y) {
+-        BigInteger p = ((ECFieldFp) P256.getCurve().getField()).getP();
+-        if (x.compareTo(p) >= 0 || y.compareTo(p) >= 0) {
+-            return false;
+-        }
+-        BigInteger left = y.multiply(y).mod(p);
+-        BigInteger right = x.pow(3).add(P256.getCurve().getA().multiply(x)).add(P256.getCurve().getB()).mod(p);
+-        return left.equals(right);
+-    }
+-
+-    private static void copyUnsigned(BigInteger value, byte[] out, int offset) {
+-        byte[] bytes = value.toByteArray();
+-        int start = Math.max(0, bytes.length - 32);
+-        int length = bytes.length - start;
+-        System.arraycopy(bytes, start, out, offset + 32 - length, length);
+-    }
+-
+-    private static byte[] concat(byte[]... parts) {
+-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+-        for (byte[] part : parts) {
+-            out.writeBytes(part);
+-        }
+-        return out.toByteArray();
+-    }
+-
+-    private static ECParameterSpec p256() {
+-        try {
+-            AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC");
+-            parameters.init(new ECGenParameterSpec("secp256r1"));
+-            return parameters.getParameterSpec(ECParameterSpec.class);
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalStateException(e);
+-        }
+-    }
+-}
+diff --git a/backend/src/main/java/com/financetracker/notification/WebPushSender.java b/backend/src/main/java/com/financetracker/notification/WebPushSender.java
+deleted file mode 100644
+index 52808fb..0000000
+--- a/backend/src/main/java/com/financetracker/notification/WebPushSender.java
++++ /dev/null
+@@ -1,104 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.io.IOException;
+-import java.net.URI;
+-import java.net.http.HttpClient;
+-import java.net.http.HttpRequest;
+-import java.net.http.HttpResponse;
+-import java.nio.charset.StandardCharsets;
+-import java.time.Clock;
+-import java.time.Duration;
+-import java.util.LinkedHashMap;
+-import java.util.Map;
+-import java.util.Optional;
+-
+-import org.slf4j.Logger;
+-import org.slf4j.LoggerFactory;
+-
+-import tools.jackson.databind.json.JsonMapper;
+-
+-/**
+- * Sends Web Push messages (RFC 8030) straight to the browser's push service (Firebase Cloud
+- * Messaging for Chrome on Android): the JSON message encrypted for that browser (RFC 8291) and a
+- * VAPID signature (RFC 8292). JDK HttpClient only, no third-party push library.
+- */
+-public class WebPushSender implements PushSender {
+-
+-    private static final Logger log = LoggerFactory.getLogger(WebPushSender.class);
+-
+-    private final HttpClient http;
+-    private final VapidKeys keys;
+-    private final JsonMapper jsonMapper;
+-    private final Clock clock;
+-
+-    public WebPushSender(VapidKeys keys, JsonMapper jsonMapper, Clock clock) {
+-        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), keys, jsonMapper, clock);
+-    }
+-
+-    WebPushSender(HttpClient http, VapidKeys keys, JsonMapper jsonMapper, Clock clock) {
+-        this.http = http;
+-        this.keys = keys;
+-        this.jsonMapper = jsonMapper;
+-        this.clock = clock;
+-    }
+-
+-    @Override
+-    public Optional<String> publicKey() {
+-        return Optional.of(keys.publicKey());
+-    }
+-
+-    @Override
+-    public Delivery send(PushTarget target, PushMessage message) {
+-        URI endpoint = URI.create(target.endpoint());
+-        byte[] body = WebPushCrypto.encrypt(target.p256dh(), target.auth(), payload(message));
+-
+-        HttpRequest.Builder request = HttpRequest.newBuilder(endpoint)
+-                .timeout(Duration.ofSeconds(15))
+-                .header("Authorization", keys.authorization(origin(endpoint), clock.instant()))
+-                .header("Content-Encoding", "aes128gcm")
+-                .header("Content-Type", "application/octet-stream")
+-                .header("TTL", Integer.toString(message.ttlSeconds()))
+-                .header("Urgency", message.urgency().header())
+-                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+-        if (message.tag() != null) {
+-            // The push service keeps only the newest message per topic for an offline phone.
+-            request.header("Topic", message.tag());
+-        }
+-
+-        int status;
+-        try {
+-            status = http.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+-        } catch (IOException e) {
+-            log.warn("Push to {} failed: {}", endpoint.getHost(), e.getClass().getSimpleName());
+-            return Delivery.FAILED;
+-        } catch (InterruptedException e) {
+-            Thread.currentThread().interrupt();
+-            return Delivery.FAILED;
+-        }
+-        if (status / 100 == 2) {
+-            return Delivery.DELIVERED;
+-        }
+-        if (status == 404 || status == 410) {
+-            return Delivery.GONE;
+-        }
+-        // Only the host and status: the endpoint path identifies the browser.
+-        log.warn("Push to {} returned HTTP {}", endpoint.getHost(), status);
+-        return Delivery.FAILED;
+-    }
+-
+-    private byte[] payload(PushMessage message) {
+-        Map<String, Object> json = new LinkedHashMap<>();
+-        json.put("title", message.title());
+-        json.put("body", message.body());
+-        json.put("url", message.url());
+-        if (message.tag() != null) {
+-            json.put("tag", message.tag());
+-        }
+-        return jsonMapper.writeValueAsString(json).getBytes(StandardCharsets.UTF_8);
+-    }
+-
+-    // RFC 8292: the JWT audience is the push service's origin.
+-    static String origin(URI endpoint) {
+-        return endpoint.getScheme() + "://" + endpoint.getHost() + (endpoint.getPort() == -1 ? "" : ":" + endpoint.getPort());
+-    }
+-}
+diff --git a/backend/src/main/resources/application.yml b/backend/src/main/resources/application.yml
+index 0558f57..97c4fdd 100644
+--- a/backend/src/main/resources/application.yml
++++ b/backend/src/main/resources/application.yml
+@@ -44,13 +44,11 @@ app:
+     brevo-api-key: ${BREVO_API_KEY:}
+     from-address: ${MAIL_FROM_ADDRESS:}
+     from-name: Fifty30
+-  # Push notifications (NotificationConfig). Without both keys the app runs and offers none.
+-  # Make a pair with: java backend/src/main/java/com/financetracker/notification/VapidKeyGenerator.java
++  # Push notifications through Firebase Cloud Messaging (NotificationConfig). Without the
++  # service account the app runs and sends none. The value is the service account JSON from
++  # Firebase (Project settings > Service accounts), as JSON or base64 of it.
+   push:
+-    vapid-public-key: ${VAPID_PUBLIC_KEY:}
+-    vapid-private-key: ${VAPID_PRIVATE_KEY:}
+-    # Who push services contact if this server misbehaves (RFC 8292): a mailto: or the site's URL.
+-    vapid-subject: ${VAPID_SUBJECT:${app.base-url}}
++    fcm-service-account: ${FIREBASE_SERVICE_ACCOUNT:}
+   # Reminder timer (ReminderJobs). Off only in tests, which pick the time themselves.
+   reminders:
+     scheduled: true
+diff --git a/backend/src/main/resources/db/migration/V17__fcm_devices.sql b/backend/src/main/resources/db/migration/V17__fcm_devices.sql
+new file mode 100644
+index 0000000..9febce5
+--- /dev/null
++++ b/backend/src/main/resources/db/migration/V17__fcm_devices.sql
+@@ -0,0 +1,18 @@
++-- Notifications move from Web Push (browsers) to Firebase Cloud Messaging (the Android app).
++-- The website stopped subscribing on 13 Dec 2026, so the old browser subscriptions are useless
++-- and are dropped with their table. Settings and the send log stay as they are.
++DROP TABLE push_subscriptions;
++
++-- One row per app installation that allowed notifications. The token is the FCM registration
++-- token for that installation and is unique: a shared phone moves to whoever signed in last.
++CREATE TABLE push_devices (
++    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
++    user_id       UUID        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
++    token         TEXT        NOT NULL UNIQUE CHECK (length(token) BETWEEN 1 AND 4096),
++    registered_at TIMESTAMPTZ NOT NULL DEFAULT now()
++);
++
++CREATE INDEX push_devices_user_id_idx ON push_devices (user_id);
++
++-- RLS with no policies, like every other table, so Supabase's automatic API cannot expose it.
++ALTER TABLE push_devices ENABLE ROW LEVEL SECURITY;
+diff --git a/backend/src/test/java/com/financetracker/AppAuthIntegrationTest.java b/backend/src/test/java/com/financetracker/AppAuthIntegrationTest.java
+new file mode 100644
+index 0000000..6e9464a
+--- /dev/null
++++ b/backend/src/test/java/com/financetracker/AppAuthIntegrationTest.java
+@@ -0,0 +1,110 @@
++package com.financetracker;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNotEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++import org.junit.jupiter.api.Test;
++import org.springframework.http.HttpHeaders;
++import org.springframework.http.MediaType;
++import org.springframework.test.web.servlet.MvcResult;
++import org.springframework.test.web.servlet.ResultActions;
++
++import tools.jackson.databind.JsonNode;
++
++// The Android app's sign-in: the same rules as the website's, with the refresh token in the body.
++class AppAuthIntegrationTest extends AbstractIntegrationTest {
++
++    private static final String PASSWORD = "password123";
++
++    @Test
++    void registerAndLoginReturnBothTokensInTheBodyAndSetNoCookie() throws Exception {
++        String email = nextUniqueEmail();
++        MvcResult registered = mockMvc.perform(post("/api/auth/app/register")
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\",\"name\":\"Asha\"}"))
++                .andExpect(status().isCreated())
++                .andExpect(jsonPath("$.accountRestored").value(false))
++                .andReturn();
++        assertNull(registered.getResponse().getHeader(HttpHeaders.SET_COOKIE));
++        JsonNode tokens = json(registered);
++        mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, bearer(tokens.get("accessToken").asText())))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.name").value("Asha"));
++
++        // Same rules as the website: duplicate email, wrong password.
++        mockMvc.perform(post("/api/auth/app/register")
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\",\"name\":\"Asha\"}"))
++                .andExpect(status().isConflict());
++        login(email, "wrong-password")
++                .andExpect(status().isUnauthorized())
++                .andExpect(jsonPath("$.message").value("Invalid email or password"));
++
++        MvcResult loggedIn = login(email, PASSWORD).andExpect(status().isOk()).andReturn();
++        assertNull(loggedIn.getResponse().getHeader(HttpHeaders.SET_COOKIE));
++        assertEquals(43, json(loggedIn).get("refreshToken").asText().length());
++    }
++
++    @Test
++    void refreshRotatesAllowsOneRetryAndTreatsAnyOtherReuseAsTheft() throws Exception {
++        String email = nextUniqueEmail();
++        registerUserAndGetToken(email, PASSWORD);
++        String first = json(login(email, PASSWORD).andReturn()).get("refreshToken").asText();
++
++        JsonNode second = json(refresh(first).andExpect(status().isOk()).andReturn());
++        String secondToken = second.get("refreshToken").asText();
++        assertNotEquals(first, secondToken);
++        mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, bearer(second.get("accessToken").asText())))
++                .andExpect(status().isOk());
++
++        // A lost response: the app sends the old token once more within the grace period.
++        refresh(first).andExpect(status().isOk());
++        // A third use is reuse: every session of this user ends, including the newest token.
++        refresh(first).andExpect(status().isUnauthorized())
++                .andExpect(jsonPath("$.message").value("Invalid refresh token"));
++        refresh(secondToken).andExpect(status().isUnauthorized());
++    }
++
++    @Test
++    void logoutRevokesTheTokenAndBadInputIsRefused() throws Exception {
++        String email = nextUniqueEmail();
++        registerUserAndGetToken(email, PASSWORD);
++        String token = json(login(email, PASSWORD).andReturn()).get("refreshToken").asText();
++
++        send("/api/auth/app/logout", "{\"refreshToken\":\"" + token + "\"}").andExpect(status().isNoContent());
++        refresh(token).andExpect(status().isUnauthorized());
++        // Logging out with an unknown token is not an error.
++        send("/api/auth/app/logout", "{\"refreshToken\":\"not-a-real-token\"}").andExpect(status().isNoContent());
++
++        send("/api/auth/app/refresh", "{}")
++                .andExpect(status().isBadRequest())
++                .andExpect(jsonPath("$.message").value("Refresh token is required"));
++        send("/api/auth/app/refresh", "{\"refreshToken\":\"" + "a".repeat(201) + "\"}")
++                .andExpect(status().isBadRequest())
++                .andExpect(jsonPath("$.message").value("Invalid refresh token"));
++        refresh("unknown-token").andExpect(status().isUnauthorized());
++    }
++
++    // ---- helpers ----
++
++    private ResultActions login(String email, String password) throws Exception {
++        return send("/api/auth/app/login", "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
++    }
++
++    private ResultActions refresh(String refreshToken) throws Exception {
++        return send("/api/auth/app/refresh", "{\"refreshToken\":\"" + refreshToken + "\"}");
++    }
++
++    private ResultActions send(String path, String content) throws Exception {
++        return mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(content));
++    }
++
++    private JsonNode json(MvcResult result) throws Exception {
++        return jsonMapper.readTree(result.getResponse().getContentAsString());
++    }
++}
+diff --git a/backend/src/test/java/com/financetracker/IntegrationTest.java b/backend/src/test/java/com/financetracker/IntegrationTest.java
+index 7b7231f..a834735 100644
+--- a/backend/src/test/java/com/financetracker/IntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/IntegrationTest.java
+@@ -555,8 +555,7 @@ class IntegrationTest extends AbstractIntegrationTest {
+                 .andExpect(status().isCreated());
+ 
+         // Notification rows too, written straight to the tables (no push service in this test).
+-        jdbcTemplate.update("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, 'k', 'a')",
+-                userId, "https://fcm.googleapis.com/fcm/send/" + userId);
++        jdbcTemplate.update("INSERT INTO push_devices (user_id, token) VALUES (?, ?)", userId, "fcm-token-" + userId);
+         jdbcTemplate.update("INSERT INTO notification_settings (user_id) VALUES (?)", userId);
+         jdbcTemplate.update("INSERT INTO notification_log (user_id, kind, period_key) VALUES (?, 'evening', '2026-11-28')",
+                 userId);
+@@ -570,7 +569,7 @@ class IntegrationTest extends AbstractIntegrationTest {
+         assertEquals(0, countForUser("cycles", userId));
+         assertEquals(0, countForUser("refresh_tokens", userId));
+         assertEquals(0, countForUser("recurring_expenses", userId));
+-        assertEquals(0, countForUser("push_subscriptions", userId));
++        assertEquals(0, countForUser("push_devices", userId));
+         assertEquals(0, countForUser("notification_settings", userId));
+         assertEquals(0, countForUser("notification_log", userId));
+ 
+@@ -592,7 +591,7 @@ class IntegrationTest extends AbstractIntegrationTest {
+                         + "AND c.relrowsecurity",
+                 Integer.class);
+         // users, refresh_tokens, categories, cycles, expenses, app_meta, password_reset_tokens,
+-        // recurring_expenses, push_subscriptions, notification_settings, notification_log
++        // recurring_expenses, push_devices, notification_settings, notification_log
+         assertEquals(11, rlsTableCount);
+     }
+ 
+diff --git a/backend/src/test/java/com/financetracker/NotificationIntegrationTest.java b/backend/src/test/java/com/financetracker/NotificationIntegrationTest.java
+index 886576a..11b7a48 100644
+--- a/backend/src/test/java/com/financetracker/NotificationIntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/NotificationIntegrationTest.java
+@@ -7,11 +7,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+ 
+-import java.security.KeyPair;
+-import java.security.interfaces.ECPublicKey;
+ import java.util.List;
+ import java.util.Map;
+-import java.util.Optional;
+ import java.util.UUID;
+ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.CopyOnWriteArrayList;
+@@ -28,14 +25,10 @@ import org.springframework.test.web.servlet.ResultActions;
+ 
+ import com.financetracker.notification.PushMessage;
+ import com.financetracker.notification.PushSender;
+-import com.financetracker.notification.PushTarget;
+-import com.financetracker.notification.WebPushCrypto;
+ 
+ class NotificationIntegrationTest extends AbstractIntegrationTest {
+ 
+-    private static final String FCM = "https://fcm.googleapis.com/fcm/send/";
+-
+-    // Stands in for the push services: records what would be sent, answers as told.
++    // Stands in for FCM: records what would be sent, answers as told.
+     @TestConfiguration
+     static class CapturingPush {
+         @Bean
+@@ -46,21 +39,21 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
+     }
+ 
+     static class CapturingPushSender implements PushSender {
+-        record Sent(String endpoint, PushMessage message) {
++        record Sent(String deviceToken, PushMessage message) {
+         }
+ 
+         final List<Sent> sent = new CopyOnWriteArrayList<>();
+         final Map<String, Delivery> answers = new ConcurrentHashMap<>();
+ 
+         @Override
+-        public Delivery send(PushTarget target, PushMessage message) {
+-            sent.add(new Sent(target.endpoint(), message));
+-            return answers.getOrDefault(target.endpoint(), Delivery.DELIVERED);
++        public Delivery send(String deviceToken, PushMessage message) {
++            sent.add(new Sent(deviceToken, message));
++            return answers.getOrDefault(deviceToken, Delivery.DELIVERED);
+         }
+ 
+         @Override
+-        public Optional<String> publicKey() {
+-            return Optional.of("BTestPublicKey");
++        public boolean enabled() {
++            return true;
+         }
+     }
+ 
+@@ -74,58 +67,50 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
+     }
+ 
+     @Test
+-    void subscribeAcceptsOnlyRealPushServicesAndValidKeys() throws Exception {
++    void registerNeedsAPlausibleFcmToken() throws Exception {
+         String token = registerUserAndGetToken();
+-        mockMvc.perform(get("/api/notifications/key").header(HttpHeaders.AUTHORIZATION, bearer(token)))
++        mockMvc.perform(get("/api/notifications/status").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                 .andExpect(status().isOk())
+-                .andExpect(jsonPath("$.publicKey").value("BTestPublicKey"));
+-        mockMvc.perform(post("/api/notifications/subscribe").contentType(MediaType.APPLICATION_JSON).content("{}"))
++                .andExpect(jsonPath("$.enabled").value(true));
++        mockMvc.perform(post("/api/notifications/devices").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                 .andExpect(status().isUnauthorized());
+ 
+-        String keys = browserKeys();
+-        expect(subscribe(token, "{\"keys\":" + keys + "}"), 400, "Endpoint is required");
+-        // The server POSTs to the endpoint, so anything but a known push service is refused.
+-        for (String endpoint : new String[] {"http://fcm.googleapis.com/fcm/send/x", "https://169.254.169.254/latest",
+-                "https://localhost/push", "https://fcm.googleapis.com.evil.example/x", "https://user@fcm.googleapis.com/x",
+-                "https://fcm.googleapis.com:8443/x", "not a url"}) {
+-            expect(subscribe(token, body(endpoint, keys)), 400, "This push service is not supported");
++        expect(register(token, "{}"), 400, "Device token is required");
++        expect(register(token, body("  ")), 400, "Device token is required");
++        for (String bad : new String[] {"short", "has spaces in it, which FCM never uses", "a/b/c-path-like-token-value",
++                "x".repeat(4097)}) {
++            expect(register(token, body(bad)), 400, "Invalid device token");
+         }
+-        expect(subscribe(token, body(FCM + "a", "{\"p256dh\":\"abc\",\"auth\":\"abc\"}")), 400,
+-                "Invalid subscription keys");
+-        expect(subscribe(token, body(FCM + "a", "{\"p256dh\":\"" + publicKey() + "\",\"auth\":\"AAAA\"}")), 400,
+-                "Invalid subscription keys");
+-        expect(subscribe(token, "{\"endpoint\":\"" + FCM + "a\"}"), 400, "Invalid subscription keys");
+-
+-        subscribe(token, body(FCM + "a", keys)).andExpect(status().isNoContent());
+-        subscribe(token, body("https://wns2-pn1p.notify.windows.com/w/?token=x", keys)).andExpect(status().isNoContent());
++
++        register(token, body(deviceToken())).andExpect(status().isNoContent());
++        register(token, body(deviceToken())).andExpect(status().isNoContent());
+         assertEquals(2, devices(token));
+     }
+ 
+     @Test
+-    void aSharedBrowserMovesToWhoeverSubscribedLastAndUnsubscribeOnlyTouchesYourOwn() throws Exception {
++    void aSharedPhoneMovesToWhoeverRegisteredLastAndRemoveOnlyTouchesYourOwn() throws Exception {
+         String alice = registerUserAndGetToken();
+         String bob = registerUserAndGetToken();
+-        String endpoint = FCM + UUID.randomUUID();
++        String phone = deviceToken();
+ 
+-        subscribe(alice, body(endpoint, browserKeys())).andExpect(status().isNoContent());
+-        subscribe(bob, body(endpoint, browserKeys())).andExpect(status().isNoContent());
++        register(alice, body(phone)).andExpect(status().isNoContent());
++        register(bob, body(phone)).andExpect(status().isNoContent());
+         assertEquals(0, devices(alice));
+         assertEquals(1, devices(bob));
+ 
+-        // Alice cannot switch off Bob's phone; an unknown endpoint is simply already off.
+-        unsubscribe(alice, endpoint).andExpect(status().isNoContent());
++        // Alice cannot switch off Bob's phone; an unknown token is simply already off.
++        remove(alice, phone).andExpect(status().isNoContent());
+         assertEquals(1, devices(bob));
+-        unsubscribe(bob, endpoint).andExpect(status().isNoContent());
++        remove(bob, phone).andExpect(status().isNoContent());
+         assertEquals(0, devices(bob));
+-        expect(unsubscribe(bob, " "), 400, "Endpoint is required");
++        expect(remove(bob, " "), 400, "Device token is required");
+     }
+ 
+     @Test
+     void keepsTheTenNewestDevices() throws Exception {
+         String token = registerUserAndGetToken();
+         for (int i = 0; i < 12; i++) {
+-            subscribe(token, body(FCM + "device-" + i + "-" + UUID.randomUUID(), browserKeys()))
+-                    .andExpect(status().isNoContent());
++            register(token, body(deviceToken())).andExpect(status().isNoContent());
+         }
+         assertEquals(10, devices(token));
+     }
+@@ -136,11 +121,11 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
+         expect(mockMvc.perform(post("/api/notifications/test").header(HttpHeaders.AUTHORIZATION, bearer(token))), 409,
+                 "Turn on notifications on a device first");
+ 
+-        String phone = FCM + UUID.randomUUID();
+-        String oldLaptop = FCM + UUID.randomUUID();
+-        subscribe(token, body(phone, browserKeys())).andExpect(status().isNoContent());
+-        subscribe(token, body(oldLaptop, browserKeys())).andExpect(status().isNoContent());
+-        push.answers.put(oldLaptop, PushSender.Delivery.GONE);
++        String phone = deviceToken();
++        String oldPhone = deviceToken();
++        register(token, body(phone)).andExpect(status().isNoContent());
++        register(token, body(oldPhone)).andExpect(status().isNoContent());
++        push.answers.put(oldPhone, PushSender.Delivery.GONE);
+ 
+         mockMvc.perform(post("/api/notifications/test").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                 .andExpect(status().isAccepted())
+@@ -149,7 +134,7 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
+         assertEquals(2, push.sent.size());
+         assertEquals("Notifications are on", push.sent.getFirst().message().title());
+         assertEquals("/settings", push.sent.getFirst().message().url());
+-        // The push service said the laptop's subscription is gone, so it is no longer stored.
++        // FCM said the old phone's token is gone, so it is no longer stored.
+         assertEquals(1, devices(token));
+     }
+ 
+@@ -176,18 +161,23 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
+ 
+     // ---- helpers ----
+ 
+-    private ResultActions subscribe(String token, String content) throws Exception {
+-        return mockMvc.perform(post("/api/notifications/subscribe")
++    // Shaped like a real FCM registration token: an id, a colon, then a long base64url-like part.
++    private static String deviceToken() {
++        return "c" + UUID.randomUUID().toString().replace("-", "") + ":APA91b" + UUID.randomUUID().toString().replace("-", "_");
++    }
++
++    private ResultActions register(String token, String content) throws Exception {
++        return mockMvc.perform(post("/api/notifications/devices")
+                 .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                 .contentType(MediaType.APPLICATION_JSON)
+                 .content(content));
+     }
+ 
+-    private ResultActions unsubscribe(String token, String endpoint) throws Exception {
+-        return mockMvc.perform(post("/api/notifications/unsubscribe")
++    private ResultActions remove(String token, String device) throws Exception {
++        return mockMvc.perform(post("/api/notifications/devices/remove")
+                 .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                 .contentType(MediaType.APPLICATION_JSON)
+-                .content("{\"endpoint\":\"" + endpoint + "\"}"));
++                .content(body(device)));
+     }
+ 
+     private ResultActions putSettings(String token, String content) throws Exception {
+@@ -201,24 +191,14 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
+         result.andExpect(status().is(status)).andExpect(jsonPath("$.message").value(message));
+     }
+ 
+-    private static String body(String endpoint, String keys) {
+-        return "{\"endpoint\":\"" + endpoint + "\",\"expirationTime\":null,\"keys\":" + keys + "}";
+-    }
+-
+-    // What a browser sends: its own P-256 public key and a 16-byte secret.
+-    private static String browserKeys() {
+-        return "{\"p256dh\":\"" + publicKey() + "\",\"auth\":\"" + WebPushCrypto.base64Url(new byte[16]) + "\"}";
+-    }
+-
+-    private static String publicKey() {
+-        KeyPair pair = WebPushCrypto.newKeyPair();
+-        return WebPushCrypto.base64Url(WebPushCrypto.encode((ECPublicKey) pair.getPublic()));
++    private static String body(String deviceToken) {
++        return "{\"token\":\"" + deviceToken + "\"}";
+     }
+ 
+     private int devices(String token) throws Exception {
+         String subject = jsonMapper.readTree(mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                 .andReturn().getResponse().getContentAsString()).get("id").asText();
+-        Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM push_subscriptions WHERE user_id = ?",
++        Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM push_devices WHERE user_id = ?",
+                 Integer.class, UUID.fromString(subject));
+         return count == null ? 0 : count;
+     }
+diff --git a/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java b/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
+index 6531684..4a13764 100644
+--- a/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
+@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+ 
+-import java.security.interfaces.ECPublicKey;
+ import java.time.Clock;
+ import java.time.DayOfWeek;
+ import java.time.LocalDate;
+@@ -15,7 +14,6 @@ import java.time.ZoneId;
+ import java.time.ZonedDateTime;
+ import java.time.temporal.TemporalAdjusters;
+ import java.util.List;
+-import java.util.Optional;
+ import java.util.UUID;
+ import java.util.concurrent.CopyOnWriteArrayList;
+ 
+@@ -31,9 +29,7 @@ import org.springframework.http.MediaType;
+ import com.financetracker.cycle.BudgetSplit;
+ import com.financetracker.notification.PushMessage;
+ import com.financetracker.notification.PushSender;
+-import com.financetracker.notification.PushTarget;
+ import com.financetracker.notification.Reminders;
+-import com.financetracker.notification.WebPushCrypto;
+ 
+ // Reminders at chosen moments (the real timer is off in tests), against a capturing push sender.
+ class ReminderIntegrationTest extends AbstractIntegrationTest {
+@@ -56,14 +52,14 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
+         final List<Sent> sent = new CopyOnWriteArrayList<>();
+ 
+         @Override
+-        public Delivery send(PushTarget target, PushMessage message) {
+-            sent.add(new Sent(target.endpoint(), message));
++        public Delivery send(String deviceToken, PushMessage message) {
++            sent.add(new Sent(deviceToken, message));
+             return Delivery.DELIVERED;
+         }
+ 
+         @Override
+-        public Optional<String> publicKey() {
+-            return Optional.of("BTestPublicKey");
++        public boolean enabled() {
++            return true;
+         }
+     }
+ 
+@@ -240,15 +236,15 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
+         return to(endpoint).stream().map(PushMessage::title).toList();
+     }
+ 
++    // Registers a phone the way the app does and returns its FCM token, which the capturing
++    // sender records as the address of each notification.
+     private String subscribe(String token) throws Exception {
+-        String endpoint = "https://fcm.googleapis.com/fcm/send/" + UUID.randomUUID();
+-        String key = WebPushCrypto.base64Url(WebPushCrypto.encode((ECPublicKey) WebPushCrypto.newKeyPair().getPublic()));
+-        mockMvc.perform(post("/api/notifications/subscribe").header(HttpHeaders.AUTHORIZATION, bearer(token))
++        String device = "fcm-token-" + UUID.randomUUID();
++        mockMvc.perform(post("/api/notifications/devices").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                         .contentType(MediaType.APPLICATION_JSON)
+-                        .content("{\"endpoint\":\"" + endpoint + "\",\"keys\":{\"p256dh\":\"" + key + "\",\"auth\":\""
+-                                + WebPushCrypto.base64Url(new byte[16]) + "\"}}"))
++                        .content("{\"token\":\"" + device + "\"}"))
+                 .andExpect(status().isNoContent());
+-        return endpoint;
++        return device;
+     }
+ 
+     private void logNeed(String token, UUID category, long paise) throws Exception {
+diff --git a/backend/src/test/java/com/financetracker/notification/FcmSenderTest.java b/backend/src/test/java/com/financetracker/notification/FcmSenderTest.java
+new file mode 100644
+index 0000000..e8c94f3
+--- /dev/null
++++ b/backend/src/test/java/com/financetracker/notification/FcmSenderTest.java
+@@ -0,0 +1,187 @@
++package com.financetracker.notification;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.io.IOException;
++import java.net.InetSocketAddress;
++import java.net.URI;
++import java.net.URLDecoder;
++import java.net.http.HttpClient;
++import java.nio.charset.StandardCharsets;
++import java.security.KeyPair;
++import java.security.KeyPairGenerator;
++import java.security.Signature;
++import java.time.Clock;
++import java.time.Instant;
++import java.time.ZoneOffset;
++import java.util.Base64;
++import java.util.List;
++import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicReference;
++
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++
++import com.sun.net.httpserver.HttpExchange;
++import com.sun.net.httpserver.HttpServer;
++
++import tools.jackson.databind.JsonNode;
++import tools.jackson.databind.json.JsonMapper;
++
++// Against a local stand-in for Google's token endpoint and FCM: checks what they would receive.
++class FcmSenderTest {
++
++    private static final Instant NOW = Instant.parse("2026-12-14T03:30:00Z");
++
++    private final JsonMapper json = JsonMapper.builder().build();
++    private final List<String> tokenRequests = new CopyOnWriteArrayList<>();
++    private final List<String> sendAuthorizations = new CopyOnWriteArrayList<>();
++    private final AtomicReference<String> sentBody = new AtomicReference<>();
++    private final AtomicInteger sendStatus = new AtomicInteger(200);
++    private final AtomicReference<String> sendAnswer = new AtomicReference<>("{\"name\":\"projects/p/messages/1\"}");
++    private final AtomicInteger issued = new AtomicInteger();
++    // FCM answers 401 to the first N sends, as it would to an access token that was revoked.
++    private final AtomicInteger unauthorizedSends = new AtomicInteger();
++
++    private HttpServer server;
++    private KeyPair keys;
++    private FcmSender sender;
++
++    @BeforeEach
++    void start() throws Exception {
++        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
++        server.createContext("/token", exchange -> {
++            tokenRequests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
++            answer(exchange, 200, "{\"access_token\":\"access-" + issued.incrementAndGet()
++                    + "\",\"expires_in\":3599,\"token_type\":\"Bearer\"}");
++        });
++        server.createContext("/v1/projects/fifty30-test/messages:send", exchange -> {
++            sendAuthorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
++            sentBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
++            if (unauthorizedSends.getAndDecrement() > 0) {
++                answer(exchange, 401, "{\"error\":{\"status\":\"UNAUTHENTICATED\"}}");
++            } else {
++                answer(exchange, sendStatus.get(), sendAnswer.get());
++            }
++        });
++        server.start();
++
++        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
++        generator.initialize(2048);
++        keys = generator.generateKeyPair();
++        String base = "http://127.0.0.1:" + server.getAddress().getPort();
++        FcmServiceAccount account = new FcmServiceAccount("fifty30-test", "sender@fifty30-test.iam.gserviceaccount.com",
++                keys.getPrivate(), URI.create(base + "/token"));
++        sender = new FcmSender(HttpClient.newHttpClient(), account,
++                URI.create(base + "/v1/projects/fifty30-test/messages:send"), json, Clock.fixed(NOW, ZoneOffset.UTC));
++    }
++
++    @AfterEach
++    void stop() {
++        server.stop(0);
++    }
++
++    @Test
++    void getsAnAccessTokenWithASignedJwtAndSendsAnAndroidNotification() throws Exception {
++        PushMessage message = new PushMessage("Rent is due today", "₹15,000. Tap to add it or skip it.", "/recurring",
++                "recurring-due", 6 * 3600, PushMessage.Urgency.HIGH);
++
++        assertEquals(PushSender.Delivery.DELIVERED, sender.send("device-token-1", message));
++
++        // The token request is an RFC 7523 JWT bearer grant, signed by the service account's key.
++        assertEquals(1, tokenRequests.size());
++        String form = tokenRequests.getFirst();
++        assertTrue(form.startsWith("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion="), form);
++        String jwt = URLDecoder.decode(form.substring(form.indexOf("assertion=") + 10), StandardCharsets.UTF_8);
++        String[] parts = jwt.split("\\.");
++        assertEquals(3, parts.length);
++        Signature verify = Signature.getInstance("SHA256withRSA");
++        verify.initVerify(keys.getPublic());
++        verify.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
++        assertTrue(verify.verify(Base64.getUrlDecoder().decode(parts[2])), "JWT signature must verify");
++        JsonNode header = json.readTree(Base64.getUrlDecoder().decode(parts[0]));
++        assertEquals("RS256", header.get("alg").asText());
++        JsonNode claims = json.readTree(Base64.getUrlDecoder().decode(parts[1]));
++        assertEquals("sender@fifty30-test.iam.gserviceaccount.com", claims.get("iss").asText());
++        assertEquals("https://www.googleapis.com/auth/firebase.messaging", claims.get("scope").asText());
++        assertEquals(NOW.getEpochSecond(), claims.get("iat").asLong());
++        assertEquals(NOW.getEpochSecond() + 3600, claims.get("exp").asLong());
++
++        assertEquals(List.of("Bearer access-1"), sendAuthorizations);
++        JsonNode sent = json.readTree(sentBody.get()).get("message");
++        assertEquals("device-token-1", sent.get("token").asText());
++        assertEquals("Rent is due today", sent.get("notification").get("title").asText());
++        assertEquals("₹15,000. Tap to add it or skip it.", sent.get("notification").get("body").asText());
++        assertEquals("/recurring", sent.get("data").get("url").asText());
++        assertEquals("recurring-due", sent.get("data").get("tag").asText());
++        JsonNode android = sent.get("android");
++        assertEquals("HIGH", android.get("priority").asText());
++        assertEquals("21600s", android.get("ttl").asText());
++        assertEquals("recurring-due", android.get("collapse_key").asText());
++        assertEquals("reminders", android.get("notification").get("channel_id").asText());
++        assertEquals("recurring-due", android.get("notification").get("tag").asText());
++    }
++
++    @Test
++    void reusesTheAccessTokenAndRenewsItOnceAfterA401() {
++        PushMessage message = new PushMessage("Hi", "", "/", null, 60, PushMessage.Urgency.NORMAL);
++        assertEquals(PushSender.Delivery.DELIVERED, sender.send("device-a", message));
++        assertEquals(PushSender.Delivery.DELIVERED, sender.send("device-b", message));
++        assertEquals(1, tokenRequests.size(), "One access token serves many sends");
++        JsonNode android = json.readTree(sentBody.get()).get("message").get("android");
++        assertEquals("NORMAL", android.get("priority").asText());
++        assertFalse(android.has("collapse_key"), "No tag, no collapse key");
++
++        unauthorizedSends.set(1);
++        assertEquals(PushSender.Delivery.DELIVERED, sender.send("device-c", message));
++        assertEquals(2, tokenRequests.size());
++        assertEquals("Bearer access-2", sendAuthorizations.getLast());
++
++        // Still refused with a fresh token: no endless loop, just a failure.
++        unauthorizedSends.set(2);
++        assertEquals(PushSender.Delivery.FAILED, sender.send("device-d", message));
++    }
++
++    @Test
++    void mapsFcmAnswers() {
++        PushMessage message = new PushMessage("Hi", "", "/", null, 60, PushMessage.Urgency.LOW);
++
++        sendStatus.set(404);
++        sendAnswer.set("{\"error\":{\"status\":\"NOT_FOUND\",\"details\":[{\"errorCode\":\"UNREGISTERED\"}]}}");
++        assertEquals(PushSender.Delivery.GONE, sender.send("uninstalled", message));
++
++        sendStatus.set(400);
++        sendAnswer.set("{\"error\":{\"status\":\"INVALID_ARGUMENT\","
++                + "\"message\":\"The registration token is not a valid FCM registration token\"}}");
++        assertEquals(PushSender.Delivery.GONE, sender.send("never-valid", message));
++
++        sendStatus.set(429);
++        sendAnswer.set("{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\"}}");
++        assertEquals(PushSender.Delivery.FAILED, sender.send("busy", message));
++
++        sendStatus.set(503);
++        sendAnswer.set("");
++        assertEquals(PushSender.Delivery.FAILED, sender.send("down", message));
++    }
++
++    @Test
++    void anUnreachableServiceIsAFailureNotAnException() {
++        server.stop(0);
++        PushMessage message = new PushMessage("Hi", "", "/", null, 60, PushMessage.Urgency.NORMAL);
++        assertEquals(PushSender.Delivery.FAILED, sender.send("device", message));
++    }
++
++    private static void answer(HttpExchange exchange, int status, String body) throws IOException {
++        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
++        exchange.getResponseHeaders().add("Content-Type", "application/json");
++        exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
++        if (bytes.length > 0) {
++            exchange.getResponseBody().write(bytes);
++        }
++        exchange.close();
++    }
++}
+diff --git a/backend/src/test/java/com/financetracker/notification/FcmServiceAccountTest.java b/backend/src/test/java/com/financetracker/notification/FcmServiceAccountTest.java
+new file mode 100644
+index 0000000..0d93df3
+--- /dev/null
++++ b/backend/src/test/java/com/financetracker/notification/FcmServiceAccountTest.java
+@@ -0,0 +1,84 @@
++package com.financetracker.notification;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertThrows;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.nio.charset.StandardCharsets;
++import java.security.KeyPair;
++import java.security.KeyPairGenerator;
++import java.util.Base64;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++import org.junit.jupiter.api.BeforeAll;
++import org.junit.jupiter.api.Test;
++
++import tools.jackson.databind.json.JsonMapper;
++
++class FcmServiceAccountTest {
++
++    private static final JsonMapper JSON = JsonMapper.builder().build();
++    private static String pem;
++
++    @BeforeAll
++    static void makeKey() throws Exception {
++        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
++        generator.initialize(2048);
++        KeyPair keys = generator.generateKeyPair();
++        // The way Firebase writes it in the downloaded file: PKCS#8 PEM with \n line breaks.
++        pem = "-----BEGIN PRIVATE KEY-----\n"
++                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
++                        .encodeToString(keys.getPrivate().getEncoded())
++                + "\n-----END PRIVATE KEY-----\n";
++    }
++
++    @Test
++    void readsTheDownloadedJsonOrItsBase64() {
++        String file = file(Map.of());
++        FcmServiceAccount fromJson = FcmServiceAccount.parse(file, JSON);
++        assertEquals("fifty30-test", fromJson.projectId());
++        assertEquals("sender@fifty30-test.iam.gserviceaccount.com", fromJson.clientEmail());
++        assertEquals(FcmServiceAccount.GOOGLE_TOKEN_URI, fromJson.tokenUri());
++
++        String base64 = Base64.getEncoder().encodeToString(file.getBytes(StandardCharsets.UTF_8));
++        assertEquals("fifty30-test", FcmServiceAccount.parse("  " + base64 + "\n", JSON).projectId());
++
++        // The key never shows up in logs or error messages by accident.
++        assertFalse(fromJson.toString().contains("PRIVATE"));
++        assertFalse(fromJson.toString().contains("sender@"));
++    }
++
++    @Test
++    void refusesAnythingItCouldNotSendWith() {
++        assertRefused("not json and not base64 !!!", "neither JSON nor base64");
++        assertRefused("{oops", "not valid JSON");
++        assertRefused(file(Map.of("type", "authorized_user")), "type must be service_account");
++        assertRefused(file(Map.of("client_email", "")), "client_email is missing");
++        assertRefused(file(Map.of("private_key", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n")),
++                "private_key is not a PKCS#8 RSA key");
++        // The signed assertion is only ever sent to Google's own token endpoint.
++        assertRefused(file(Map.of("token_uri", "https://evil.example/token")), "token_uri must be");
++        assertRefused(file(Map.of("project_id", "../../etc")), "project_id");
++    }
++
++    private static void assertRefused(String value, String why) {
++        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
++                () -> FcmServiceAccount.parse(value, JSON));
++        assertTrue(e.getMessage().contains(why), e.getMessage());
++        assertFalse(e.getMessage().contains("BEGIN PRIVATE KEY"), "The key must not be in the message");
++    }
++
++    private static String file(Map<String, String> overrides) {
++        Map<String, String> fields = new LinkedHashMap<>();
++        fields.put("type", "service_account");
++        fields.put("project_id", "fifty30-test");
++        fields.put("private_key_id", "abc123");
++        fields.put("private_key", pem);
++        fields.put("client_email", "sender@fifty30-test.iam.gserviceaccount.com");
++        fields.put("token_uri", "https://oauth2.googleapis.com/token");
++        fields.putAll(overrides);
++        return JSON.writeValueAsString(fields);
++    }
++}
+diff --git a/backend/src/test/java/com/financetracker/notification/PushDecryption.java b/backend/src/test/java/com/financetracker/notification/PushDecryption.java
+deleted file mode 100644
+index f7b0d36..0000000
+--- a/backend/src/test/java/com/financetracker/notification/PushDecryption.java
++++ /dev/null
+@@ -1,63 +0,0 @@
+-package com.financetracker.notification;
+-
+-import java.nio.ByteBuffer;
+-import java.nio.charset.StandardCharsets;
+-import java.security.GeneralSecurityException;
+-import java.util.Arrays;
+-
+-import javax.crypto.Cipher;
+-import javax.crypto.KeyAgreement;
+-import javax.crypto.spec.GCMParameterSpec;
+-import javax.crypto.spec.SecretKeySpec;
+-
+-// What the browser does on receipt (RFC 8291), so tests can check a message really opens.
+-final class PushDecryption {
+-
+-    private PushDecryption() {
+-    }
+-
+-    static byte[] decrypt(byte[] body, String uaPrivate, String uaPublic, String authSecret) {
+-        try {
+-            ByteBuffer in = ByteBuffer.wrap(body);
+-            byte[] salt = new byte[16];
+-            in.get(salt);
+-            in.getInt();
+-            byte[] serverPublic = new byte[in.get()];
+-            in.get(serverPublic);
+-            byte[] ciphertext = new byte[in.remaining()];
+-            in.get(ciphertext);
+-
+-            byte[] uaPublicBytes = WebPushCrypto.fromBase64Url(uaPublic);
+-            KeyAgreement agreement = KeyAgreement.getInstance("ECDH");
+-            agreement.init(WebPushCrypto.privateKey(WebPushCrypto.fromBase64Url(uaPrivate)));
+-            agreement.doPhase(WebPushCrypto.publicKey(serverPublic), true);
+-            byte[] info = concat("WebPush: info\0".getBytes(StandardCharsets.US_ASCII), uaPublicBytes, serverPublic);
+-            byte[] ikm = WebPushCrypto.hkdfExpand(
+-                    WebPushCrypto.hkdfExtract(WebPushCrypto.fromBase64Url(authSecret), agreement.generateSecret()), info, 32);
+-            byte[] prk = WebPushCrypto.hkdfExtract(salt, ikm);
+-            byte[] key = WebPushCrypto.hkdfExpand(prk, "Content-Encoding: aes128gcm\0".getBytes(StandardCharsets.US_ASCII), 16);
+-            byte[] nonce = WebPushCrypto.hkdfExpand(prk, "Content-Encoding: nonce\0".getBytes(StandardCharsets.US_ASCII), 12);
+-            Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
+-            gcm.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, nonce));
+-            byte[] padded = gcm.doFinal(ciphertext);
+-            if (padded[padded.length - 1] != 2) {
+-                throw new IllegalStateException("Missing last-record delimiter");
+-            }
+-            return Arrays.copyOf(padded, padded.length - 1);
+-        } catch (GeneralSecurityException e) {
+-            throw new IllegalStateException(e);
+-        }
+-    }
+-
+-    private static byte[] concat(byte[]... parts) {
+-        int length = 0;
+-        for (byte[] part : parts) {
+-            length += part.length;
+-        }
+-        ByteBuffer out = ByteBuffer.allocate(length);
+-        for (byte[] part : parts) {
+-            out.put(part);
+-        }
+-        return out.array();
+-    }
+-}
+diff --git a/backend/src/test/java/com/financetracker/notification/VapidKeysTest.java b/backend/src/test/java/com/financetracker/notification/VapidKeysTest.java
+deleted file mode 100644
+index a557814..0000000
+--- a/backend/src/test/java/com/financetracker/notification/VapidKeysTest.java
++++ /dev/null
+@@ -1,64 +0,0 @@
+-package com.financetracker.notification;
+-
+-import static org.junit.jupiter.api.Assertions.assertEquals;
+-import static org.junit.jupiter.api.Assertions.assertThrows;
+-import static org.junit.jupiter.api.Assertions.assertTrue;
+-
+-import java.nio.charset.StandardCharsets;
+-import java.security.KeyPair;
+-import java.security.interfaces.ECPrivateKey;
+-import java.security.interfaces.ECPublicKey;
+-import java.time.Instant;
+-
+-import org.junit.jupiter.api.Test;
+-
+-class VapidKeysTest {
+-
+-    @Test
+-    void signsAnEs256TokenForThePushServiceOrigin() {
+-        KeyPair pair = WebPushCrypto.newKeyPair();
+-        VapidKeys keys = VapidKeys.parse(publicText(pair), privateText(pair), "https://fifty30-finance-tracker.vercel.app");
+-
+-        String header = keys.authorization("https://fcm.googleapis.com", Instant.parse("2026-11-27T10:00:00Z"));
+-        assertTrue(header.startsWith("vapid t="));
+-        assertTrue(header.endsWith(", k=" + keys.publicKey()));
+-        String jwt = header.substring("vapid t=".length(), header.indexOf(", k="));
+-        String[] parts = jwt.split("\\.");
+-        assertEquals(3, parts.length);
+-        assertEquals("{\"typ\":\"JWT\",\"alg\":\"ES256\"}", text(parts[0]));
+-        assertEquals("{\"aud\":\"https://fcm.googleapis.com\",\"exp\":" + (1_795_773_600L + 12 * 3600)
+-                + ",\"sub\":\"https://fifty30-finance-tracker.vercel.app\"}", text(parts[1]));
+-        // Raw R || S, as JWT requires (not DER).
+-        byte[] signature = WebPushCrypto.fromBase64Url(parts[2]);
+-        assertEquals(64, signature.length);
+-        assertTrue(VapidKeys.verify((ECPublicKey) pair.getPublic(),
+-                (parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII), signature));
+-    }
+-
+-    @Test
+-    void refusesKeysThatDoNotBelongTogetherOrAreNotKeys() {
+-        KeyPair pair = WebPushCrypto.newKeyPair();
+-        KeyPair other = WebPushCrypto.newKeyPair();
+-        IllegalArgumentException mismatch = assertThrows(IllegalArgumentException.class,
+-                () -> VapidKeys.parse(publicText(pair), privateText(other), "mailto:owner@example.com"));
+-        assertEquals("VAPID public and private keys do not belong together", mismatch.getMessage());
+-        IllegalArgumentException garbage = assertThrows(IllegalArgumentException.class,
+-                () -> VapidKeys.parse("not-a-key", privateText(pair), "mailto:owner@example.com"));
+-        // The message never repeats the key.
+-        assertEquals("VAPID keys are not valid base64url P-256 keys", garbage.getMessage());
+-        assertThrows(IllegalArgumentException.class,
+-                () -> VapidKeys.parse(publicText(pair), privateText(pair), "owner@example.com"));
+-    }
+-
+-    static String publicText(KeyPair pair) {
+-        return WebPushCrypto.base64Url(WebPushCrypto.encode((ECPublicKey) pair.getPublic()));
+-    }
+-
+-    static String privateText(KeyPair pair) {
+-        return WebPushCrypto.base64Url(WebPushCrypto.encode((ECPrivateKey) pair.getPrivate()));
+-    }
+-
+-    private static String text(String base64Url) {
+-        return new String(WebPushCrypto.fromBase64Url(base64Url), StandardCharsets.UTF_8);
+-    }
+-}
+diff --git a/backend/src/test/java/com/financetracker/notification/WebPushCryptoTest.java b/backend/src/test/java/com/financetracker/notification/WebPushCryptoTest.java
+deleted file mode 100644
+index 4ced12a..0000000
+--- a/backend/src/test/java/com/financetracker/notification/WebPushCryptoTest.java
++++ /dev/null
+@@ -1,70 +0,0 @@
+-package com.financetracker.notification;
+-
+-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+-import static org.junit.jupiter.api.Assertions.assertEquals;
+-import static org.junit.jupiter.api.Assertions.assertThrows;
+-
+-import java.nio.charset.StandardCharsets;
+-import java.security.KeyPair;
+-import java.security.interfaces.ECPrivateKey;
+-import java.security.interfaces.ECPublicKey;
+-
+-import org.junit.jupiter.api.Test;
+-
+-class WebPushCryptoTest {
+-
+-    // RFC 8291 section 5 (the worked example) and Appendix A.
+-    private static final String PLAINTEXT = "When I grow up, I want to be a watermelon";
+-    private static final String AS_PRIVATE = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw";
+-    private static final String AS_PUBLIC =
+-            "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+-    static final String UA_PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94";
+-    static final String UA_PUBLIC =
+-            "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+-    static final String AUTH_SECRET = "BTBZMqHH6r4Tts7J_aSIgg";
+-    private static final String SALT = "DGv6ra1nlYgDCS1FRnbzlw";
+-    private static final String BODY = "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6"
+-            + "e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj"
+-            + "_Qulcy4a-fN";
+-
+-    @Test
+-    void matchesTheRfc8291Example() {
+-        KeyPair server = new KeyPair(WebPushCrypto.publicKey(b64(AS_PUBLIC)), WebPushCrypto.privateKey(b64(AS_PRIVATE)));
+-        byte[] body = WebPushCrypto.encrypt(b64(UA_PUBLIC), b64(AUTH_SECRET),
+-                PLAINTEXT.getBytes(StandardCharsets.US_ASCII), server, b64(SALT));
+-        assertEquals(BODY, WebPushCrypto.base64Url(body));
+-    }
+-
+-    @Test
+-    void everyMessageUsesAFreshKeyAndSaltAndStillDecrypts() {
+-        byte[] plaintext = "{\"title\":\"Rent is due\"}".getBytes(StandardCharsets.UTF_8);
+-        byte[] first = WebPushCrypto.encrypt(b64(UA_PUBLIC), b64(AUTH_SECRET), plaintext);
+-        byte[] second = WebPushCrypto.encrypt(b64(UA_PUBLIC), b64(AUTH_SECRET), plaintext);
+-        assertEquals(false, java.util.Arrays.equals(first, second));
+-        assertArrayEquals(plaintext, PushDecryption.decrypt(first, UA_PRIVATE, UA_PUBLIC, AUTH_SECRET));
+-        assertArrayEquals(plaintext, PushDecryption.decrypt(second, UA_PRIVATE, UA_PUBLIC, AUTH_SECRET));
+-    }
+-
+-    @Test
+-    void keysRoundTripAndBadKeysAreRejected() {
+-        KeyPair pair = WebPushCrypto.newKeyPair();
+-        byte[] encoded = WebPushCrypto.encode((ECPublicKey) pair.getPublic());
+-        assertEquals(65, encoded.length);
+-        assertEquals(pair.getPublic(), WebPushCrypto.publicKey(encoded));
+-        assertEquals(32, WebPushCrypto.encode((ECPrivateKey) pair.getPrivate()).length);
+-
+-        assertThrows(IllegalArgumentException.class, () -> WebPushCrypto.publicKey(new byte[64]));
+-        assertThrows(IllegalArgumentException.class, () -> WebPushCrypto.publicKey(new byte[65]));
+-        byte[] offCurve = b64(UA_PUBLIC);
+-        offCurve[64] ^= 1;
+-        assertThrows(IllegalArgumentException.class, () -> WebPushCrypto.publicKey(offCurve));
+-        assertThrows(IllegalArgumentException.class,
+-                () -> WebPushCrypto.encrypt(b64(UA_PUBLIC), new byte[15], new byte[1]));
+-        assertThrows(IllegalArgumentException.class,
+-                () -> WebPushCrypto.encrypt(b64(UA_PUBLIC), b64(AUTH_SECRET), new byte[WebPushCrypto.MAX_PLAINTEXT + 1]));
+-    }
+-
+-    private static byte[] b64(String text) {
+-        return WebPushCrypto.fromBase64Url(text);
+-    }
+-}
+diff --git a/backend/src/test/java/com/financetracker/notification/WebPushSenderTest.java b/backend/src/test/java/com/financetracker/notification/WebPushSenderTest.java
+deleted file mode 100644
+index f3f45a9..0000000
+--- a/backend/src/test/java/com/financetracker/notification/WebPushSenderTest.java
++++ /dev/null
+@@ -1,101 +0,0 @@
+-package com.financetracker.notification;
+-
+-import static org.junit.jupiter.api.Assertions.assertEquals;
+-import static org.junit.jupiter.api.Assertions.assertTrue;
+-
+-import java.io.IOException;
+-import java.net.InetSocketAddress;
+-import java.nio.charset.StandardCharsets;
+-import java.time.Clock;
+-import java.time.Instant;
+-import java.time.ZoneOffset;
+-import java.util.Map;
+-import java.util.concurrent.ConcurrentHashMap;
+-import java.util.concurrent.atomic.AtomicInteger;
+-import java.util.concurrent.atomic.AtomicReference;
+-
+-import org.junit.jupiter.api.AfterEach;
+-import org.junit.jupiter.api.BeforeEach;
+-import org.junit.jupiter.api.Test;
+-
+-import com.sun.net.httpserver.HttpServer;
+-
+-import tools.jackson.databind.json.JsonMapper;
+-
+-// Against a local stand-in for a push service: checks the request a real one would receive.
+-class WebPushSenderTest {
+-
+-    private HttpServer server;
+-    private final AtomicInteger status = new AtomicInteger(201);
+-    private final Map<String, String> headers = new ConcurrentHashMap<>();
+-    private final AtomicReference<byte[]> body = new AtomicReference<>();
+-    private WebPushSender sender;
+-    private VapidKeys keys;
+-
+-    @BeforeEach
+-    void start() throws IOException {
+-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+-        server.createContext("/push/abc", exchange -> {
+-            exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(), values.getFirst()));
+-            body.set(exchange.getRequestBody().readAllBytes());
+-            exchange.sendResponseHeaders(status.get(), -1);
+-            exchange.close();
+-        });
+-        server.start();
+-        keys = VapidKeys.of(WebPushCrypto.newKeyPair(), "mailto:owner@example.com");
+-        sender = new WebPushSender(keys, JsonMapper.builder().build(),
+-                Clock.fixed(Instant.parse("2026-11-27T10:00:00Z"), ZoneOffset.UTC));
+-    }
+-
+-    @AfterEach
+-    void stop() {
+-        server.stop(0);
+-    }
+-
+-    @Test
+-    void postsAnEncryptedSignedMessageTheBrowserCanOpen() {
+-        PushMessage message = new PushMessage("Rent is due today", "₹15,000 · tap to add or skip", "/recurring",
+-                "recurring-due", 4 * 3600, PushMessage.Urgency.HIGH);
+-
+-        assertEquals(PushSender.Delivery.DELIVERED, sender.send(target(), message));
+-
+-        assertEquals("aes128gcm", headers.get("content-encoding"));
+-        assertEquals("14400", headers.get("ttl"));
+-        assertEquals("high", headers.get("urgency"));
+-        assertEquals("recurring-due", headers.get("topic"));
+-        String authorization = headers.get("authorization");
+-        assertTrue(authorization.startsWith("vapid t=") && authorization.endsWith(", k=" + keys.publicKey()));
+-        // The JWT audience is the push service origin, port included.
+-        String claims = new String(WebPushCrypto.fromBase64Url(authorization.split("\\.")[1]), StandardCharsets.UTF_8);
+-        assertTrue(claims.contains("\"aud\":\"http://127.0.0.1:" + server.getAddress().getPort() + "\""), claims);
+-
+-        String opened = new String(PushDecryption.decrypt(body.get(), WebPushCryptoTest.UA_PRIVATE,
+-                WebPushCryptoTest.UA_PUBLIC, WebPushCryptoTest.AUTH_SECRET), StandardCharsets.UTF_8);
+-        assertEquals("{\"title\":\"Rent is due today\",\"body\":\"₹15,000 · tap to add or skip\",\"url\":\"/recurring\","
+-                + "\"tag\":\"recurring-due\"}", opened);
+-    }
+-
+-    @Test
+-    void mapsThePushServiceAnswer() {
+-        PushMessage message = new PushMessage("Hi", "", "/", null, 60, PushMessage.Urgency.NORMAL);
+-        status.set(410);
+-        assertEquals(PushSender.Delivery.GONE, sender.send(target(), message));
+-        status.set(404);
+-        assertEquals(PushSender.Delivery.GONE, sender.send(target(), message));
+-        status.set(429);
+-        assertEquals(PushSender.Delivery.FAILED, sender.send(target(), message));
+-        status.set(500);
+-        assertEquals(PushSender.Delivery.FAILED, sender.send(target(), message));
+-        // No tag, no Topic header.
+-        assertEquals(null, headers.get("topic"));
+-
+-        server.stop(0);
+-        assertEquals(PushSender.Delivery.FAILED, sender.send(target(), message));
+-    }
+-
+-    private PushTarget target() {
+-        return new PushTarget("http://127.0.0.1:" + server.getAddress().getPort() + "/push/abc",
+-                WebPushCrypto.fromBase64Url(WebPushCryptoTest.UA_PUBLIC),
+-                WebPushCrypto.fromBase64Url(WebPushCryptoTest.AUTH_SECRET));
+-    }
+-}

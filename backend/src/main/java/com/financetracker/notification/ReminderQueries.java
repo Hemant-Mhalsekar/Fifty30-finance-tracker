@@ -27,7 +27,7 @@ public class ReminderQueries {
     /** Set-up people with at least one device and this kind switched on (no settings row = on). */
     public List<UUID> recipients(NotificationKind kind) {
         return jdbc.queryForList("""
-                select distinct s.user_id from push_subscriptions s
+                select distinct s.user_id from push_devices s
                 join users u on u.id = s.user_id and u.pay_day is not null
                 left join notification_settings n on n.user_id = s.user_id
                 where coalesce(n.%s, true)
@@ -37,7 +37,7 @@ public class ReminderQueries {
     public boolean wants(UUID userId, NotificationKind kind) {
         Boolean wants = jdbc.queryForObject("""
                 select exists (
-                    select 1 from push_subscriptions s
+                    select 1 from push_devices s
                     left join notification_settings n on n.user_id = s.user_id
                     where s.user_id = ? and coalesce(n.%s, true))
                 """.formatted(kind.column), Boolean.class, userId);

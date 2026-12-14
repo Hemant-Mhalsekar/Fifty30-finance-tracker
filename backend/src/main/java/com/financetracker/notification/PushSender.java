@@ -1,21 +1,19 @@
 package com.financetracker.notification;
 
-import java.util.Optional;
-
-/** Sends one push to one browser. Never throws: the result says what happened. */
+/** Sends one notification to one app installation. Never throws: the result says what happened. */
 public interface PushSender {
 
     enum Delivery {
-        /** Accepted by the push service. */
+        /** Accepted by Firebase Cloud Messaging. */
         DELIVERED,
-        /** The subscription no longer exists (HTTP 404 or 410): forget it. */
+        /** The device token is no longer valid (app uninstalled, data cleared): forget it. */
         GONE,
-        /** Anything else (service down, rate limited, bad request): try again next time. */
+        /** Anything else (service down, rate limited, bad credentials): try again next time. */
         FAILED
     }
 
-    Delivery send(PushTarget target, PushMessage message);
+    Delivery send(String deviceToken, PushMessage message);
 
-    /** The VAPID public key browsers subscribe with; empty when notifications are not set up. */
-    Optional<String> publicKey();
+    /** False when the server has no Firebase credentials: the app runs and sends nothing. */
+    boolean enabled();
 }
