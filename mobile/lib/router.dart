@@ -3,7 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/auth/auth_screen.dart';
-import 'features/home/home_screen.dart';
+import 'features/add/add_expense_screen.dart';
+import 'features/dashboard/dashboard_screen.dart';
+import 'features/expenses/expenses_screen.dart';
+import 'features/more/more_screen.dart';
+import 'features/shell/app_shell.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/start/start_screen.dart';
 import 'state/session.dart';
@@ -37,7 +41,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/login', builder: (context, state) => const AuthScreen(mode: AuthMode.login)),
       GoRoute(path: '/register', builder: (context, state) => const AuthScreen(mode: AuthMode.register)),
       GoRoute(path: '/onboarding', builder: (context, state) => const OnboardingScreen()),
-      GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
+      ShellRoute(
+        builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
+        routes: [
+          GoRoute(path: '/', pageBuilder: (context, state) => const NoTransitionPage(child: DashboardScreen())),
+          GoRoute(path: '/expenses', pageBuilder: (context, state) => const NoTransitionPage(child: ExpensesScreen())),
+          GoRoute(path: '/more', pageBuilder: (context, state) => const NoTransitionPage(child: MoreScreen())),
+        ],
+      ),
+      GoRoute(path: '/add', builder: (context, state) => const AddExpenseScreen()),
     ],
   );
 });

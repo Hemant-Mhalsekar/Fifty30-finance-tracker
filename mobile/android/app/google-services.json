@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "544133682646",
+    "project_id": "fifty30-e2028",
+    "storage_bucket": "fifty30-e2028.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:544133682646:android:963defe3d815bd99734077",
+        "android_client_info": {
+          "package_name": "com.hemant.fifty30"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyCPuNn5pufKxWgZgttsrKNn3QnfkWIKo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
