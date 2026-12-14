@@ -34,9 +34,12 @@ class SignedIn extends Session {
 }
 
 class ServerUnavailable extends Session {
-  const ServerUnavailable({required this.offline});
+  const ServerUnavailable({required this.offline, this.detail});
 
   final bool offline;
+
+  /// What went wrong when it was not the network, shown small for bug reports.
+  final String? detail;
 }
 
 final sessionProvider = NotifierProvider<SessionController, Session>(SessionController.new);
@@ -73,6 +76,9 @@ class SessionController extends Notifier<Session> {
       state = SignedIn(await _loadMe());
     } on ApiException catch (e) {
       state = e.status == 401 ? const SignedOut() : ServerUnavailable(offline: e.isNetwork);
+    } catch (e) {
+      // Never stay on the loading screen: anything unexpected becomes a Try again screen.
+      state = ServerUnavailable(offline: false, detail: e.runtimeType.toString());
     } finally {
       done = true;
     }

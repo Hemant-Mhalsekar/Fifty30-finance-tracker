@@ -97,4 +97,16 @@ void main() {
         throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Invalid email or password')));
     expect(await api.waitForServer(timeout: Duration.zero), ServerState.down);
   });
+
+  test('the wake-up check accepts the plain-text answer of /api/ping', () async {
+    final client = MockClient((request) async {
+      // Like Spring: 406 unless the client accepts text/plain.
+      final accept = request.headers['Accept'] ?? '';
+      return accept.contains('*/*') || accept.contains('text/plain')
+          ? http.Response('ok', 200, headers: {'content-type': 'text/plain'})
+          : http.Response('', 406);
+    });
+    final api = ApiClient(baseUrl: 'https://api.test', tokens: MemoryTokenStore(), client: client);
+    expect(await api.waitForServer(timeout: Duration.zero), ServerState.up);
+  });
 }

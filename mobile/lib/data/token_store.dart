@@ -16,8 +16,21 @@ class SecureTokenStore implements TokenStore {
   static const _key = 'fifty30.refreshToken';
   final FlutterSecureStorage _storage;
 
+  // Android can lose the key that encrypts this storage (a restored backup, a reset Keystore).
+  // Then the saved token is unreadable: forget it and sign in again rather than fail to start.
   @override
-  Future<String?> readRefreshToken() => _storage.read(key: _key);
+  Future<String?> readRefreshToken() async {
+    try {
+      return await _storage.read(key: _key).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      try {
+        await _storage.deleteAll();
+      } catch (_) {
+        // Nothing more to clean.
+      }
+      return null;
+    }
+  }
 
   @override
   Future<void> saveRefreshToken(String token) => _storage.write(key: _key, value: token);
