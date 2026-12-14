@@ -1,0 +1,61 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../state/data.dart';
+
+/// The bottom bar (Home, Expenses, More) and the Add button, around every main screen.
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key, required this.location, required this.child});
+
+  final String location;
+  final Widget child;
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  late final AppLifecycleListener _lifecycle;
+
+  static const _tabs = ['/', '/expenses', '/more'];
+
+  @override
+  void initState() {
+    super.initState();
+    // Back in the front after a while: send waiting expenses and show fresh numbers.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      ref.read(pendingProvider.notifier).sync();
+      refreshAll(ref);
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final index = _tabs.indexWhere((t) => t == '/' ? widget.location == '/' : widget.location.startsWith(t));
+    return Scaffold(
+      body: widget.child,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push('/add'),
+        icon: const Icon(Icons.add),
+        label: const Text('Add expense'),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index < 0 ? 0 : index,
+        onDestinationSelected: (i) => context.go(_tabs[i]),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+          NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Expenses'),
+          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+        ],
+      ),
+    );
+  }
+}

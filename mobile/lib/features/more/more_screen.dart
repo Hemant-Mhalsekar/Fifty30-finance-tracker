@@ -1,0 +1,62 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../config.dart';
+import '../../core/theme.dart';
+import '../../state/session.dart';
+import '../../widgets/app_card.dart';
+
+/// The account and what is still only on the website.
+class MoreScreen extends ConsumerWidget {
+  const MoreScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    if (session is! SignedIn) return const SizedBox.shrink();
+    final p = Palette.of(context);
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+        children: [
+          Text('More', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(session.me.name ?? 'Your account', style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(session.me.email, style: TextStyle(color: p.muted)),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () => ref.read(sessionProvider.notifier).logout(),
+                  icon: const Icon(Icons.logout),
+                  label: const Text('Log out'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('On the website for now', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                Text(
+                  'Reports, budgets, categories, recurring payments, salary and pay day settings, CSV export, '
+                  'and resetting or deleting your account. They come to the app next.',
+                  style: TextStyle(color: p.muted),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(apiBase, style: const TextStyle(fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

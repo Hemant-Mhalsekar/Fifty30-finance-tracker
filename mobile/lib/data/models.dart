@@ -49,3 +49,266 @@ enum SplitPreset {
 
   String get ratio => '$needs/$wants/$savings';
 }
+
+enum BudgetType {
+  need('NEED', 'Needs'),
+  want('WANT', 'Wants'),
+  investment('INVESTMENT', 'Investments');
+
+  const BudgetType(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  static BudgetType parse(String value) => values.firstWhere((t) => t.apiName == value);
+
+  static BudgetType? tryParse(Object? value) {
+    for (final t in values) {
+      if (t.apiName == value) return t;
+    }
+    return null;
+  }
+}
+
+int _int(Object? value) => (value as num).toInt();
+
+class Cycle {
+  const Cycle({
+    required this.periodStart,
+    required this.periodEnd,
+    required this.salaryPaise,
+    required this.bonusPaise,
+    required this.needsPaise,
+    required this.wantsPaise,
+    required this.savingsPaise,
+    required this.needsPct,
+    required this.wantsPct,
+    required this.savingsPct,
+    required this.salaryConfirmed,
+  });
+
+  factory Cycle.fromJson(Map<String, dynamic> json) => Cycle(
+        periodStart: json['periodStart'] as String,
+        periodEnd: json['periodEnd'] as String,
+        salaryPaise: _int(json['salaryPaise']),
+        bonusPaise: (json['bonusPaise'] as num?)?.toInt() ?? 0,
+        needsPaise: _int(json['needsPaise']),
+        wantsPaise: _int(json['wantsPaise']),
+        savingsPaise: _int(json['savingsPaise']),
+        needsPct: _int(json['needsPct']),
+        wantsPct: _int(json['wantsPct']),
+        savingsPct: _int(json['savingsPct']),
+        salaryConfirmed: json['salaryConfirmed'] as bool? ?? true,
+      );
+
+  final String periodStart;
+  final String periodEnd;
+  final int salaryPaise;
+  final int bonusPaise;
+  final int needsPaise;
+  final int wantsPaise;
+  final int savingsPaise;
+  final int needsPct;
+  final int wantsPct;
+  final int savingsPct;
+
+  /// False until "Did your salary change?" is answered for this cycle.
+  final bool salaryConfirmed;
+
+  int get incomePaise => salaryPaise + bonusPaise;
+}
+
+class BudgetLine {
+  const BudgetLine({required this.allocatedPaise, required this.spentPaise, required this.remainingPaise, required this.overspent});
+
+  factory BudgetLine.fromJson(Map<String, dynamic> json) => BudgetLine(
+        allocatedPaise: _int(json['allocatedPaise']),
+        spentPaise: _int(json['spentPaise']),
+        remainingPaise: _int(json['remainingPaise']),
+        overspent: json['overspent'] as bool? ?? false,
+      );
+
+  final int allocatedPaise;
+  final int spentPaise;
+
+  /// Negative when overspent.
+  final int remainingPaise;
+  final bool overspent;
+}
+
+class CycleReport {
+  const CycleReport({
+    required this.cycle,
+    required this.daysTotal,
+    required this.daysElapsed,
+    required this.daysRemaining,
+    required this.needs,
+    required this.wants,
+    required this.plannedSavingsPaise,
+    required this.savedPaise,
+    required this.investedPaise,
+    required this.expenseCount,
+  });
+
+  factory CycleReport.fromJson(Map<String, dynamic> json) {
+    final days = json['days'] as Map<String, dynamic>;
+    final savings = json['savings'] as Map<String, dynamic>;
+    return CycleReport(
+      cycle: Cycle.fromJson(json['cycle'] as Map<String, dynamic>),
+      daysTotal: _int(days['total']),
+      daysElapsed: _int(days['elapsed']),
+      daysRemaining: _int(days['remaining']),
+      needs: BudgetLine.fromJson(json['needs'] as Map<String, dynamic>),
+      wants: BudgetLine.fromJson(json['wants'] as Map<String, dynamic>),
+      plannedSavingsPaise: _int(savings['plannedPaise']),
+      savedPaise: _int(savings['savedPaise']),
+      investedPaise: _int(savings['investedPaise']),
+      expenseCount: _int(json['expenseCount']),
+    );
+  }
+
+  final Cycle cycle;
+  final int daysTotal;
+  final int daysElapsed;
+
+  /// Days after today in this cycle.
+  final int daysRemaining;
+  final BudgetLine needs;
+  final BudgetLine wants;
+  final int plannedSavingsPaise;
+
+  /// Income minus needs and wants spent; negative is a deficit.
+  final int savedPaise;
+  final int investedPaise;
+  final int expenseCount;
+}
+
+class Category {
+  const Category({required this.id, required this.name, required this.type, required this.archived});
+
+  factory Category.fromJson(Map<String, dynamic> json) => Category(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        type: BudgetType.tryParse(json['type']),
+        archived: json['archived'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived};
+
+  final String id;
+  final String name;
+
+  /// Null for "Other": the type is picked per expense.
+  final BudgetType? type;
+  final bool archived;
+}
+
+class Expense {
+  const Expense({
+    required this.id,
+    required this.categoryId,
+    required this.type,
+    required this.amountPaise,
+    required this.expenseDate,
+    required this.description,
+  });
+
+  factory Expense.fromJson(Map<String, dynamic> json) => Expense(
+        id: json['id'] as String,
+        categoryId: json['categoryId'] as String,
+        type: BudgetType.parse(json['type'] as String),
+        amountPaise: _int(json['amountPaise']),
+        expenseDate: json['expenseDate'] as String,
+        description: json['description'] as String,
+      );
+
+  final String id;
+  final String categoryId;
+  final BudgetType type;
+  final int amountPaise;
+  final String expenseDate;
+  final String description;
+}
+
+/// What Add expense sends. type only for a category without one (Other); clientId makes a retry
+/// safe: the server stores one expense per clientId.
+class NewExpense {
+  const NewExpense({
+    required this.amountPaise,
+    required this.categoryId,
+    required this.description,
+    required this.expenseDate,
+    this.type,
+  });
+
+  factory NewExpense.fromJson(Map<String, dynamic> json) => NewExpense(
+        amountPaise: _int(json['amountPaise']),
+        categoryId: json['categoryId'] as String,
+        description: json['description'] as String,
+        expenseDate: json['expenseDate'] as String,
+        type: BudgetType.tryParse(json['type']),
+      );
+
+  final int amountPaise;
+  final String categoryId;
+  final String description;
+  final String expenseDate;
+  final BudgetType? type;
+
+  Map<String, dynamic> toJson({String? clientId}) => {
+        'amountPaise': amountPaise,
+        'categoryId': categoryId,
+        'description': description,
+        'expenseDate': expenseDate,
+        'type': ?type?.apiName,
+        'clientId': ?clientId,
+      };
+}
+
+class ExpensePage {
+  const ExpensePage({required this.items, required this.page, required this.totalPages, required this.totalItems});
+
+  factory ExpensePage.fromJson(Map<String, dynamic> json) => ExpensePage(
+        items: [for (final item in json['items'] as List<dynamic>) Expense.fromJson(item as Map<String, dynamic>)],
+        page: _int(json['page']),
+        totalPages: _int(json['totalPages']),
+        totalItems: _int(json['totalItems']),
+      );
+
+  final List<Expense> items;
+  final int page;
+  final int totalPages;
+  final int totalItems;
+}
+
+class RecurringExpense {
+  const RecurringExpense({
+    required this.id,
+    required this.categoryId,
+    required this.amountPaise,
+    required this.description,
+    required this.nextDueDate,
+    required this.paused,
+    required this.due,
+  });
+
+  factory RecurringExpense.fromJson(Map<String, dynamic> json) => RecurringExpense(
+        id: json['id'] as String,
+        categoryId: json['categoryId'] as String,
+        amountPaise: _int(json['amountPaise']),
+        description: json['description'] as String,
+        nextDueDate: json['nextDueDate'] as String,
+        paused: json['paused'] as bool? ?? false,
+        due: json['due'] as bool? ?? false,
+      );
+
+  final String id;
+  final String categoryId;
+  final int amountPaise;
+  final String description;
+  final String nextDueDate;
+  final bool paused;
+
+  /// Waiting for Add or Skip.
+  final bool due;
+}
