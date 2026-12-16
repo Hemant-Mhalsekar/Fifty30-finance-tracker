@@ -5,9 +5,11 @@
 **Live:** https://fifty30-finance-tracker.vercel.app
 **API docs:** https://fifty30-finance-tracker.vercel.app/api/docs (Swagger UI; log in through the page to try the endpoints)
 
-A personal finance tracker for salaried people in India, named after the 50/30/20 budgeting rule. You enter your take-home salary and pay day; every pay cycle is split into **needs (50%)**, **wants (30%)** and **savings (20%)** (or one of three other presets), and each expense you log is measured against that plan. It runs in any browser; an Android app (Flutter) is being built on the same API.
+A personal finance tracker for salaried people in India, named after the 50/30/20 budgeting rule. You enter your take-home salary and pay day; every pay cycle is split into **needs (50%)**, **wants (30%)** and **savings (20%)** (or one of three other presets), and each expense you log is measured against that plan. It runs in any browser, and as an **Android app** (Flutter) on the same API.
 
-Built as a portfolio project: a Java 25 / Spring Boot 4 API, a React + TypeScript frontend, and PostgreSQL on Supabase.
+Built as a portfolio project: a Java 25 / Spring Boot 4 API, a React + TypeScript website, a Flutter Android app, and PostgreSQL on Supabase.
+
+**Android app:** download the latest `fifty30-v….apk` from [Releases](https://github.com/Hemant-Mhalsekar/Fifty30-finance-tracker/releases) on your phone and open it to install. See [The Android app](#the-android-app).
 
 ![Dashboard on a laptop](docs/screenshots/dashboard.png)
 
@@ -65,6 +67,21 @@ _Screenshots use sample data._
 - **Personal greeting.** Your name is asked when you sign up and used in the greeting; Settings can hide it (it stays saved) or change it.
 - **Accounts.** Name, email and password, password reset by email, short-lived access tokens with rotating refresh tokens, a data reset that starts over on the same account (password required), and account deletion (password required, data removed after a 7-day grace period that a login cancels).
 
+## The Android app
+
+A Flutter app in [`mobile/`](mobile/README.md) for logging expenses where they happen. It uses the same API and the same accounts as the website.
+
+- **Home:** what you can spend today with the pace (On track, Ahead of pace, Over plan), needs, wants and savings with 80% and 100% warnings, recurring payments due with Add and Skip, the "did your salary change?" question on a new cycle, and recent expenses. Pull down to refresh.
+- **Add expense:** amount, category chips ordered by recent use, the type for Other, description and date, plus one-tap "Log again" chips.
+- **Works offline.** An expense added without a connection, or while the free server is waking up, is kept on the phone and sent later: on start, every minute, when the app comes back to the front and on pull to refresh. Each carries its own id, so the server stores it once however often it is sent. One the server refuses waits with Try again and Discard. Categories are kept on the phone too, so Add expense works offline.
+- **Expenses:** everything newest first, grouped by day, with edit and delete in a bottom sheet.
+- **Notifications:** turn them on per phone under More, send a test, and choose the kinds. Tapping one opens the right screen.
+- **Sign-in built for a phone.** The app has its own sign-in endpoints (`/api/auth/app/*`) that return the refresh token in the body instead of a cookie. The app keeps it in Android's encrypted storage and the 15-minute access token only in memory, with the same rotation, retry grace and theft detection as the website. A network error never logs you out.
+- **Waits for the free server.** The start screen shows "Waking up the server…" for up to three minutes instead of failing.
+- **Built and released by CI.** Tagging a commit `app-v…` makes GitHub Actions run analyze and the tests, build the APK and publish it as a release.
+
+Reports, budgets, categories, recurring setup, settings, export and account deletion are still on the website for now.
+
 ## Tech stack
 
 | Part | Choices |
@@ -72,7 +89,8 @@ _Screenshots use sample data._
 | Backend | Java 25, Spring Boot 4.1 (Web MVC, Data JPA, Security, OAuth2 resource server for JWT), Hibernate 7, Flyway, Bucket4j, Sentry, springdoc-openapi; Firebase Cloud Messaging over plain HTTPS (no Google library) |
 | Database | PostgreSQL 17 on Supabase (row-level security on, accessed only through the API) |
 | Frontend | React 19, TypeScript, Vite, React Router, plain CSS (no UI library), hand-drawn SVG charts and icons, Inter (self-hosted) |
-| Tests | JUnit 5, Mockito, Testcontainers (real PostgreSQL), Vitest, Playwright |
+| Android app | Flutter (Dart), Riverpod, go_router, `http`, flutter_secure_storage, Firebase Cloud Messaging, flutter_local_notifications |
+| Tests | JUnit 5, Mockito, Testcontainers (real PostgreSQL), Vitest, Playwright, flutter_test |
 | Hosting | Render (API, Docker, Singapore, next to the Mumbai database), Vercel (frontend, also proxies `/api` so the browser sees one origin), GitHub Actions CI |
 
 ## Architecture
@@ -151,9 +169,10 @@ The parts I would point a reviewer to:
 
 ```
 backend/    Spring Boot API (feature packages: auth, cycle, expense, recurring, report, notification, …)
-frontend/   React app (pages, components, charts)
+frontend/   React website (pages, components, charts)
+mobile/     Flutter Android app (screens, API client, offline queue, notifications)
 docs/       Screenshots
-.github/    CI workflow
+.github/    CI and the Android release workflow
 ```
 
 ## Running it locally
@@ -186,6 +205,10 @@ Every pull request runs everything in GitHub Actions ([ci.yml](.github/workflows
   ```bash
   cd frontend && npm test && npm run test:e2e
   ```
+- **Android app:** `flutter analyze` and unit tests for money and dates, the daily allowance and alerts, Log again, the offline queue, sign-in renewal (one refresh at a time, retry on a network error, log out only on a refusal) and the waking-server check.
+  ```bash
+  cd mobile && flutter analyze && flutter test
+  ```
 
 Deploys happen on every push to `main` and do not run tests, so pull requests are merged only when CI is green.
 
@@ -195,6 +218,7 @@ Deploys happen on every push to `main` and do not run tests, so pull requests ar
 | --- | --- | --- |
 | Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `FIREBASE_SERVICE_ACCOUNT` (push notifications), `SENTRY_DSN` |
 | Vercel | `frontend/` | optional `VITE_SENTRY_DSN` |
+| GitHub Releases | `mobile/` APK | push a tag `app-v<version>`; [android-release.yml](.github/workflows/android-release.yml) builds and publishes it |
 | Supabase | PostgreSQL | connect through the session pooler; Flyway runs the migrations on start |
 
 ## Limitations
@@ -210,3 +234,4 @@ Known trade-offs, mostly from keeping it a free, single-person project:
 - **Signing up with an email that is already used says so**, which reveals that the account exists.
 - **Free hosting:** the Render server sleeps when idle, so the first visit after a quiet spell can take up to about three minutes while it wakes. Rate limits are kept in memory on that single server and reset when it restarts.
 - **The theme choice is per device**, not saved to the account.
+- **The Android app is installed from GitHub, not the Play Store.** Each build is signed with a temporary key, so a new version means uninstalling the old one first. A permanent signing key comes before any store release. There is no iPhone app.

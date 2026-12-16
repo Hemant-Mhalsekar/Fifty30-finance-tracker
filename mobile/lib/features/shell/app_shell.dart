@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,11 +30,30 @@ class _AppShellState extends ConsumerState<AppShell> {
       ref.read(pendingProvider.notifier).sync();
       refreshAll(ref);
     });
+    final push = ref.read(pushServiceProvider);
+    push.sync();
+    _taps = push.taps.listen(_open);
+    // A notification tapped while the app was closed started it: go where it pointed.
+    final launch = push.takeLaunchPath();
+    if (launch != null) WidgetsBinding.instance.addPostFrameCallback((_) => _open(launch));
+  }
+
+  late final StreamSubscription<String> _taps;
+
+  void _open(String path) {
+    if (!mounted) return;
+    refreshAll(ref);
+    if (path == '/add') {
+      context.push('/add');
+    } else {
+      context.go(path);
+    }
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _taps.cancel();
     super.dispose();
   }
 

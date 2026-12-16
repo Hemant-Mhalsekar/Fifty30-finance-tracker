@@ -90,8 +90,13 @@ class ApiClient {
         if (kDebugMode) debugPrint('Ping answered HTTP ${response.statusCode}');
         networkErrors = 0;
       } on ApiException catch (e) {
-        // Two network errors in a row: no internet, rather than a sleeping server.
-        if (e.isNetwork && ++networkErrors >= 2) return ServerState.offline;
+        // Two refused connections in a row: no internet. A timeout is not counted: a request to the
+        // sleeping server can hang until it has started, which takes about two minutes.
+        if (e.isNetwork && !e.timedOut) {
+          if (++networkErrors >= 2) return ServerState.offline;
+        } else {
+          networkErrors = 0;
+        }
       }
       if (DateTime.now().isAfter(deadline)) return ServerState.down;
       await Future<void>.delayed(const Duration(seconds: 3));
@@ -182,8 +187,11 @@ class ApiClient {
     }
     try {
       return await http.Response.fromStream(await _http.send(request).timeout(timeout)).timeout(timeout);
+    } on TimeoutException catch (e) {
+      if (kDebugMode) debugPrint('API $method $path timed out after ${timeout.inSeconds} s: $e');
+      throw const ApiException(0, noConnectionMessage, timedOut: true);
     } on Exception catch (e) {
-      // TimeoutException, ClientException, SocketException, HandshakeException and friends.
+      // ClientException, SocketException, HandshakeException and friends.
       // Debug builds say which one in the log (never the body or headers, which hold tokens).
       if (kDebugMode) debugPrint('API $method $path failed: ${e.runtimeType}: $e');
       throw const ApiException(0, noConnectionMessage);

@@ -5,6 +5,7 @@ import '../../config.dart';
 import '../../core/theme.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
+import 'notifications_card.dart';
 
 /// The account and what is still only on the website.
 class MoreScreen extends ConsumerWidget {
@@ -38,6 +39,8 @@ class MoreScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          const NotificationsCard(),
           const SizedBox(height: 12),
           AppCard(
             child: Column(

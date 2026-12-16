@@ -10,6 +10,7 @@ import '../data/finance_repository.dart';
 import '../data/key_value_store.dart';
 import '../data/models.dart';
 import '../data/offline_queue.dart';
+import '../notifications/push_service.dart';
 import 'providers.dart';
 import 'session.dart';
 
@@ -141,3 +142,7 @@ class PendingController extends Notifier<List<PendingExpense>> {
     ref.invalidate(recentExpensesProvider);
   }
 }
+
+final pushServiceProvider = Provider<PushService>(
+  (ref) => PushService(ref.watch(apiClientProvider), ref.watch(keyValueStoreProvider)),
+);
