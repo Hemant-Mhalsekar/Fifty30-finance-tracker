@@ -1,9 +1,12 @@
 /// An answer the app could not use. status 0 means the request never reached the server.
 class ApiException implements Exception {
-  const ApiException(this.status, this.message);
+  const ApiException(this.status, this.message, {this.timedOut = false});
 
   final int status;
   final String message;
+
+  /// No answer in time. Unlike a refused connection, this is what a sleeping server looks like.
+  final bool timedOut;
 
   bool get isNetwork => status == 0;
 

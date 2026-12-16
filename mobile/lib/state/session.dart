@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api_client.dart';
 import '../data/api_exception.dart';
 import '../data/models.dart';
+import 'data.dart';
 import 'providers.dart';
 
 /// Where the app is: starting up, signed out, signed in, or unable to reach the server.
@@ -97,6 +98,8 @@ class SessionController extends Notifier<Session> {
   }
 
   Future<void> logout() async {
+    // While still signed in: the server must stop sending this person's reminders to this phone.
+    await ref.read(pushServiceProvider).beforeLogout();
     await _api.logout();
     state = const SignedOut();
   }

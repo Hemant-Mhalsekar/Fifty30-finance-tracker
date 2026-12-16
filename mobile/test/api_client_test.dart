@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fifty30/data/api_client.dart';
@@ -108,5 +109,17 @@ void main() {
     });
     final api = ApiClient(baseUrl: 'https://api.test', tokens: MemoryTokenStore(), client: client);
     expect(await api.waitForServer(timeout: Duration.zero), ServerState.up);
+  });
+
+  test('a sleeping server that does not answer in time is not mistaken for no internet', () async {
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      throw TimeoutException('No answer yet');
+    });
+    final api = ApiClient(baseUrl: 'https://api.test', tokens: MemoryTokenStore(), client: client);
+    // Several timeouts in a row: still waiting, then "down" at the deadline, never "offline".
+    expect(await api.waitForServer(timeout: const Duration(seconds: 4)), ServerState.down);
+    expect(calls, greaterThanOrEqualTo(2));
   });
 }
