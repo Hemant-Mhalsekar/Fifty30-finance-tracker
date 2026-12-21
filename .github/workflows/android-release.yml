@@ -61,8 +61,26 @@ jobs:
           printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEYSTORE_PASSWORD" > android/key.properties
 
+      # Maven Central answers GitHub's shared runners with 429 Too Many Requests now and then (it
+      # broke every release from v0.3.0 to v0.5.0). Gradle's downloads are cached between runs, so a
+      # release usually downloads nothing, and a failed build is retried after a pause.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Build the release APK
-        run: flutter build apk --release
+        run: |
+          for attempt in 1 2 3; do
+            flutter build apk --release && exit 0
+            echo "::warning::Build attempt $attempt failed; trying again in $((attempt * 60)) s."
+            sleep $((attempt * 60))
+          done
+          exit 1
 
       - name: Keep the APK with the run
         uses: actions/upload-artifact@v6
