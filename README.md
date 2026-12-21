@@ -5,7 +5,7 @@
 
 <p align="center">
   A pay-cycle budget tracker for salaried people in India, built on the 50/30/20 rule.<br>
-  <b>Website</b> · <b>Android app</b> · <b>Spring Boot API</b>
+  A <b>website</b> and an <b>Android app</b> on one <b>Spring Boot API</b>.
 </p>
 
 <p align="center">
@@ -23,11 +23,18 @@
   <a href="https://fifty30-finance-tracker.vercel.app/api/docs"><b>API docs</b></a>
 </p>
 
-<p align="center">
-  <img src="docs/screenshots/app-home.png" alt="Android app Home: what you can spend today, needs, wants and savings against the plan" width="200">
-  <img src="docs/screenshots/app-reports.png" alt="Android app Reports: this cycle as a statement of income, spending, savings and the daily limit" width="200">
-  <img src="docs/screenshots/app-budgets.png" alt="Android app Budgets: each bucket against its plan, by category" width="200">
-</p>
+<table>
+  <tr>
+    <th>Website</th>
+    <th>Android app</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/dashboard.png" alt="Website dashboard on a laptop: what you can spend today, needs, wants and savings, charts and recent expenses"></td>
+    <td valign="top" width="230"><img src="docs/screenshots/app-home.png" alt="Android app Home: what you can spend today, needs, wants and savings against the plan" width="220"></td>
+  </tr>
+</table>
+
+Both use the same account and the same API, so an expense logged on the phone is on the website too.
 
 ## What it does
 
@@ -46,13 +53,21 @@ You enter your take-home salary and pay day. Every pay cycle (pay day to the day
 <summary><b>More screenshots</b></summary>
 <br>
 
-| Website dashboard | Website in dark mode |
-| --- | --- |
-| ![Dashboard on a laptop](docs/screenshots/dashboard.png) | ![Dashboard in dark mode](docs/screenshots/dashboard-dark.png) |
+**Website**
 
-| Expenses (app) | Weekly trend (app) | Add expense (web, phone) | Year in review (web, phone) |
+| Expenses | Budget details |
+| --- | --- |
+| ![Expenses with search, filters and day totals](docs/screenshots/expenses.png) | ![Budget details by category](docs/screenshots/budgets.png) |
+
+| Reports: this cycle | Dark mode |
+| --- | --- |
+| ![This cycle report compared with the same day last cycle, and spending by category](docs/screenshots/reports-cycle.png) | ![Dashboard in dark mode](docs/screenshots/dashboard-dark.png) |
+
+**Android app**
+
+| Reports | Budgets | Expenses | Weekly trend |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/app-expenses.png" alt="Expenses with search, filters and day totals" width="180"> | <img src="docs/screenshots/app-weeks.png" alt="Spending by week against the weekly plan" width="180"> | <img src="docs/screenshots/phone-add.png" alt="Add expense with Log again chips" width="180"> | <img src="docs/screenshots/phone-year-review.png" alt="Year in review: income, spending, savings rate and top categories" width="180"> |
+| <img src="docs/screenshots/app-reports.png" alt="This cycle as a statement of income, spending, savings and the daily limit" width="180"> | <img src="docs/screenshots/app-budgets.png" alt="Each bucket against its plan, by category" width="180"> | <img src="docs/screenshots/app-expenses.png" alt="Expenses with search, filters and day totals" width="180"> | <img src="docs/screenshots/app-weeks.png" alt="Spending by week against the weekly plan" width="180"> |
 
 _Screenshots use sample data._
 
