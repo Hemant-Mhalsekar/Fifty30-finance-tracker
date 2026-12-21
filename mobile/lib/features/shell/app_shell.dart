@@ -20,7 +20,7 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   late final AppLifecycleListener _lifecycle;
 
-  static const _tabs = ['/', '/expenses', '/more'];
+  static const _tabs = ['/', '/expenses', '/reports', '/more'];
 
   @override
   void initState() {
@@ -75,6 +75,8 @@ class _AppShellState extends ConsumerState<AppShell> {
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
           NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Expenses'),
+          NavigationDestination(
+              icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Reports'),
           NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
         ],
       ),

@@ -86,7 +86,7 @@ class MoreScreen extends ConsumerWidget {
                 const Text('On the website for now', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 Text(
-                  'Reports and CSV export. Reports come to the app next.',
+                  'CSV export.',
                   style: TextStyle(color: p.muted),
                 ),
                 const SizedBox(height: 8),

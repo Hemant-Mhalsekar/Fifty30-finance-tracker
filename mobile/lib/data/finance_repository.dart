@@ -142,4 +142,24 @@ class FinanceRepository {
         for (final item in await _api.get('/api/cycles/history?count=$count${date == null ? '' : '&date=$date'}') as List<dynamic>)
           CycleTotals.fromJson(item as Map<String, dynamic>),
       ];
+
+  // ---- reports ----
+
+  /// Every cycle with its totals, oldest first.
+  Future<List<CycleTotals>> allCycles() async => [
+        for (final item in await _api.get('/api/reports/cycles') as List<dynamic>)
+          CycleTotals.fromJson(item as Map<String, dynamic>),
+      ];
+
+  /// The last [count] cycles up to the current one, with spending per category.
+  Future<CategoryTrendsData> categoryTrends({int count = 6}) async =>
+      CategoryTrendsData.fromJson(await _api.get('/api/reports/categories?count=$count') as Map<String, dynamic>);
+
+  /// The cycles that start in [year], with spending per category.
+  Future<CategoryTrendsData> year(int year) async =>
+      CategoryTrendsData.fromJson(await _api.get('/api/reports/year?year=$year') as Map<String, dynamic>);
+
+  /// Daily totals for the last [weeks] Monday-to-Sunday weeks.
+  Future<WeeklyData> weekly({int weeks = 8}) async =>
+      WeeklyData.fromJson(await _api.get('/api/reports/weekly?weeks=$weeks') as Map<String, dynamic>);
 }

@@ -50,3 +50,20 @@ String formatPaiseShort(int paise) {
   final wants = amountPaise * wantsPct ~/ 100;
   return (needs: needs, wants: wants, savings: amountPaise - needs - wants);
 }
+
+/// "₹12k", "₹1.5L", "₹2Cr": a short amount for the top of a chart column, like the website.
+String formatPaiseCompact(int paise) {
+  final sign = paise < 0 ? '−' : '';
+  final rupees = paise.abs() / 100;
+  String unit(double value, String suffix) {
+    final rounded = value >= 10 ? value.round().toString() : _trimZero((value * 10).round() / 10);
+    return '$sign₹$rounded$suffix';
+  }
+
+  if (rupees >= 10000000) return unit(rupees / 10000000, 'Cr');
+  if (rupees >= 100000) return unit(rupees / 100000, 'L');
+  if (rupees >= 1000) return unit(rupees / 1000, 'k');
+  return '$sign₹${rupees.round()}';
+}
+
+String _trimZero(double value) => value == value.roundToDouble() ? value.toInt().toString() : value.toString();

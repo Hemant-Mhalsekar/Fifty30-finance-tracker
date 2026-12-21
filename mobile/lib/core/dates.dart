@@ -2,6 +2,9 @@
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/// "Jan" for 1 … "Dec" for 12.
+String monthName(int month) => _months[month - 1];
+
 DateTime _istNow([DateTime? now]) => (now ?? DateTime.now()).toUtc().add(const Duration(hours: 5, minutes: 30));
 
 /// Today's date in India as YYYY-MM-DD.
