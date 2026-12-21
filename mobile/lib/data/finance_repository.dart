@@ -89,4 +89,42 @@ class FinanceRepository {
   Future<void> deleteCategory(String id) async {
     await _api.delete('/api/categories/${Uri.encodeComponent(id)}');
   }
+
+  // ---- settings ----
+
+  Future<Cycle> currentCycle() async =>
+      Cycle.fromJson(await _api.get('/api/cycles/current') as Map<String, dynamic>);
+
+  /// This cycle onward; later cycles copy it.
+  Future<Cycle> changeSalaryFromSettings(int salaryPaise) async => Cycle.fromJson(
+      await _api.put('/api/cycles/current/salary', {'salaryPaise': salaryPaise}) as Map<String, dynamic>);
+
+  Future<Cycle> changeSplit(SplitPreset split) async =>
+      Cycle.fromJson(await _api.put('/api/cycles/current/split', {'split': split.apiName}) as Map<String, dynamic>);
+
+  /// This cycle only; 0 removes it.
+  Future<Cycle> changeBonus(int bonusPaise) async =>
+      Cycle.fromJson(await _api.put('/api/cycles/current/bonus', {'bonusPaise': bonusPaise}) as Map<String, dynamic>);
+
+  /// Waits one full cycle; the current pay day cancels a waiting change.
+  Future<void> changePayDay(int payDay) async {
+    await _api.put('/api/settings/pay-day', {'payDay': payDay});
+  }
+
+  Future<void> changeOpeningBalance(int? paise) async {
+    await _api.put('/api/settings/opening-balance', {'openingBalancePaise': paise});
+  }
+
+  Future<void> changeName(String name, bool showName) async {
+    await _api.put('/api/settings/name', {'name': name, 'showName': showName});
+  }
+
+  /// Deletes every expense, category, cycle and recurring payment; setup starts again.
+  Future<void> resetData(String password) async {
+    await _api.post('/api/account/reset', {'password': password});
+  }
+
+  /// Returns when the account will be deleted (ISO date-time). Every session ends.
+  Future<String> requestDeletion(String password) async =>
+      (await _api.post('/api/account/deletion', {'password': password}) as Map<String, dynamic>)['deleteAfter'] as String;
 }

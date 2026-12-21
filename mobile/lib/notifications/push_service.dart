@@ -199,7 +199,8 @@ String appPath(String? url) {
   return switch (path) {
     '/add' => '/add',
     '/expenses' => '/expenses',
-    '/settings' || '/more' => '/more',
+    '/settings' => '/settings',
+    '/more' => '/more',
     // Due payments and the new cycle are on Home; reports are still website-only.
     _ => '/',
   };

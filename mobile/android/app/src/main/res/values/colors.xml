@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FF111111</color>
+    <!-- The page colour of the app (and the website) in light mode, so the splash fades straight into it. -->
+    <color name="splash_background">#FFF6F6F8</color>
+</resources>

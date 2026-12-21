@@ -6,7 +6,7 @@ void main() {
     expect(appPath('/add'), '/add');
     expect(appPath('/recurring'), '/');
     expect(appPath('/reports?view=trends&by=weeks'), '/');
-    expect(appPath('/settings'), '/more');
+    expect(appPath('/settings'), '/settings');
     expect(appPath('//evil.example/x'), '/');
     expect(appPath('https://evil.example'), '/');
     expect(appPath(null), '/');

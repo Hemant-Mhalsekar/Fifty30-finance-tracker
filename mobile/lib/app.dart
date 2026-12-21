@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme.dart';
 import 'router.dart';
+import 'state/data.dart';
 
 class Fifty30App extends ConsumerWidget {
   const Fifty30App({super.key});
@@ -14,8 +15,18 @@ class Fifty30App extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.system,
+      themeMode: ref.watch(themeModeProvider),
       routerConfig: ref.watch(routerProvider),
+      scrollBehavior: const _NoStretchScrollBehavior(),
     );
   }
+}
+
+/// Android 12+ stretches the whole page when you pull past the top or bottom, which squashes the
+/// text and cards. Lists simply stop at their ends instead; pull to refresh still works.
+class _NoStretchScrollBehavior extends MaterialScrollBehavior {
+  const _NoStretchScrollBehavior();
+
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) => child;
 }

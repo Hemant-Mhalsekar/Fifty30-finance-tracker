@@ -8,6 +8,8 @@ class Me {
     required this.showName,
     required this.payDay,
     required this.openingBalancePaise,
+    this.pendingPayDay,
+    this.pendingPayDayFrom,
   });
 
   factory Me.fromJson(Map<String, dynamic> json) => Me(
@@ -17,6 +19,8 @@ class Me {
         showName: json['showName'] as bool? ?? true,
         payDay: (json['payDay'] as num?)?.toInt(),
         openingBalancePaise: (json['openingBalancePaise'] as num?)?.toInt(),
+        pendingPayDay: (json['pendingPayDay'] as num?)?.toInt(),
+        pendingPayDayFrom: json['pendingPayDayFrom'] as String?,
       );
 
   final String id;
@@ -27,6 +31,10 @@ class Me {
   /// Null until setup is done.
   final int? payDay;
   final int? openingBalancePaise;
+
+  /// A pay day change waiting for its first cycle (it waits one full cycle).
+  final int? pendingPayDay;
+  final String? pendingPayDayFrom;
 
   bool get isSetUp => payDay != null;
 }
@@ -48,6 +56,14 @@ enum SplitPreset {
   final int savings;
 
   String get ratio => '$needs/$wants/$savings';
+
+  /// The preset a cycle uses, or null when its percentages match none (older data).
+  static SplitPreset? of(Cycle cycle) {
+    for (final s in values) {
+      if (s.needs == cycle.needsPct && s.wants == cycle.wantsPct && s.savings == cycle.savingsPct) return s;
+    }
+    return null;
+  }
 }
 
 enum BudgetType {
