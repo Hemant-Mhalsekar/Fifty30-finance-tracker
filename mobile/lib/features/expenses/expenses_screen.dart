@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/dates.dart';
+import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
 import '../../data/models.dart';
@@ -10,7 +13,9 @@ import '../../widgets/app_card.dart';
 import '../../widgets/expense_form.dart';
 import '../../widgets/expense_row.dart';
 
-/// Every expense, newest first, 20 at a time, grouped by day. Tap one to edit or delete it.
+/// Expenses, newest first, 20 at a time, grouped by day with each day's total. Search by
+/// description, filter by type, dates and category; it opens on this pay cycle, like the website.
+/// Tap one to edit or delete it.
 class ExpensesScreen extends ConsumerStatefulWidget {
   const ExpensesScreen({super.key});
 
@@ -20,39 +25,86 @@ class ExpensesScreen extends ConsumerStatefulWidget {
 
 class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   final List<Expense> _items = [];
+  final Map<String, int> _dayTotals = {};
+  final _search = TextEditingController();
+  Timer? _debounce;
+  ExpenseFilter _filter = const ExpenseFilter();
+  ({String from, String to})? _cycle;
   int _nextPage = 0;
   int _totalItems = 0;
+  int _totalPaise = 0;
   bool _hasMore = true;
   bool _loading = false;
+  // Bumped on every new search, so a slow answer for an older filter is dropped.
+  int _generation = 0;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _load(reset: true);
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  // Opens on this pay cycle; without it (offline, say), on everything.
+  Future<void> _start() async {
+    try {
+      final cycle = await ref.read(currentCycleProvider.future);
+      _cycle = (from: cycle.periodStart, to: cycle.periodEnd);
+      _filter = _filter.copyWith(from: () => cycle.periodStart, to: () => cycle.periodEnd);
+    } on Object {
+      // Keep "all time".
+    }
+    await _load(reset: true);
   }
 
   Future<void> _load({bool reset = false}) async {
-    if (_loading) return;
+    if (_loading && !reset) return;
+    final generation = reset ? ++_generation : _generation;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final page = await ref.read(repositoryProvider).expenses(page: reset ? 0 : _nextPage);
-      if (!mounted) return;
+      final page = await ref.read(repositoryProvider).expenses(page: reset ? 0 : _nextPage, filter: _filter);
+      if (!mounted || generation != _generation) return;
       setState(() {
-        if (reset) _items.clear();
+        if (reset) {
+          _items.clear();
+          _dayTotals.clear();
+        }
         _items.addAll(page.items);
+        _dayTotals.addAll(page.dayTotals);
         _nextPage = page.page + 1;
         _totalItems = page.totalItems;
+        _totalPaise = page.totalPaise;
         _hasMore = _nextPage < page.totalPages;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && generation == _generation) setState(() => _error = e.message);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _generation) setState(() => _loading = false);
     }
+  }
+
+  void _apply(ExpenseFilter filter) {
+    setState(() => _filter = filter);
+    _load(reset: true);
+  }
+
+  void _onSearch(String text) {
+    _debounce?.cancel();
+    if (text.trim().length > 100) {
+      setState(() => _error = 'Search must be at most 100 characters');
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () => _apply(_filter.copyWith(query: text)));
   }
 
   Future<void> _edit(Expense expense, List<Category> categories) async {
@@ -68,26 +120,101 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     }
   }
 
+  Future<void> _openFilters(List<Category> categories) async {
+    final picked = await showModalBottomSheet<ExpenseFilter>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => _FilterSheet(filter: _filter, cycle: _cycle, categories: categories),
+    );
+    if (picked != null) _apply(picked);
+  }
+
+  String _rangeLabel() {
+    final f = _filter;
+    if (f.from == null && f.to == null) return 'All time';
+    if (_cycle != null && f.from == _cycle!.from && f.to == _cycle!.to) return 'This cycle';
+    return '${f.from == null ? 'Start' : formatDate(f.from!)} – ${f.to == null ? 'today' : formatDate(f.to!)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final categories = ref.watch(categoriesProvider).value ?? const <Category>[];
+    final text = Theme.of(context).textTheme;
+    // Archived ones too, so old expenses still show their category's name.
+    final categories = ref.watch(allCategoriesProvider).value ?? const <Category>[];
     final names = {for (final c in categories) c.id: c.name};
+    final categoryName = _filter.categoryId == null ? null : names[_filter.categoryId];
 
     final children = <Widget>[
-      Text('Expenses', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      Text('Expenses', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
       Padding(
         padding: const EdgeInsets.only(top: 4, bottom: 12),
-        child: Text('$_totalItems logged', style: TextStyle(color: p.muted)),
+        child: Text(
+          '${formatPaiseShort(_totalPaise)} across $_totalItems ${_totalItems == 1 ? 'expense' : 'expenses'}',
+          style: TextStyle(color: p.muted),
+        ),
       ),
+      TextField(
+        controller: _search,
+        decoration: fieldDecoration(context, 'Search descriptions').copyWith(
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _search.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _search.clear();
+                    _onSearch('');
+                    setState(() {});
+                  },
+                ),
+        ),
+        textInputAction: TextInputAction.search,
+        onChanged: (v) {
+          setState(() {});
+          _onSearch(v);
+        },
+      ),
+      const SizedBox(height: 10),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.tune, size: 18),
+              label: Text(categoryName == null ? _rangeLabel() : '${_rangeLabel()} · $categoryName'),
+              onPressed: () => _openFilters(categories),
+            ),
+            const SizedBox(width: 8),
+            for (final option in <BudgetType?>[null, ...BudgetType.values]) ...[
+              ChoiceChip(
+                label: Text(option?.label ?? 'All'),
+                selected: _filter.type == option,
+                showCheckmark: false,
+                onSelected: (_) => _apply(_filter.copyWith(type: () => option)),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 4),
     ];
     String? day;
     for (final e in _items) {
       if (e.expenseDate != day) {
         day = e.expenseDate;
+        final total = _dayTotals[day];
         children.add(Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 4),
-          child: Text(formatDate(day), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+          padding: const EdgeInsets.only(top: 14, bottom: 2),
+          child: Row(
+            children: [
+              Expanded(child: Text(formatDate(day), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700))),
+              if (total != null) Text(formatPaiseShort(total), style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+            ],
+          ),
         ));
       }
       children.add(ExpenseRow(
@@ -106,7 +233,15 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         child: OutlinedButton(onPressed: _load, child: const Text('Show more')),
       ));
     } else if (_items.isEmpty && _error == null) {
-      children.add(Text('Nothing logged yet. Tap Add expense to start.', style: TextStyle(color: p.muted)));
+      children.add(Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Text(
+          _filter.query.isNotEmpty || _filter.type != null || _filter.categoryId != null
+              ? 'Nothing matches these filters.'
+              : 'Nothing logged here yet. Tap Add expense to start.',
+          style: TextStyle(color: p.muted),
+        ),
+      ));
     }
 
     return SafeArea(
@@ -116,6 +251,115 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
           children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// Dates and category. Returns the new filter, or null when closed without applying.
+class _FilterSheet extends StatefulWidget {
+  const _FilterSheet({required this.filter, required this.cycle, required this.categories});
+
+  final ExpenseFilter filter;
+  final ({String from, String to})? cycle;
+  final List<Category> categories;
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late ExpenseFilter _filter = widget.filter;
+
+  Future<void> _pickRange() async {
+    final today = parseIsoDate(todayIst());
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime.utc(2000),
+      lastDate: today,
+      initialDateRange: _filter.from != null && _filter.to != null
+          ? DateTimeRange(start: parseIsoDate(_filter.from!), end: parseIsoDate(_filter.to!))
+          : null,
+    );
+    if (picked == null) return;
+    String iso(DateTime d) => isoDate(DateTime.utc(d.year, d.month, d.day));
+    setState(() => _filter = _filter.copyWith(from: () => iso(picked.start), to: () => iso(picked.end)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final text = Theme.of(context).textTheme;
+    final cycle = widget.cycle;
+    final f = _filter;
+    final isCycle = cycle != null && f.from == cycle.from && f.to == cycle.to;
+    final isAll = f.from == null && f.to == null;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Filters', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 16),
+            Text('Dates', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (cycle != null)
+                  ChoiceChip(
+                    label: const Text('This cycle'),
+                    selected: isCycle,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _filter = f.copyWith(from: () => cycle.from, to: () => cycle.to)),
+                  ),
+                ChoiceChip(
+                  label: const Text('All time'),
+                  selected: isAll,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _filter = f.copyWith(from: () => null, to: () => null)),
+                ),
+                ChoiceChip(
+                  label: Text(!isCycle && !isAll
+                      ? '${f.from == null ? 'Start' : formatDate(f.from!)} – ${f.to == null ? 'today' : formatDate(f.to!)}'
+                      : 'Choose dates…'),
+                  selected: !isCycle && !isAll,
+                  showCheckmark: false,
+                  onSelected: (_) => _pickRange(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String?>(
+              initialValue: f.categoryId,
+              decoration: fieldDecoration(context, 'Category'),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('All categories')),
+                for (final c in widget.categories)
+                  DropdownMenuItem<String?>(value: c.id, child: Text(c.archived ? '${c.name} (archived)' : c.name)),
+              ],
+              onChanged: (id) => setState(() => _filter = f.copyWith(categoryId: () => id)),
+            ),
+            const SizedBox(height: 6),
+            Text('Search and the type chips stay as they are.', style: TextStyle(color: p.muted, fontSize: 13)),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => Navigator.of(context).pop(_filter), child: const Text('Show expenses')),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(ExpenseFilter(
+                from: cycle?.from,
+                to: cycle?.to,
+                type: widget.filter.type,
+                query: widget.filter.query,
+              )),
+              child: const Text('Reset to this cycle'),
+            ),
+          ],
         ),
       ),
     );

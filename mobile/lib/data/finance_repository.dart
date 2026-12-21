@@ -15,8 +15,11 @@ class FinanceRepository {
           Category.fromJson(item as Map<String, dynamic>),
       ];
 
-  Future<ExpensePage> expenses({int page = 0, int size = 20}) async =>
-      ExpensePage.fromJson(await _api.get('/api/expenses?page=$page&size=$size') as Map<String, dynamic>);
+  Future<ExpensePage> expenses({int page = 0, int size = 20, ExpenseFilter filter = const ExpenseFilter()}) async {
+    final query = filter.toQuery();
+    return ExpensePage.fromJson(
+        await _api.get('/api/expenses?page=$page&size=$size${query.isEmpty ? '' : '&$query'}') as Map<String, dynamic>);
+  }
 
   Future<Expense> createExpense(NewExpense expense, {String? clientId}) async =>
       Expense.fromJson(await _api.post('/api/expenses', expense.toJson(clientId: clientId)) as Map<String, dynamic>);
