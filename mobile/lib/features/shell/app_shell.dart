@@ -43,7 +43,8 @@ class _AppShellState extends ConsumerState<AppShell> {
   void _open(String path) {
     if (!mounted) return;
     refreshAll(ref);
-    if (path == '/add') {
+    // Screens outside the bottom bar open on top, so Back returns to where you were.
+    if (const ['/add', '/settings', '/recurring', '/categories'].contains(path)) {
       context.push('/add');
     } else {
       context.go(path);

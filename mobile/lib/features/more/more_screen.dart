@@ -46,6 +46,13 @@ class MoreScreen extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: const Text('Settings'),
+                  subtitle: Text('Salary, split, bonus, pay day, look, account', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/settings'),
+                ),
+                ListTile(
                   leading: const Icon(Icons.event_repeat_outlined),
                   title: const Text('Recurring payments'),
                   subtitle: Text('Rent, SIPs, subscriptions', style: TextStyle(color: p.muted)),
@@ -72,8 +79,7 @@ class MoreScreen extends ConsumerWidget {
                 const Text('On the website for now', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 Text(
-                  'Reports, budgets, salary and pay day settings, CSV export, and resetting or deleting your '
-                  'account. They come to the app next.',
+                  'Reports, budgets and CSV export. They come to the app next.',
                   style: TextStyle(color: p.muted),
                 ),
                 const SizedBox(height: 8),

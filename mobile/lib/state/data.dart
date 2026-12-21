@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:uuid/uuid.dart';
 
 import '../core/dates.dart';
@@ -123,6 +124,9 @@ class PendingController extends Notifier<List<PendingExpense>> {
     }
   }
 
+  /// After a reset or deletion: the categories they point at are gone.
+  Future<void> clearAll() => _save(const []);
+
   Future<void> discard(String clientId) => _save([for (final p in state) if (p.clientId != clientId) p]);
 
   /// Clears the refused message so it is sent again.
@@ -158,4 +162,32 @@ void refreshCategories(WidgetRef ref) {
   ref.invalidate(allCategoriesProvider);
   ref.invalidate(categoriesProvider);
   refreshAll(ref);
+}
+
+/// The current cycle, for Settings (salary, split, bonus).
+final currentCycleProvider = FutureProvider<Cycle>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).currentCycle();
+});
+
+final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(ThemeModeController.new);
+
+/// System, light or dark, saved on this phone (like the website, per device).
+class ThemeModeController extends Notifier<ThemeMode> {
+  static const _key = 'fifty30.theme';
+
+  @override
+  ThemeMode build() {
+    Future.microtask(() async {
+      final saved = await ref.read(keyValueStoreProvider).read(_key);
+      final mode = ThemeMode.values.where((m) => m.name == saved).firstOrNull;
+      if (mode != null) state = mode;
+    });
+    return ThemeMode.system;
+  }
+
+  Future<void> set(ThemeMode mode) async {
+    state = mode;
+    await ref.read(keyValueStoreProvider).write(_key, mode.name);
+  }
 }

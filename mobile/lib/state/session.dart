@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api_client.dart';
 import '../data/api_exception.dart';
+import '../core/dates.dart';
 import '../data/models.dart';
 import 'data.dart';
 import 'providers.dart';
@@ -102,6 +103,18 @@ class SessionController extends Notifier<Session> {
     await ref.read(pushServiceProvider).beforeLogout();
     await _api.logout();
     state = const SignedOut();
+  }
+
+  /// After Delete account: the server has ended every session. Forget this phone's too, and
+  /// say when the account goes and how to keep it.
+  Future<void> accountDeleted(String deleteAfter) async {
+    await ref.read(pendingProvider.notifier).clearAll();
+    await ref.read(pushServiceProvider).beforeLogout();
+    await _api.logout();
+    state = SignedOut(
+      notice: 'Your account and all its data will be deleted on ${formatDate(deleteAfter.substring(0, 10))}. '
+          'Log in before then if you change your mind.',
+    );
   }
 
   /// After setup or a settings change.
