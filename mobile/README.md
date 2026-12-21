@@ -13,9 +13,14 @@ for notifications.
   edit) and "Log again" chips (`lib/core/quick_repeats.dart`).
 - **Expenses** (`lib/features/expenses`): newest first, grouped by day, 20 at a time; edit and
   delete in a bottom sheet.
-- **More** (`lib/features/more`): account, log out, and notification settings.
-- Still website-only: reports, budgets, categories, recurring setup, salary and pay day
-  settings, CSV export, reset and deletion.
+- **More** (`lib/features/more`): account, log out, recurring payments, categories, and
+  notification settings.
+- **Recurring payments** (`lib/features/recurring`): weekly, monthly or yearly; add, edit, pause
+  and delete. Home asks to Add or Skip the ones that are due.
+- **Categories** (`lib/features/categories`): add, rename, retype, archive or restore, delete
+  (refused while expenses or a recurring payment use it; archive instead). "Other" cannot change.
+- Still website-only: reports, budgets, salary and pay day settings, CSV export, reset and
+  deletion.
 
 ## Install on a phone
 
@@ -23,9 +28,14 @@ Releases are built on GitHub (`.github/workflows/android-release.yml`): open the
 **Releases** page on the phone, download the latest `fifty30-v….apk` and open it to install.
 To publish one, tag a commit `app-v<version>` and push the tag.
 
-For now each build is signed with a throwaway debug key, so Android refuses to update an
-installed copy: uninstall the old one first (you only need to log in again). A permanent signing
-key, stored as a GitHub secret, comes before any Play Store release.
+Releases are signed with a permanent upload key, so a new version installs over the old one.
+The key is a keystore made once with `keytool` and kept safe outside the repo (losing it means the
+app can never be updated in place again). GitHub Actions gets it from three repository secrets:
+`ANDROID_KEYSTORE_BASE64` (the keystore, base64), `ANDROID_KEYSTORE_PASSWORD` and
+`ANDROID_KEY_ALIAS`; the release job writes `android/key.properties` and the keystore from them
+and refuses to publish without them. Locally, without `android/key.properties` (gitignored),
+release builds use the debug key. Builds up to v0.3.0 were debug-signed: uninstall one of those
+once before installing a newer version.
 
 ## Run from a Mac
 

@@ -48,6 +48,8 @@ class ApiClient {
 
   Future<dynamic> delete(String path) => _authorized('DELETE', path);
 
+  Future<dynamic> patch(String path, [Object? body]) => _authorized('PATCH', path, body);
+
   // ---- sign-in (no Authorization header: the server refuses an expired one before these run) ----
 
   /// Returns whether this login cancelled a scheduled account deletion.

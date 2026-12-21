@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../config.dart';
 import '../../core/theme.dart';
@@ -40,6 +41,28 @@ class MoreScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.event_repeat_outlined),
+                  title: const Text('Recurring payments'),
+                  subtitle: Text('Rent, SIPs, subscriptions', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/recurring'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.category_outlined),
+                  title: const Text('Categories'),
+                  subtitle: Text('Add, rename, archive', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/categories'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           const NotificationsCard(),
           const SizedBox(height: 12),
           AppCard(
@@ -49,8 +72,8 @@ class MoreScreen extends ConsumerWidget {
                 const Text('On the website for now', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 Text(
-                  'Reports, budgets, categories, recurring payments, salary and pay day settings, CSV export, '
-                  'and resetting or deleting your account. They come to the app next.',
+                  'Reports, budgets, salary and pay day settings, CSV export, and resetting or deleting your '
+                  'account. They come to the app next.',
                   style: TextStyle(color: p.muted),
                 ),
                 const SizedBox(height: 8),

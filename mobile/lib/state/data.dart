@@ -146,3 +146,16 @@ class PendingController extends Notifier<List<PendingExpense>> {
 final pushServiceProvider = Provider<PushService>(
   (ref) => PushService(ref.watch(apiClientProvider), ref.watch(keyValueStoreProvider)),
 );
+
+/// Every category, archived ones too: the Categories screen.
+final allCategoriesProvider = FutureProvider<List<Category>>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).allCategories();
+});
+
+/// After a category change: every list that shows categories, and the numbers that use them.
+void refreshCategories(WidgetRef ref) {
+  ref.invalidate(allCategoriesProvider);
+  ref.invalidate(categoriesProvider);
+  refreshAll(ref);
+}
