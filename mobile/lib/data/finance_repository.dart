@@ -130,4 +130,16 @@ class FinanceRepository {
   /// Returns when the account will be deleted (ISO date-time). Every session ends.
   Future<String> requestDeletion(String password) async =>
       (await _api.post('/api/account/deletion', {'password': password}) as Map<String, dynamic>)['deleteAfter'] as String;
+
+  // ---- budgets ----
+
+  /// The stored cycle that contains [date] (YYYY-MM-DD). 404 when there is none.
+  Future<CycleReport> reportFor(String date) async =>
+      CycleReport.fromJson(await _api.get('/api/cycles/report?date=$date') as Map<String, dynamic>);
+
+  /// Up to [count] cycles ending with the one containing [date] (default today), oldest first.
+  Future<List<CycleTotals>> history({String? date, int count = 6}) async => [
+        for (final item in await _api.get('/api/cycles/history?count=$count${date == null ? '' : '&date=$date'}') as List<dynamic>)
+          CycleTotals.fromJson(item as Map<String, dynamic>),
+      ];
 }

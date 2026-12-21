@@ -36,3 +36,19 @@ String? firstName(String? name) {
   if (trimmed.isEmpty) return null;
   return trimmed.split(RegExp(r'\s+')).first;
 }
+
+/// The date [days] after (or before, when negative) a YYYY-MM-DD date.
+String addDays(String iso, int days) => isoDate(parseIsoDate(iso).add(Duration(days: days)));
+
+/// "1 Dec – 31 Dec 2026", "28 Dec 2026 – 27 Jan 2027": a pay cycle's dates, like the website.
+String formatRange(String fromIso, String toIso) {
+  final from = parseIsoDate(fromIso);
+  final start = fromIso.substring(0, 4) == toIso.substring(0, 4) ? '${from.day} ${_months[from.month - 1]}' : formatDate(fromIso);
+  return '$start – ${formatDate(toIso)}';
+}
+
+/// "28 Dec": a short label for a chart column.
+String shortDate(String iso) {
+  final d = parseIsoDate(iso);
+  return '${d.day} ${_months[d.month - 1]}';
+}

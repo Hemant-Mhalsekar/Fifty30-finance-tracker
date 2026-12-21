@@ -164,6 +164,7 @@ class CycleReport {
     required this.savedPaise,
     required this.investedPaise,
     required this.expenseCount,
+    this.categories = const [],
   });
 
   factory CycleReport.fromJson(Map<String, dynamic> json) {
@@ -180,6 +181,10 @@ class CycleReport {
       savedPaise: _int(savings['savedPaise']),
       investedPaise: _int(savings['investedPaise']),
       expenseCount: _int(json['expenseCount']),
+      categories: [
+        for (final c in (json['categories'] as List<dynamic>? ?? const []))
+          CategorySpend.fromJson(c as Map<String, dynamic>),
+      ],
     );
   }
 
@@ -196,6 +201,64 @@ class CycleReport {
   /// Income minus needs and wants spent; negative is a deficit.
   final int savedPaise;
   final int investedPaise;
+  final int expenseCount;
+
+  /// Spending per category in this cycle, biggest first ("Other" once per type it was logged as).
+  final List<CategorySpend> categories;
+}
+
+class CategorySpend {
+  const CategorySpend({
+    required this.categoryId,
+    required this.name,
+    required this.archived,
+    required this.type,
+    required this.spentPaise,
+    required this.expenseCount,
+  });
+
+  factory CategorySpend.fromJson(Map<String, dynamic> json) => CategorySpend(
+        categoryId: json['categoryId'] as String,
+        name: json['name'] as String,
+        archived: json['archived'] as bool? ?? false,
+        type: BudgetType.parse(json['type'] as String),
+        spentPaise: _int(json['spentPaise']),
+        expenseCount: _int(json['expenseCount']),
+      );
+
+  final String categoryId;
+  final String name;
+  final bool archived;
+  final BudgetType type;
+  final int spentPaise;
+  final int expenseCount;
+}
+
+/// One past cycle's totals, for "Past cycles" and the overspend warning.
+class CycleTotals {
+  const CycleTotals({
+    required this.cycle,
+    required this.needsSpentPaise,
+    required this.wantsSpentPaise,
+    required this.investedPaise,
+    required this.savedPaise,
+    required this.expenseCount,
+  });
+
+  factory CycleTotals.fromJson(Map<String, dynamic> json) => CycleTotals(
+        cycle: Cycle.fromJson(json['cycle'] as Map<String, dynamic>),
+        needsSpentPaise: _int(json['needsSpentPaise']),
+        wantsSpentPaise: _int(json['wantsSpentPaise']),
+        investedPaise: _int(json['investedPaise']),
+        savedPaise: _int(json['savedPaise']),
+        expenseCount: (json['expenseCount'] as num?)?.toInt() ?? 0,
+      );
+
+  final Cycle cycle;
+  final int needsSpentPaise;
+  final int wantsSpentPaise;
+  final int investedPaise;
+  final int savedPaise;
   final int expenseCount;
 }
 

@@ -200,6 +200,8 @@ String appPath(String? url) {
     '/add' => '/add',
     '/expenses' => '/expenses',
     '/settings' => '/settings',
+    '/categories' => '/categories',
+    '/budgets' => '/budgets',
     '/more' => '/more',
     // Due payments and the new cycle are on Home; reports are still website-only.
     _ => '/',
