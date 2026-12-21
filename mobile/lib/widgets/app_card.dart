@@ -13,15 +13,12 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? p.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.border),
-      ),
-      child: child,
+    // A Material (not a coloured box), so list rows inside show their tap ripple on the card.
+    return Material(
+      color: color ?? p.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.border)),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(width: double.infinity, child: Padding(padding: padding, child: child)),
     );
   }
 }

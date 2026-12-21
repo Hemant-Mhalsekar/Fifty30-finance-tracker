@@ -282,19 +282,77 @@ class NewExpense {
 }
 
 class ExpensePage {
-  const ExpensePage({required this.items, required this.page, required this.totalPages, required this.totalItems});
+  const ExpensePage({
+    required this.items,
+    required this.page,
+    required this.totalPages,
+    required this.totalItems,
+    this.totalPaise = 0,
+    this.dayTotals = const {},
+  });
 
   factory ExpensePage.fromJson(Map<String, dynamic> json) => ExpensePage(
         items: [for (final item in json['items'] as List<dynamic>) Expense.fromJson(item as Map<String, dynamic>)],
         page: _int(json['page']),
         totalPages: _int(json['totalPages']),
         totalItems: _int(json['totalItems']),
+        totalPaise: (json['totalPaise'] as num?)?.toInt() ?? 0,
+        dayTotals: {
+          for (final d in (json['dayTotals'] as List<dynamic>? ?? const []))
+            (d as Map<String, dynamic>)['date'] as String: _int(d['totalPaise']),
+        },
       );
 
   final List<Expense> items;
   final int page;
   final int totalPages;
   final int totalItems;
+
+  /// Every match, not only this page.
+  final int totalPaise;
+
+  /// Per date on this page, counting matches on other pages too.
+  final Map<String, int> dayTotals;
+}
+
+/// What the expense list shows. Null fields mean "any"; dates are YYYY-MM-DD, both included.
+class ExpenseFilter {
+  const ExpenseFilter({this.from, this.to, this.categoryId, this.type, this.query = ''});
+
+  final String? from;
+  final String? to;
+  final String? categoryId;
+  final BudgetType? type;
+
+  /// Words in the description, any case.
+  final String query;
+
+  ExpenseFilter copyWith({
+    String? Function()? from,
+    String? Function()? to,
+    String? Function()? categoryId,
+    BudgetType? Function()? type,
+    String? query,
+  }) =>
+      ExpenseFilter(
+        from: from == null ? this.from : from(),
+        to: to == null ? this.to : to(),
+        categoryId: categoryId == null ? this.categoryId : categoryId(),
+        type: type == null ? this.type : type(),
+        query: query ?? this.query,
+      );
+
+  /// The query string of GET /api/expenses, without paging.
+  String toQuery() {
+    final q = query.trim();
+    return [
+      if (from != null) 'from=$from',
+      if (to != null) 'to=$to',
+      if (categoryId != null) 'categoryId=${Uri.encodeQueryComponent(categoryId!)}',
+      if (type != null) 'type=${type!.apiName}',
+      if (q.isNotEmpty) 'q=${Uri.encodeQueryComponent(q)}',
+    ].join('&');
+  }
 }
 
 enum Frequency {
