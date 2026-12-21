@@ -14,10 +14,12 @@ on:
 permissions:
   contents: write
 
+# Pinned like ci.yml: ubuntu-latest moved to 26.04, which broke CI.
+
 jobs:
   apk:
     name: Build and publish the APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:

@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+# Pinned, not ubuntu-latest: the 26.04 image broke "playwright install --with-deps" (its Microsoft
+# package mirror answers 403). Move up deliberately once a newer image is known to work.
+
 # A newer push to the same branch makes the older run pointless.
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,7 +21,7 @@ concurrency:
 jobs:
   backend:
     name: Backend (unit + integration tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
@@ -47,7 +50,7 @@ jobs:
 
   frontend:
     name: Frontend (lint, build, unit + browser tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -84,7 +87,7 @@ jobs:
 
   mobile:
     name: Android app (analyze + unit tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
