@@ -71,16 +71,31 @@ _Screenshots use sample data._
 
 A Flutter app in [`mobile/`](mobile/README.md) for logging expenses where they happen. It uses the same API and the same accounts as the website.
 
+<p>
+<img src="docs/screenshots/app-home.png" alt="Android app Home: what you can spend today, needs, wants and savings against the plan, and recent expenses" width="180">
+<img src="docs/screenshots/app-expenses.png" alt="Android app Expenses: search, a cycle filter, type chips, and expenses grouped by day with each day's total" width="180">
+<img src="docs/screenshots/app-reports.png" alt="Android app Reports, This cycle: income, needs, wants, saved so far, invested and the daily limit" width="180">
+<img src="docs/screenshots/app-weeks.png" alt="Android app Reports, Trends by week: this week so far, the weekly average and a column chart against the weekly plan" width="180">
+<img src="docs/screenshots/app-budgets.png" alt="Android app Budgets: each bucket against its plan and where it went by category" width="180">
+</p>
+
+_App screenshots are from a demo account with sample data._
+
 - **Home:** what you can spend today with the pace (On track, Ahead of pace, Over plan), needs, wants and savings with 80% and 100% warnings, recurring payments due with Add and Skip, the "did your salary change?" question on a new cycle, and recent expenses. Pull down to refresh.
 - **Add expense:** amount, category chips ordered by recent use, the type for Other, description and date, plus one-tap "Log again" chips.
 - **Works offline.** An expense added without a connection, or while the free server is waking up, is kept on the phone and sent later: on start, every minute, when the app comes back to the front and on pull to refresh. Each carries its own id, so the server stores it once however often it is sent. One the server refuses waits with Try again and Discard. Categories are kept on the phone too, so Add expense works offline.
-- **Expenses:** everything newest first, grouped by day, with edit and delete in a bottom sheet.
-- **Notifications:** turn them on per phone under More, send a test, and choose the kinds. Tapping one opens the right screen.
+- **Expenses:** newest first, grouped by day with each day's total. Search by description, filter by type, dates and category (it opens on this pay cycle), and edit or delete in a bottom sheet.
+- **Reports** (its own tab): the same three views as the website. This cycle as a statement compared with the same day of the last cycle, with "where it went" by category (tap one to see its expenses). Trends by week, pay cycle, category and year, with Year in review. Savings per finished cycle and in total. Tap a chart column to see its figures. The figures come from a line-for-line port of the website's report maths, with tests.
+- **Budgets:** each bucket against its plan for any cycle, broken down by category, the last six cycles, and a warning when the previous cycle went over.
+- **Settings:** name, salary, split, bonus, opening balance, pay day, light/dark/system theme, reset data and account deletion (both ask for the password).
+- **Recurring payments and categories:** add, edit, pause, archive and delete, as on the website.
+- **Notifications:** turn them on per phone under More, send a test, and choose the kinds. Tapping one opens the right screen (the weekly summary opens Reports on the weekly view).
+- **Its own icon and splash screen** (an adaptive icon with a themed variant for Android 13+, and a splash that follows dark mode).
 - **Sign-in built for a phone.** The app has its own sign-in endpoints (`/api/auth/app/*`) that return the refresh token in the body instead of a cookie. The app keeps it in Android's encrypted storage and the 15-minute access token only in memory, with the same rotation, retry grace and theft detection as the website. A network error never logs you out.
 - **Waits for the free server.** The start screen shows "Waking up the server…" for up to three minutes instead of failing.
 - **Built and released by CI.** Tagging a commit `app-v…` makes GitHub Actions run analyze and the tests, build the APK and publish it as a release.
 
-Reports, budgets, categories, recurring setup, settings, export and account deletion are still on the website for now.
+Only CSV export is still website-only.
 
 ## Tech stack
 

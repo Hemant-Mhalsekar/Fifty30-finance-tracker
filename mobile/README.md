@@ -11,16 +11,26 @@ for notifications.
   question on a new cycle, recent expenses, and waiting offline expenses. Pull down to refresh.
 - **Add expense** (`lib/features/add`): the form (`lib/widgets/expense_form.dart`, shared with
   edit) and "Log again" chips (`lib/core/quick_repeats.dart`).
-- **Expenses** (`lib/features/expenses`): newest first, grouped by day, 20 at a time; edit and
-  delete in a bottom sheet.
-- **More** (`lib/features/more`): account, log out, recurring payments, categories, and
-  notification settings.
+- **Expenses** (`lib/features/expenses`): newest first, grouped by day with each day's total, 20
+  at a time. Search (300 ms after typing stops), type chips, and a filter sheet for dates and
+  category; it opens on this pay cycle. A link (`/expenses?categoryId=…&from=…&to=…&type=…`) opens
+  it already filtered. Edit and delete in a bottom sheet.
+- **Reports** (`lib/features/reports`, a tab): This cycle, Trends (weeks, cycles, categories,
+  years with Year in review) and Savings. The maths is `lib/core/reports.dart`, a port of the
+  website's `frontend/src/reports.ts` (same rounding as JavaScript's `Math.round`), so both show
+  the same figures; keep them in step. Charts are `lib/widgets/column_chart.dart` (tap a column for
+  its figures) and `lib/widgets/category_bars.dart`.
+- **Budgets** (`lib/features/budgets`, from More): each bucket for any cycle by category, past
+  cycles, and the previous cycle's overspend warning.
+- **Settings** (`lib/features/settings`, from More): name, salary, split, bonus, opening balance,
+  pay day, theme, reset data and account deletion.
+- **More** (`lib/features/more`): account, log out, links to Settings, Budgets, recurring
+  payments and categories, and notification settings.
 - **Recurring payments** (`lib/features/recurring`): weekly, monthly or yearly; add, edit, pause
   and delete. Home asks to Add or Skip the ones that are due.
 - **Categories** (`lib/features/categories`): add, rename, retype, archive or restore, delete
   (refused while expenses or a recurring payment use it; archive instead). "Other" cannot change.
-- Still website-only: reports, budgets, salary and pay day settings, CSV export, reset and
-  deletion.
+- Still website-only: CSV export.
 
 ## Install on a phone
 
@@ -82,5 +92,9 @@ The app talks to the live API through Vercel by default. For a local backend on 
 - Core library desugaring is on (flutter_local_notifications needs it).
 - The Google services Gradle plugin reads `google-services.json`, so `Firebase.initializeApp()`
   needs no options.
+- Icon and splash: an adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`, dark background and
+  three-bar vector foreground, plus a monochrome layer for themed icons), PNG fallbacks for older
+  Android, and a splash in `drawable/launch_background.xml` with the Android 12+ splash attributes
+  in `values-v31` / `values-night-v31`. `docs/app-icon.png` is the 512 px version.
 - The main manifest declares `INTERNET` (Flutter adds it only to debug builds) and
   `POST_NOTIFICATIONS` (Android 13+).

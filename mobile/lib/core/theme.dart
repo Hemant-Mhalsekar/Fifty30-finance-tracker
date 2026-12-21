@@ -119,6 +119,10 @@ class AppTheme {
       onError: const Color(0xFFFFFFFF),
       surface: p.surface,
       onSurface: p.text,
+      // Without these Material uses the text colour, so dividers and chip and segment borders
+      // came out as black lines. The website uses its light border colour for them.
+      outline: p.border,
+      outlineVariant: p.border,
     );
     final base = ThemeData(useMaterial3: true, brightness: brightness, colorScheme: scheme);
     const pill = StadiumBorder();
