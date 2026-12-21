@@ -195,7 +195,17 @@ class PushService {
 /// Home; nothing outside the app is ever followed.
 String appPath(String? url) {
   if (url == null || !url.startsWith('/') || url.startsWith('//')) return '/';
-  final path = url.split('?').first;
+  final uri = Uri.tryParse(url);
+  if (uri == null) return '/';
+  final path = uri.path;
+  if (path == '/reports') {
+    // Keep which report to open (the weekly reminder opens Trends by week), nothing else.
+    final keep = {
+      for (final k in const ['view', 'by'])
+        if (uri.queryParameters[k] case final v? when RegExp(r'^[a-z]{1,12}$').hasMatch(v)) k: v,
+    };
+    return Uri(path: '/reports', queryParameters: keep.isEmpty ? null : keep).toString();
+  }
   return switch (path) {
     '/add' => '/add',
     '/expenses' => '/expenses',
@@ -203,7 +213,7 @@ String appPath(String? url) {
     '/categories' => '/categories',
     '/budgets' => '/budgets',
     '/more' => '/more',
-    // Due payments and the new cycle are on Home; reports are still website-only.
+    // Due payments and the new cycle are on Home.
     _ => '/',
   };
 }

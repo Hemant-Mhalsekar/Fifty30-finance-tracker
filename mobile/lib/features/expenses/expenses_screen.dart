@@ -17,7 +17,10 @@ import '../../widgets/expense_row.dart';
 /// description, filter by type, dates and category; it opens on this pay cycle, like the website.
 /// Tap one to edit or delete it.
 class ExpensesScreen extends ConsumerStatefulWidget {
-  const ExpensesScreen({super.key});
+  const ExpensesScreen({super.key, this.initialFilter});
+
+  /// From a link (a category in a report); without one, this pay cycle.
+  final ExpenseFilter? initialFilter;
 
   @override
   ConsumerState<ExpensesScreen> createState() => _ExpensesScreenState();
@@ -42,6 +45,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialFilter != null) _filter = widget.initialFilter!;
     _start();
   }
 
@@ -57,7 +61,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     try {
       final cycle = await ref.read(currentCycleProvider.future);
       _cycle = (from: cycle.periodStart, to: cycle.periodEnd);
-      _filter = _filter.copyWith(from: () => cycle.periodStart, to: () => cycle.periodEnd);
+      if (widget.initialFilter == null) {
+        _filter = _filter.copyWith(from: () => cycle.periodStart, to: () => cycle.periodEnd);
+      }
     } on Object {
       // Keep "all time".
     }

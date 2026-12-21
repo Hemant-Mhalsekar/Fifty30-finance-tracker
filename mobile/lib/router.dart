@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/budgets/budgets_screen.dart';
+import 'features/reports/reports_screen.dart';
+import 'data/models.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/categories/categories_screen.dart';
 import 'features/recurring/recurring_screen.dart';
@@ -49,7 +51,39 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
         routes: [
           GoRoute(path: '/', pageBuilder: (context, state) => const NoTransitionPage(child: DashboardScreen())),
-          GoRoute(path: '/expenses', pageBuilder: (context, state) => const NoTransitionPage(child: ExpensesScreen())),
+          GoRoute(
+            path: '/expenses',
+            pageBuilder: (context, state) {
+              final q = state.uri.queryParameters;
+              final linked = q.containsKey('categoryId') || q.containsKey('from') || q.containsKey('type');
+              return NoTransitionPage(
+                // A new link opens a fresh list with its filter.
+                key: ValueKey(state.uri.toString()),
+                child: ExpensesScreen(
+                  key: ValueKey(state.uri.toString()),
+                  initialFilter: linked
+                      ? ExpenseFilter(
+                          from: q['from'],
+                          to: q['to'],
+                          categoryId: q['categoryId'],
+                          type: BudgetType.tryParse(q['type']),
+                        )
+                      : null,
+                ),
+              );
+            },
+          ),
+          GoRoute(
+            path: '/reports',
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: ValueKey(state.uri.toString()),
+              child: ReportsScreen(
+                key: ValueKey(state.uri.toString()),
+                view: state.uri.queryParameters['view'],
+                by: state.uri.queryParameters['by'],
+              ),
+            ),
+          ),
           GoRoute(path: '/more', pageBuilder: (context, state) => const NoTransitionPage(child: MoreScreen())),
         ],
       ),

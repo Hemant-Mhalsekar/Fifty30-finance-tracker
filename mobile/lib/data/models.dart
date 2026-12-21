@@ -165,6 +165,7 @@ class CycleReport {
     required this.investedPaise,
     required this.expenseCount,
     this.categories = const [],
+    this.daily = const [],
   });
 
   factory CycleReport.fromJson(Map<String, dynamic> json) {
@@ -184,6 +185,10 @@ class CycleReport {
       categories: [
         for (final c in (json['categories'] as List<dynamic>? ?? const []))
           CategorySpend.fromJson(c as Map<String, dynamic>),
+      ],
+      daily: [
+        for (final d in (json['daily'] as List<dynamic>? ?? const []))
+          DailySpend.fromJson(d as Map<String, dynamic>),
       ],
     );
   }
@@ -205,6 +210,81 @@ class CycleReport {
 
   /// Spending per category in this cycle, biggest first ("Other" once per type it was logged as).
   final List<CategorySpend> categories;
+
+  /// One row per day and type with something logged, oldest first.
+  final List<DailySpend> daily;
+}
+
+class DailySpend {
+  const DailySpend({required this.date, required this.type, required this.spentPaise});
+
+  factory DailySpend.fromJson(Map<String, dynamic> json) => DailySpend(
+        date: json['date'] as String,
+        type: BudgetType.parse(json['type'] as String),
+        spentPaise: _int(json['spentPaise']),
+      );
+
+  final String date;
+  final BudgetType type;
+  final int spentPaise;
+}
+
+/// Spending in one category in one cycle (cycles are known by their first day).
+class CycleCategorySpend {
+  const CycleCategorySpend({
+    required this.periodStart,
+    required this.categoryId,
+    required this.name,
+    required this.archived,
+    required this.type,
+    required this.spentPaise,
+  });
+
+  factory CycleCategorySpend.fromJson(Map<String, dynamic> json) => CycleCategorySpend(
+        periodStart: json['periodStart'] as String,
+        categoryId: json['categoryId'] as String,
+        name: json['name'] as String,
+        archived: json['archived'] as bool? ?? false,
+        type: BudgetType.parse(json['type'] as String),
+        spentPaise: _int(json['spentPaise']),
+      );
+
+  final String periodStart;
+  final String categoryId;
+  final String name;
+  final bool archived;
+  final BudgetType type;
+  final int spentPaise;
+}
+
+/// Cycles (oldest first) and the spending per category in each.
+class CategoryTrendsData {
+  const CategoryTrendsData({required this.cycles, required this.rows});
+
+  factory CategoryTrendsData.fromJson(Map<String, dynamic> json) => CategoryTrendsData(
+        cycles: [for (final c in json['cycles'] as List<dynamic>) Cycle.fromJson(c as Map<String, dynamic>)],
+        rows: [for (final r in json['rows'] as List<dynamic>) CycleCategorySpend.fromJson(r as Map<String, dynamic>)],
+      );
+
+  final List<Cycle> cycles;
+  final List<CycleCategorySpend> rows;
+}
+
+/// The days from a Monday to today, the cycles overlapping them, and the daily totals.
+class WeeklyData {
+  const WeeklyData({required this.from, required this.to, required this.cycles, required this.daily});
+
+  factory WeeklyData.fromJson(Map<String, dynamic> json) => WeeklyData(
+        from: json['from'] as String,
+        to: json['to'] as String,
+        cycles: [for (final c in json['cycles'] as List<dynamic>) Cycle.fromJson(c as Map<String, dynamic>)],
+        daily: [for (final d in json['daily'] as List<dynamic>) DailySpend.fromJson(d as Map<String, dynamic>)],
+      );
+
+  final String from;
+  final String to;
+  final List<Cycle> cycles;
+  final List<DailySpend> daily;
 }
 
 class CategorySpend {
