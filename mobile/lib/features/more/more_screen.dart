@@ -53,6 +53,13 @@ class MoreScreen extends ConsumerWidget {
                   onTap: () => context.push('/settings'),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.pie_chart_outline),
+                  title: const Text('Budgets'),
+                  subtitle: Text('Each bucket by category, past cycles', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/budgets'),
+                ),
+                ListTile(
                   leading: const Icon(Icons.event_repeat_outlined),
                   title: const Text('Recurring payments'),
                   subtitle: Text('Rent, SIPs, subscriptions', style: TextStyle(color: p.muted)),
@@ -79,7 +86,7 @@ class MoreScreen extends ConsumerWidget {
                 const Text('On the website for now', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 Text(
-                  'Reports, budgets and CSV export. They come to the app next.',
+                  'Reports and CSV export. Reports come to the app next.',
                   style: TextStyle(color: p.muted),
                 ),
                 const SizedBox(height: 8),
