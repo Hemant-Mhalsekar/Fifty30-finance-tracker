@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/auth/auth_screen.dart';
+import 'features/categories/categories_screen.dart';
+import 'features/recurring/recurring_screen.dart';
 import 'features/add/add_expense_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/expenses/expenses_screen.dart';
@@ -50,6 +52,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/add', builder: (context, state) => const AddExpenseScreen()),
+      GoRoute(path: '/recurring', builder: (context, state) => const RecurringScreen()),
+      GoRoute(path: '/categories', builder: (context, state) => const CategoriesScreen()),
     ],
   );
 });

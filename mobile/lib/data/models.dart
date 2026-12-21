@@ -281,6 +281,43 @@ class ExpensePage {
   final int totalItems;
 }
 
+enum Frequency {
+  weekly('WEEKLY', 'Weekly'),
+  monthly('MONTHLY', 'Monthly'),
+  yearly('YEARLY', 'Yearly');
+
+  const Frequency(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  /// A missing frequency is monthly, like on the server (older rules).
+  static Frequency parse(Object? value) => values.firstWhere((f) => f.apiName == value, orElse: () => monthly);
+}
+
+/// When a recurring payment comes due: only the fields of its frequency are set.
+class Schedule {
+  const Schedule({required this.frequency, this.dayOfMonth, this.dayOfWeek, this.monthOfYear});
+
+  final Frequency frequency;
+
+  /// 1..31, for monthly and yearly.
+  final int? dayOfMonth;
+
+  /// 1 (Monday) .. 7 (Sunday), for weekly.
+  final int? dayOfWeek;
+
+  /// 1..12, for yearly.
+  final int? monthOfYear;
+
+  Map<String, dynamic> toJson() => {
+        'frequency': frequency.apiName,
+        'dayOfMonth': ?dayOfMonth,
+        'dayOfWeek': ?dayOfWeek,
+        'monthOfYear': ?monthOfYear,
+      };
+}
+
 class RecurringExpense {
   const RecurringExpense({
     required this.id,
@@ -290,20 +327,32 @@ class RecurringExpense {
     required this.nextDueDate,
     required this.paused,
     required this.due,
+    this.type,
+    this.schedule = const Schedule(frequency: Frequency.monthly, dayOfMonth: 1),
   });
 
   factory RecurringExpense.fromJson(Map<String, dynamic> json) => RecurringExpense(
         id: json['id'] as String,
         categoryId: json['categoryId'] as String,
+        type: BudgetType.tryParse(json['type']),
         amountPaise: _int(json['amountPaise']),
         description: json['description'] as String,
         nextDueDate: json['nextDueDate'] as String,
         paused: json['paused'] as bool? ?? false,
         due: json['due'] as bool? ?? false,
+        schedule: Schedule(
+          frequency: Frequency.parse(json['frequency']),
+          dayOfMonth: (json['dayOfMonth'] as num?)?.toInt(),
+          dayOfWeek: (json['dayOfWeek'] as num?)?.toInt(),
+          monthOfYear: (json['monthOfYear'] as num?)?.toInt(),
+        ),
       );
 
   final String id;
   final String categoryId;
+
+  /// Only for a category without a type (Other).
+  final BudgetType? type;
   final int amountPaise;
   final String description;
   final String nextDueDate;
@@ -311,4 +360,31 @@ class RecurringExpense {
 
   /// Waiting for Add or Skip.
   final bool due;
+  final Schedule schedule;
+}
+
+/// What the recurring form sends; paused only when editing.
+class RecurringInput {
+  const RecurringInput({
+    required this.categoryId,
+    required this.amountPaise,
+    required this.description,
+    required this.schedule,
+    this.type,
+  });
+
+  final String categoryId;
+  final int amountPaise;
+  final String description;
+  final Schedule schedule;
+  final BudgetType? type;
+
+  Map<String, dynamic> toJson({bool? paused}) => {
+        'categoryId': categoryId,
+        'amountPaise': amountPaise,
+        'description': description,
+        'type': ?type?.apiName,
+        ...schedule.toJson(),
+        'paused': ?paused,
+      };
 }

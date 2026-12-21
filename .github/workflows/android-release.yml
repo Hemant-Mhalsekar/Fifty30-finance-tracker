@@ -43,8 +43,24 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-      # Signed with a debug key for now (see mobile/README.md): fine for installing on your own
-      # phone, not for the Play Store.
+      # The permanent upload key, from GitHub secrets (see mobile/README.md). Every release is signed
+      # with it, so a new version installs over the old one. No key, no release: a debug-signed APK
+      # could not update the installed app.
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Add the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS secrets first."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          # A PKCS12 keystore (keytool's default) has one password for the store and the key.
+          printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEYSTORE_PASSWORD" > android/key.properties
+
       - name: Build the release APK
         run: flutter build apk --release
 
@@ -65,4 +81,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$apk" \
             --title "Fifty30 for Android ${GITHUB_REF_NAME#app-}" \
             --prerelease \
-            --notes "Open this page on your Android phone, tap $apk to download it, then open it to install (allow installs from your browser when Android asks). Uninstall the previous version first: each build is signed with a new key for now."
+            --notes "Open this page on your Android phone, tap $apk to download it, then open it to install (allow installs from your browser when Android asks). It installs over the previous version (from v0.4.0 on; an older debug-signed copy has to be uninstalled once)."

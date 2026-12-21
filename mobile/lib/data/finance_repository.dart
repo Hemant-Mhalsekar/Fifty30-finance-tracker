@@ -51,4 +51,42 @@ class FinanceRepository {
   Future<void> changeSalary(int salaryPaise) async {
     await _api.put('/api/cycles/current/salary', {'salaryPaise': salaryPaise});
   }
+
+  // ---- recurring payments ----
+
+  Future<RecurringExpense> createRecurring(RecurringInput input) async => RecurringExpense.fromJson(
+      await _api.post('/api/recurring-expenses', input.toJson()) as Map<String, dynamic>);
+
+  /// A full replace, plus paused.
+  Future<RecurringExpense> updateRecurring(String id, RecurringInput input, {required bool paused}) async =>
+      RecurringExpense.fromJson(await _api.put(
+          '/api/recurring-expenses/${Uri.encodeComponent(id)}', input.toJson(paused: paused)) as Map<String, dynamic>);
+
+  /// Expenses it already logged stay.
+  Future<void> deleteRecurring(String id) async {
+    await _api.delete('/api/recurring-expenses/${Uri.encodeComponent(id)}');
+  }
+
+  // ---- categories ----
+
+  Future<List<Category>> allCategories() async => [
+        for (final item in await _api.get('/api/categories?includeArchived=true') as List<dynamic>)
+          Category.fromJson(item as Map<String, dynamic>),
+      ];
+
+  Future<Category> createCategory(String name, BudgetType type) async => Category.fromJson(
+      await _api.post('/api/categories', {'name': name, 'type': type.apiName}) as Map<String, dynamic>);
+
+  /// Only the fields given change. "Other" cannot be changed at all.
+  Future<Category> updateCategory(String id, {String? name, BudgetType? type, bool? archived}) async =>
+      Category.fromJson(await _api.patch('/api/categories/${Uri.encodeComponent(id)}', {
+        'name': ?name,
+        'type': ?type?.apiName,
+        'archived': ?archived,
+      }) as Map<String, dynamic>);
+
+  /// 409 when expenses or a recurring payment use it: archive it instead.
+  Future<void> deleteCategory(String id) async {
+    await _api.delete('/api/categories/${Uri.encodeComponent(id)}');
+  }
 }
