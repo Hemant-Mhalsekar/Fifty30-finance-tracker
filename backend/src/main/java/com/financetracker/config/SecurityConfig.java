@@ -44,7 +44,7 @@ public class SecurityConfig {
                                 "/api/auth/demo",
                                 // The Android app's sign-in (AppAuthController).
                                 "/api/auth/app/register", "/api/auth/app/login", "/api/auth/app/refresh",
-                                "/api/auth/app/logout").permitAll()
+                                "/api/auth/app/logout", "/api/auth/app/demo").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorizedEntryPoint))
                 .oauth2ResourceServer(oauth -> oauth

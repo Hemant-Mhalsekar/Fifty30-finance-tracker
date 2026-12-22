@@ -16,5 +16,6 @@ class DemoOffIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/auth/demo"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value(DemoService.NOT_AVAILABLE));
+        mockMvc.perform(post("/api/auth/app/demo")).andExpect(status().isNotFound());
     }
 }

@@ -122,4 +122,15 @@ void main() {
     expect(await api.waitForServer(timeout: const Duration(seconds: 4)), ServerState.down);
     expect(calls, greaterThanOrEqualTo(2));
   });
+
+  test('Try the demo signs in without a password and keeps the refresh token', () async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/auth/app/demo');
+      expect(request.headers['Authorization'], isNull, reason: 'Sign-in calls never send a bearer token');
+      return json(200, {'accessToken': 'a1', 'refreshToken': 'demo-r1', 'accountRestored': false});
+    });
+    final tokens = MemoryTokenStore();
+    await ApiClient(baseUrl: 'https://api.test', tokens: tokens, client: client).demo();
+    expect(tokens.token, 'demo-r1');
+  });
 }

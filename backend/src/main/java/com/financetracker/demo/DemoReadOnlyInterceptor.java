@@ -27,7 +27,7 @@ public class DemoReadOnlyInterceptor implements HandlerInterceptor {
     // other: it can only happen once (a second try is a 409), and visitors never see it.
     private static final Set<String> ALLOWED_PATHS = Set.of(
             "/api/auth/demo", "/api/auth/refresh", "/api/auth/logout",
-            "/api/auth/app/refresh", "/api/auth/app/logout", "/api/onboarding");
+            "/api/auth/app/refresh", "/api/auth/app/logout", "/api/auth/app/demo", "/api/onboarding");
 
     private final DemoAccount demo;
 

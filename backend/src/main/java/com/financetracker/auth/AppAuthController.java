@@ -11,6 +11,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.financetracker.demo.DemoService;
+import com.financetracker.ratelimit.AuthRateLimits;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
@@ -31,12 +34,16 @@ public class AppAuthController {
     private final AuthService authService;
     private final TokenService tokenService;
     private final RefreshTokenService refreshTokenService;
+    private final AuthRateLimits rateLimits;
+    private final DemoService demoService;
 
     public AppAuthController(AuthService authService, TokenService tokenService,
-            RefreshTokenService refreshTokenService) {
+            RefreshTokenService refreshTokenService, AuthRateLimits rateLimits, DemoService demoService) {
         this.authService = authService;
         this.tokenService = tokenService;
         this.refreshTokenService = refreshTokenService;
+        this.rateLimits = rateLimits;
+        this.demoService = demoService;
     }
 
     @Operation(summary = "Create an account (app)",
@@ -53,6 +60,14 @@ public class AppAuthController {
     public AppTokenResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         AuthService.LoggedIn user = authService.login(request, httpRequest);
         return tokensFor(user.userId(), user.accountRestored());
+    }
+
+    @Operation(summary = "Try the demo (app)",
+            description = "Like /api/auth/demo, but both tokens come back in the body.")
+    @PostMapping("/demo")
+    public AppTokenResponse demo(HttpServletRequest httpRequest) {
+        rateLimits.checkDemo(httpRequest);
+        return tokensFor(demoService.start(), false);
     }
 
     @Operation(summary = "Get new tokens (app)",

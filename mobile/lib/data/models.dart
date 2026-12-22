@@ -10,6 +10,7 @@ class Me {
     required this.openingBalancePaise,
     this.pendingPayDay,
     this.pendingPayDayFrom,
+    this.demo = false,
   });
 
   factory Me.fromJson(Map<String, dynamic> json) => Me(
@@ -21,6 +22,7 @@ class Me {
         openingBalancePaise: (json['openingBalancePaise'] as num?)?.toInt(),
         pendingPayDay: (json['pendingPayDay'] as num?)?.toInt(),
         pendingPayDayFrom: json['pendingPayDayFrom'] as String?,
+        demo: json['demo'] as bool? ?? false,
       );
 
   final String id;
@@ -35,6 +37,9 @@ class Me {
   /// A pay day change waiting for its first cycle (it waits one full cycle).
   final int? pendingPayDay;
   final String? pendingPayDayFrom;
+
+  /// The shared, read-only demo account ("Try the demo").
+  final bool demo;
 
   bool get isSetUp => payDay != null;
 }

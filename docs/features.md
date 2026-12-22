@@ -20,6 +20,7 @@ Everything the website and the Android app do. Back to the [README](../README.md
 - **Feels good on a phone.** Pages fade in and open at the top, buttons and tabs press in and never select text, and a dark-mode start never flashes white.
 - **Light/dark/system theme**, and keyboard and screen-reader support for every chart (each also has a table view or a text legend).
 - **Personal greeting.** Your name is asked when you sign up and used in the greeting; Settings can hide it (it stays saved) or change it.
+- **Try the demo.** One tap on the login page (website and app) opens a read-only sample account, no sign-up. While the free server wakes up, the website shows how long it has been, a progress estimate and a preview of the app.
 - **Accounts.** Name, email and password, password reset by email, short-lived access tokens with rotating refresh tokens, a data reset that starts over on the same account (password required), and account deletion (password required, data removed after a 7-day grace period that a login cancels).
 
 ## In the Android app

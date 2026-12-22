@@ -105,6 +105,9 @@ public class ApiResponsesConfig {
             doc("POST /api/auth/app/refresh", 200, "New tokens. Store the new refresh token; the old one is used up.",
                     err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token"),
                     err(401, "Invalid refresh token")),
+            doc("POST /api/auth/app/demo", 200, "Signed in to the read-only demo account. Both tokens are in the body.",
+                    err(404, DemoService.NOT_AVAILABLE),
+                    err(429)),
             doc("POST /api/auth/app/logout", 204, "Logged out. The refresh token is revoked.",
                     err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token")),
 

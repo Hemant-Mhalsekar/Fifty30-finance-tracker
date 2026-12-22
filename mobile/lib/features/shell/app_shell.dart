@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/theme.dart';
 import '../../state/data.dart';
+import '../../state/session.dart';
 
 /// The bottom bar (Home, Expenses, More) and the Add button, around every main screen.
 class AppShell extends ConsumerStatefulWidget {
@@ -61,8 +63,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
     final index = _tabs.indexWhere((t) => t == '/' ? widget.location == '/' : widget.location.startsWith(t));
+    final session = ref.watch(sessionProvider);
+    final demo = session is SignedIn && session.me.demo;
     return Scaffold(
-      body: widget.child,
+      body: demo ? _DemoFrame(child: widget.child) : widget.child,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push('/add'),
         icon: const Icon(Icons.add),
@@ -80,6 +84,47 @@ class _AppShellState extends ConsumerState<AppShell> {
           NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
         ],
       ),
+    );
+  }
+}
+
+/// The demo account's banner above every main screen: what this is, and the way out.
+class _DemoFrame extends ConsumerWidget {
+  const _DemoFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = Palette.of(context);
+    return Column(
+      children: [
+        Material(
+          color: p.warnBg,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: 'Demo account. ', style: TextStyle(fontWeight: FontWeight.w700)),
+                      TextSpan(text: 'Look around; nothing can be changed.'),
+                    ])),
+                  ),
+                  TextButton(
+                    onPressed: () => ref.read(sessionProvider.notifier).logout(),
+                    child: const Text('Leave'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // The banner already keeps clear of the status bar.
+        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: child)),
+      ],
     );
   }
 }

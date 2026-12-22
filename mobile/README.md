@@ -6,6 +6,8 @@ for notifications.
 
 ## What it does
 
+- **Try the demo** (log-in screen): `POST /api/auth/app/demo` signs in to the shared, read-only demo
+  account; a banner above every main screen says so and has Leave.
 - **Home** (`lib/features/dashboard`): what you can spend today and the pace, needs, wants and
   savings with 80% and 100% warnings, recurring payments due with Add and Skip, the salary
   question on a new cycle, recent expenses, and waiting offline expenses. Pull down to refresh.
