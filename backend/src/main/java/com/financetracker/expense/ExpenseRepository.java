@@ -35,6 +35,10 @@ public interface ExpenseRepository extends Repository<Expense, UUID> {
 
     boolean existsByUserIdAndExpenseDateBetween(UUID userId, LocalDate from, LocalDate to);
 
+    // Smart add: the category last used for the same description.
+    Optional<Expense> findFirstByUserIdAndDescriptionIgnoreCaseOrderByExpenseDateDescCreatedAtDesc(UUID userId,
+            String description);
+
     // The list's filters (see ExpenseFilter). A null parameter matches everything.
     String FILTERED = """
             from Expense e

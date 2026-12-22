@@ -1,0 +1,83 @@
+package com.financetracker.smartadd;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import com.financetracker.smartadd.PaymentTextParser.Item;
+import com.financetracker.smartadd.PaymentTextParser.Kind;
+import com.financetracker.smartadd.PaymentTextParser.Result;
+
+class PaymentTextParserTest {
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
+
+    private static Item one(String text) {
+        Result result = PaymentTextParser.parse(text, TODAY);
+        assertEquals(Kind.EXPENSES, result.kind(), text);
+        assertEquals(1, result.items().size(), text);
+        return result.items().getFirst();
+    }
+
+    @Test
+    void readsBankUpiAndCardMessages() {
+        assertEquals(new Item(45_000, "Zomato", LocalDate.of(2026, 12, 21)),
+                one("Rs.450.00 debited from A/c XX1234 on 21-12-26 to VPA zomato@hdfcbank. Ref no 635123456789."
+                        + " Not you? Call 18002586161"));
+        assertEquals(new Item(125_000, "Swiggy", LocalDate.of(2026, 12, 20)),
+                one("Dear Customer, Rs 1,250.00 is debited from your a/c XXXX9012 for UPI txn to SWIGGY on"
+                        + " 20/12/2026. UPI Ref 123456789012"));
+        assertEquals(new Item(19_900, "Netflix", LocalDate.of(2026, 12, 21)),
+                one("Sent Rs.199.00 From HDFC Bank A/C x1234 To NETFLIX On 21/12/26 Ref 634512345678 Not You?"));
+        // The first amount is the payment, not the available limit after it.
+        assertEquals(new Item(23_000, "Uber India", LocalDate.of(2026, 12, 21)),
+                one("INR 230.00 spent on ICICI Bank Card XX5678 on 21-Dec-26 at UBER INDIA. Avl Lmt: INR 1,20,000.00"));
+        // UPI apps' own notifications.
+        assertEquals(new Item(45_000, "Zomato", TODAY), one("₹450 paid to Zomato"));
+        assertEquals(new Item(23_000, "Uber", TODAY), one("Paid ₹230 to Uber"));
+        // A QR handle keeps the shop's name; a phone-number handle has no name to keep.
+        assertEquals("Paytm", one("Rs 120 debited to VPA paytmqr2810050501@paytm on 22-12-26").description());
+        assertEquals("UPI payment", one("Rs 300 debited from A/c XX1 to VPA 9876543210@ybl on 22-12-26").description());
+    }
+
+    @Test
+    void creditsOtpsAndOtherMessagesAreNotExpenses() {
+        assertEquals(Kind.CREDIT,
+                PaymentTextParser.parse("Rs.50,000.00 credited to A/c XX1234 on 01-12-26 by NEFT SALARY", TODAY).kind());
+        assertEquals(Kind.CREDIT, PaymentTextParser.parse("Refund of Rs 499 received for your order", TODAY).kind());
+        assertEquals(Kind.NOT_A_PAYMENT,
+                PaymentTextParser.parse("123456 is your OTP for a txn of Rs 450 at Zomato. Do not share.", TODAY).kind());
+        assertEquals(Kind.UNREADABLE, PaymentTextParser.parse("Lunch with the team", TODAY).kind());
+    }
+
+    @Test
+    void readsQuickLines() {
+        Result result = PaymentTextParser.parse("chai 40, uber 230 yesterday\n2 samosas 30", TODAY);
+        assertEquals(Kind.EXPENSES, result.kind());
+        assertEquals(List.of(
+                new Item(4_000, "Chai", TODAY),
+                new Item(23_000, "Uber", TODAY.minusDays(1)),
+                new Item(3_000, "2 samosas", TODAY)), result.items());
+        assertEquals(new Item(50_050, "Groceries", TODAY), one("paid 500.50 for groceries"));
+        assertEquals(new Item(4_000, "Chai", TODAY), one("rs 40 chai"));
+    }
+
+    @Test
+    void misreadDatesAndAmountsAreSafe() {
+        // A date in the future or long ago is taken as today.
+        assertEquals(TODAY, one("Rs 100 debited from A/c XX1 on 30-12-26 to VPA shop@upi").date());
+        assertEquals(TODAY, one("Rs 100 debited from A/c XX1 on 01-01-20 to VPA shop@upi").date());
+        // "21 Dec" seen in January is last December.
+        assertEquals(LocalDate.of(2026, 12, 21),
+                PaymentTextParser.parse("Rs 100 spent on Card XX1 on 21 Dec at Cafe.", LocalDate.of(2027, 1, 2))
+                        .items().getFirst().date());
+        assertTrue(PaymentTextParser.toPaise("0").isEmpty());
+        assertTrue(PaymentTextParser.toPaise("99999999999").isEmpty());
+        assertEquals(PaymentTextParser.MAX_ITEMS,
+                PaymentTextParser.parse("a 1, b 2, c 3, d 4, e 5, f 6, g 7, h 8, i 9, j 10, k 11", TODAY).items().size());
+    }
+}
