@@ -610,3 +610,44 @@ class RecurringInput {
         'paused': ?paused,
       };
 }
+
+/// One expense read out of text by Smart add, to check before saving. categoryId is null when no
+/// category could be guessed.
+class SmartAddDraft {
+  const SmartAddDraft({
+    required this.amountPaise,
+    required this.description,
+    required this.expenseDate,
+    required this.categoryId,
+    required this.usedAi,
+  });
+
+  factory SmartAddDraft.fromJson(Map<String, dynamic> json) => SmartAddDraft(
+        amountPaise: _int(json['amountPaise']),
+        description: json['description'] as String,
+        expenseDate: json['expenseDate'] as String,
+        categoryId: json['categoryId'] as String?,
+        usedAi: json['usedAi'] as bool? ?? false,
+      );
+
+  final int amountPaise;
+  final String description;
+  final String expenseDate;
+  final String? categoryId;
+  final bool usedAi;
+}
+
+/// The drafts, or why there are none.
+class SmartAddResult {
+  const SmartAddResult({required this.drafts, this.message});
+
+  factory SmartAddResult.fromJson(Map<String, dynamic> json) => SmartAddResult(
+        drafts: [
+          for (final d in (json['drafts'] as List<dynamic>? ?? const [])) SmartAddDraft.fromJson(d as Map<String, dynamic>),
+        ],
+        message: json['message'] as String?,
+      );
+
+  final List<SmartAddDraft> drafts;
+  final String? message;
+}

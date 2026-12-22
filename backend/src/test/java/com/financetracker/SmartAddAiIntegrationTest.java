@@ -101,4 +101,23 @@ class SmartAddAiIntegrationTest extends AbstractIntegrationTest {
         assertFalse(SENT.stream().anyMatch(s -> s.contains("4111111111111111")), "Card numbers never leave");
         assertTrue(SENT.stream().anyMatch(s -> s.contains("XXXX")));
     }
+
+    @Test
+    void aSpokenLineGetsAShortNameFromTheAi() throws Exception {
+        String token = registerUserAndGetToken();
+        onboardUser(token);
+
+        // Read without AI as "You know I coffee with rahul": the amount stays, the name comes from the AI.
+        mockMvc.perform(post("/api/smart-add/read")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(Map.of("text",
+                                "well you know I had coffee with rahul and it came to 450"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.drafts.length()").value(1))
+                .andExpect(jsonPath("$.drafts[0].amountPaise").value(45000))
+                .andExpect(jsonPath("$.drafts[0].description").value("Coffee with Rahul"))
+                .andExpect(jsonPath("$.drafts[0].categoryId").value(findCategoryIdByName(token, "Dining").toString()))
+                .andExpect(jsonPath("$.drafts[0].usedAi").value(true));
+    }
 }

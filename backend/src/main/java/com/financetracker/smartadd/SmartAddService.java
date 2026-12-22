@@ -99,8 +99,11 @@ public class SmartAddService {
             drafts.add(draft(item, category, false));
         }
 
+        // The AI helps when a category is missing, or a description still reads like speech
+        // ("you know I coffee with rahul"): it gives the short name, "Coffee with Rahul".
         boolean missing = drafts.isEmpty() || drafts.stream().anyMatch(d -> d.categoryId() == null);
-        if (missing && ai.isEnabled() && !byName.isEmpty() && allowAi(userId)) {
+        boolean wordy = drafts.stream().anyMatch(d -> wordy(d.description()));
+        if ((missing || wordy) && ai.isEnabled() && !byName.isEmpty() && allowAi(userId)) {
             List<Item> aiItems = new ArrayList<>();
             Map<Item, Category> aiCategories = new LinkedHashMap<>();
             askAi(text, today, byName, aiItems, aiCategories);
@@ -109,24 +112,40 @@ public class SmartAddService {
                     drafts.add(draft(item, aiCategories.get(item), true));
                 }
             } else {
-                // Keep the amounts read without AI; take only the categories, matched by amount.
+                // Keep the amounts and dates read without AI; match the AI's items by amount and take
+                // a category where one is missing and a name where the text was wordy.
+                List<Item> unused = new ArrayList<>(aiItems);
                 for (int i = 0; i < drafts.size(); i++) {
                     Draft d = drafts.get(i);
-                    if (d.categoryId() != null) {
+                    boolean needsCategory = d.categoryId() == null;
+                    boolean needsName = wordy(d.description());
+                    if (!needsCategory && !needsName) {
                         continue;
                     }
-                    for (Item item : aiItems) {
-                        Category c = aiCategories.get(item);
-                        if (item.amountPaise() == d.amountPaise() && c != null) {
-                            drafts.set(i, new Draft(d.amountPaise(), d.description(), d.expenseDate(), c.getId(),
-                                    c.getType(), true));
+                    for (Item item : unused) {
+                        if (item.amountPaise() != d.amountPaise()) {
+                            continue;
+                        }
+                        Category c = needsCategory ? aiCategories.get(item) : null;
+                        String name = needsName && !item.description().equals("Expense") ? item.description()
+                                : d.description();
+                        if (c == null && name.equals(d.description())) {
                             break;
                         }
+                        drafts.set(i, new Draft(d.amountPaise(), name, d.expenseDate(),
+                                c != null ? c.getId() : d.categoryId(), c != null ? c.getType() : d.type(), true));
+                        unused.remove(item);
+                        break;
                     }
                 }
             }
         }
         return new Result(List.copyOf(drafts), drafts.isEmpty() ? UNREADABLE : null);
+    }
+
+    /** More than three words is speech rather than a name: "Coffee", "Uber to airport" are fine. */
+    static boolean wordy(String description) {
+        return description.strip().split("\\s+").length > 3;
     }
 
     private Optional<Category> fromHistory(UUID userId, String description, Map<String, Category> byName) {
@@ -159,7 +178,9 @@ public class SmartAddService {
                 Categories: %s.
                 Today is %s. "yesterday" means the day before. Without a date, use today.
                 Only money the person spent: skip credits, refunds, cashback, OTPs and balances.
-                Descriptions: at most 40 characters, no account, card, phone or reference numbers.
+                Descriptions: just the item or merchant, like "Coffee", "Uber" or "Groceries at DMart". Leave out
+                talk such as "okay", "so", "I paid for", "that was", "it came to". At most 40 characters, no
+                account, card, phone or reference numbers.
                 If there is no expense, reply {"expenses":[]}.""".formatted(names, today);
         Optional<String> answer = ai.complete(system, mask(text), 400);
         if (answer.isEmpty()) {

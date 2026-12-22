@@ -41,6 +41,7 @@ Both use the same account and the same API, so an expense logged on the phone is
 You enter your take-home salary and pay day. Every pay cycle (pay day to the day before the next, not a calendar month) is split into **needs 50%**, **wants 30%** and **savings 20%**, or one of three other presets, and each expense you log is measured against that plan.
 
 - **Know what you can spend today:** a daily allowance, a pace check, and alerts at 80% and 100% of a budget.
+- **Smart add:** paste a bank or UPI message, or type or *say* "chai 40, uber 230 yesterday", and get the expenses ready to check and save. The app can also **catch payments automatically**: after you pay, it asks "Paid ₹450 to Zomato? Add it".
 - **Log in seconds, even offline:** category chips by recent use, one-tap "Log again", and an offline queue in the app.
 - **Recurring payments:** weekly, monthly or yearly ones come due on their day; one tap adds or skips them.
 - **Reports:** this cycle against the same day of the last one, trends by week, cycle, category and year, savings over time and a Year in review.

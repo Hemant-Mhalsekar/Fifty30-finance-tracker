@@ -548,6 +548,23 @@ export type NewExpense = {
   clientId?: string
 }
 
+// --- Smart add ---
+
+/** One expense read out of text, to check before saving. categoryId is null when none was guessed. */
+export type SmartAddDraft = {
+  amountPaise: number
+  description: string
+  expenseDate: string
+  categoryId: string | null
+  type: BudgetType | null
+  usedAi: boolean
+}
+
+/** The drafts, or a message saying why there are none. Nothing is saved. */
+export function readSmartAdd(text: string): Promise<{ drafts: SmartAddDraft[]; message: string | null }> {
+  return sendJson('/api/smart-add/read', 'POST', { text })
+}
+
 export function createExpense(expense: NewExpense): Promise<Expense> {
   return sendJson<Expense>('/api/expenses', 'POST', expense)
 }

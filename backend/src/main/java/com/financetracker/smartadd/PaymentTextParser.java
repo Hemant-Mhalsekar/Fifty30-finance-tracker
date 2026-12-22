@@ -74,7 +74,18 @@ public final class PaymentTextParser {
     private static final Pattern NUMBER = Pattern.compile("(?:₹|\\brs\\.?|\\binr)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\b",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern FILLER = Pattern.compile(
-            "\\b(today|yesterday|rs\\.?|inr|rupees?|for|on|paid|spent|bought|got|a|an)\\b|₹", Pattern.CASE_INSENSITIVE);
+            "\\b(today|yesterday|rs\\.?|inr|rupees?|bucks|for|on|paid|spent|bought|got|a|an)\\b|₹", Pattern.CASE_INSENSITIVE);
+
+    // Said out loud, a line comes wrapped in talk: "okay so I paid for chai, that was 40".
+    // These words are dropped only from the start and end, so "Chai and samosa" keeps its "and".
+    private static final Pattern LEADING_TALK = Pattern.compile(
+            "^(?:(?:ok(?:ay)?|so|um+|uh+|hmm+|well|like|and|also|then|just|i|i've|i'd|i'm|we|we've|my|me|today|yesterday"
+                    + "|have|had|did|took|gave|the|some)\\s+)+",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRAILING_TALK = Pattern.compile(
+            "(?:\\s+(?:that|it|this|which|was|is|were|cost|costs|came|comes|to|about|around|worth|only|total|of|and"
+                    + "|then|so|okay|ok|just|the|me|for))+$",
+            Pattern.CASE_INSENSITIVE);
 
     private PaymentTextParser() {
     }
@@ -216,6 +227,8 @@ public final class PaymentTextParser {
             LocalDate date = lower.contains("yesterday") ? today.minusDays(1) : today;
             String description = FILLER.matcher(rest).replaceAll(" ").replaceAll("[^\\p{L}\\p{N}&' -]", " ")
                     .replaceAll("\\s+", " ").strip();
+            description = TRAILING_TALK.matcher(LEADING_TALK.matcher(description).replaceFirst("")).replaceFirst("")
+                    .strip();
             if (description.isEmpty()) {
                 description = "Expense";
             }

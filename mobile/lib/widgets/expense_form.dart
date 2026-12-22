@@ -22,6 +22,7 @@ class ExpenseForm extends StatefulWidget {
     required this.onSubmit,
     this.initial,
     this.resetAfterSubmit = false,
+    this.sideAction,
   });
 
   final List<Category> categories;
@@ -33,6 +34,9 @@ class ExpenseForm extends StatefulWidget {
 
   /// Add expense keeps the category and date for the next one and clears the rest.
   final bool resetAfterSubmit;
+
+  /// A second button beside Save (Add expense puts Smart add there).
+  final Widget? sideAction;
 
   @override
   State<ExpenseForm> createState() => _ExpenseFormState();
@@ -217,10 +221,24 @@ class _ExpenseFormState extends State<ExpenseForm> {
           Semantics(liveRegion: true, child: Text(_status!, style: TextStyle(color: p.success, fontWeight: FontWeight.w600))),
         ],
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: Text(_busy ? 'Saving…' : widget.submitLabel),
-        ),
+        if (widget.sideAction == null)
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: Text(_busy ? 'Saving…' : widget.submitLabel),
+          )
+        else
+          Row(
+            children: [
+              Expanded(child: widget.sideAction!),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _busy ? null : _submit,
+                  child: Text(_busy ? 'Saving…' : widget.submitLabel),
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

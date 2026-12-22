@@ -170,4 +170,10 @@ class FinanceRepository {
   /// Daily totals for the last [weeks] Monday-to-Sunday weeks.
   Future<WeeklyData> weekly({int weeks = 8}) async =>
       WeeklyData.fromJson(await _api.get('/api/reports/weekly?weeks=$weeks') as Map<String, dynamic>);
+
+  // ---- Smart add ----
+
+  /// Reads expenses out of a quick line or a bank/UPI message. Nothing is saved.
+  Future<SmartAddResult> readSmartAdd(String text) async =>
+      SmartAddResult.fromJson(await _api.post('/api/smart-add/read', {'text': text}) as Map<String, dynamic>);
 }

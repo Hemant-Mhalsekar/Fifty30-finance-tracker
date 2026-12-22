@@ -55,6 +55,15 @@ class PaymentTextParserTest {
     }
 
     @Test
+    void dropsTheTalkAroundASpokenLine() {
+        Result result = PaymentTextParser.parse("okay so I paid for chai that was 250", TODAY);
+        assertEquals(List.of(new Item(25_000, "Chai", TODAY)), result.items());
+        Result spoken = PaymentTextParser.parse("I spent on the auto it was about 120 rupees, chai and samosa 60", TODAY);
+        assertEquals(List.of(new Item(12_000, "Auto", TODAY), new Item(6_000, "Chai and samosa", TODAY)),
+                spoken.items());
+    }
+
+    @Test
     void readsQuickLines() {
         Result result = PaymentTextParser.parse("chai 40, uber 230 yesterday\n2 samosas 30", TODAY);
         assertEquals(Kind.EXPENSES, result.kind());

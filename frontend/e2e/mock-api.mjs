@@ -599,6 +599,29 @@ function handle(req, res, body) {
     })
     return res.end('\uFEFF' + ['Date,Description,Category,Type,Amount (INR)', ...rows].map((r) => r + '\r\n').join(''))
   }
+  // Smart add, simplified: "word amount" pieces; known words get a category.
+  if (path === '/api/smart-add/read') {
+    const text = String(body.text ?? '').trim()
+    if (!text) return fail(res, 400, 'Text is required')
+    if (/credited/i.test(text)) return send(res, 200, { drafts: [], message: "Money coming in isn't an expense, so there's nothing to add." })
+    const known = { chai: 'Dining', zomato: 'Dining', rent: 'Rent', groceries: 'Groceries' }
+    const drafts = []
+    for (const piece of text.split(/[,\n]+/)) {
+      const m = piece.match(/([a-z][a-z ]*?)\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d{1,2})?)/i)
+      if (!m) continue
+      const word = m[1].trim().toLowerCase()
+      const name = known[word]
+      drafts.push({
+        amountPaise: Math.round(Number(m[2]) * 100),
+        description: word.charAt(0).toUpperCase() + word.slice(1),
+        expenseDate: today(),
+        categoryId: name ? state.categories.find((c) => c.name === name).id : null,
+        type: null,
+        usedAi: false,
+      })
+    }
+    return send(res, 200, { drafts, message: drafts.length ? null : 'Couldn\'t find an amount. Try something like "Chai 40".' })
+  }
   if (path === '/api/expenses' && method === 'POST') {
     const expense = addExpense(res, body)
     return expense && send(res, 201, publicExpense(expense))

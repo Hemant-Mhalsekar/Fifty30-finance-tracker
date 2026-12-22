@@ -53,6 +53,13 @@ class MoreScreen extends ConsumerWidget {
                   onTap: () => context.push('/settings'),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.bolt_outlined),
+                  title: const Text('Catch payments'),
+                  subtitle: Text('Add each UPI or card payment in one tap', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/catch-payments'),
+                ),
+                ListTile(
                   leading: const Icon(Icons.pie_chart_outline),
                   title: const Text('Budgets'),
                   subtitle: Text('Each bucket by category, past cycles', style: TextStyle(color: p.muted)),

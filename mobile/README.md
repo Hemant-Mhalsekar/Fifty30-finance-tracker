@@ -11,6 +11,13 @@ for notifications.
 - **Home** (`lib/features/dashboard`): what you can spend today and the pace, needs, wants and
   savings with 80% and 100% warnings, recurring payments due with Add and Skip, the salary
   question on a new cycle, recent expenses, and waiting offline expenses. Pull down to refresh.
+- **Smart add** (`lib/features/smart_add`, from Add expense): text, a mic (`speech_to_text`, Indian English,
+  `lib/core/transcript.dart` joins Android's phrases), or text handed in by Share → Fifty30 or the
+  "Add by voice" icon shortcut (`MainActivity.kt` → `lib/core/incoming.dart`). `POST /api/smart-add/read`
+  reads it; saving goes through the offline queue.
+- **Catch payments** (`lib/features/catch_payments`, from More): explains and checks notification access.
+  The work is `android/.../PaymentNotificationListener.kt`: SMS and UPI apps only, outgoing payments only,
+  the same amount within 10 minutes asks once, and "Paid ₹450 to Zomato? Add it" opens Smart add.
 - **Add expense** (`lib/features/add`): the form (`lib/widgets/expense_form.dart`, shared with
   edit) and "Log again" chips (`lib/core/quick_repeats.dart`).
 - **Expenses** (`lib/features/expenses`): newest first, grouped by day with each day's total, 20
