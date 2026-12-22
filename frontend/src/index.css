@@ -870,6 +870,40 @@ a.button:active {
   font-weight: 600;
 }
 
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+  border: 1px solid color-mix(in srgb, var(--warn-border) 45%, transparent);
+}
+
+.demo-entry {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.demo-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.demo-or::before,
+.demo-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
 .flash {
   display: flex;
   align-items: center;

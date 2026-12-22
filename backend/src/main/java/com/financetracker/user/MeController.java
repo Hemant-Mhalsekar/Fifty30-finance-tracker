@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.financetracker.demo.DemoAccount;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -20,13 +22,17 @@ public class MeController {
     // pendingPayDay and pendingPayDayFrom are null unless a pay day change is scheduled; name is null until
     // given; showName says whether the greeting uses it; openingBalancePaise is null unless given.
     public record MeResponse(UUID id, String email, String name, boolean showName, Short payDay,
-            Short pendingPayDay, LocalDate pendingPayDayFrom, Long openingBalancePaise) {
+            Short pendingPayDay, LocalDate pendingPayDayFrom, Long openingBalancePaise,
+            // The shared, read-only demo account ("Try the demo").
+            boolean demo) {
     }
 
     private final UserRepository users;
+    private final DemoAccount demoAccount;
 
-    public MeController(UserRepository users) {
+    public MeController(UserRepository users, DemoAccount demoAccount) {
         this.users = users;
+        this.demoAccount = demoAccount;
     }
 
     @Operation(summary = "The logged-in user",
@@ -37,6 +43,7 @@ public class MeController {
         User user = users.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unauthorized"));
         return new MeResponse(user.getId(), user.getEmail(), user.getDisplayName(), user.isShowName(), user.getPayDay(),
-                user.getPendingPayDay(), user.getPendingPayDayFrom(), user.getOpeningBalancePaise());
+                user.getPendingPayDay(), user.getPendingPayDayFrom(), user.getOpeningBalancePaise(),
+                demoAccount.isDemo(id));
     }
 }

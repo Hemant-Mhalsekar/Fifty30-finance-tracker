@@ -40,6 +40,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/auth/refresh", "/api/auth/logout",
                                 "/api/auth/forgot-password", "/api/auth/reset-password",
+                                // "Try the demo" (DemoService).
+                                "/api/auth/demo",
                                 // The Android app's sign-in (AppAuthController).
                                 "/api/auth/app/register", "/api/auth/app/login", "/api/auth/app/refresh",
                                 "/api/auth/app/logout").permitAll()

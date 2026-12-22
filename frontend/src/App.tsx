@@ -229,6 +229,7 @@ export default function App() {
         element={
           <AppShell
             email={me.email}
+            demo={me.demo}
             onLogout={handleLogout}
             loggingOut={loggingOut}
             flash={flash}

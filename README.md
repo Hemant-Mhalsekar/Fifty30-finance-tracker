@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://fifty30-finance-tracker.vercel.app"><b>Live site</b></a> ·
+  <a href="https://fifty30-finance-tracker.vercel.app"><b>Live site</b></a> (tap <b>Try the demo</b>, no sign-up) ·
   <a href="https://github.com/Hemant-Mhalsekar/Fifty30-finance-tracker/releases/latest"><b>Download the app</b></a> ·
   <a href="https://fifty30-finance-tracker.vercel.app/api/docs"><b>API docs</b></a>
 </p>

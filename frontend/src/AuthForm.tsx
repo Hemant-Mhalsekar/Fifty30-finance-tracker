@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { login, register, requestPasswordReset } from './api'
+import { login, register, requestPasswordReset, startDemo } from './api'
 import PasswordInput from './components/PasswordInput'
 
 type Mode = 'login' | 'register' | 'forgot'
@@ -29,6 +29,19 @@ export default function AuthForm({ onAuthenticated, notice }: Props) {
     setError(null)
     setSentTo(null)
     setPassword('')
+  }
+
+  async function handleDemo() {
+    if (submitting) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await startDemo()
+      await onAuthenticated(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+      setSubmitting(false)
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -178,6 +191,16 @@ export default function AuthForm({ onAuthenticated, notice }: Props) {
       >
         {isRegister ? 'Already have an account? Log in' : 'Need an account? Create one'}
       </button>
+
+      {!isRegister && (
+        <div className="demo-entry">
+          <span className="demo-or">or</span>
+          <button type="button" className="secondary block" onClick={handleDemo} disabled={submitting}>
+            Try the demo
+          </button>
+          <p className="hint">Look around a sample account. Nothing to sign up for, and nothing can be changed.</p>
+        </div>
+      )}
     </form>
   )
 }
