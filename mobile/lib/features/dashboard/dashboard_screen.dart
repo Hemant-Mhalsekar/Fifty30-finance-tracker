@@ -279,8 +279,11 @@ class _Row extends StatelessWidget {
                 const SizedBox(width: 8),
                 Pill(badge!, background: p.warnBg, foreground: noteColor),
               ],
-              const Spacer(),
-              Text(amount, style: const TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(width: 12),
+              // Takes the rest of the row and wraps when it must (large text sizes), never overflows.
+              Expanded(
+                child: Text(amount, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
             ],
           ),
           const SizedBox(height: 8),
