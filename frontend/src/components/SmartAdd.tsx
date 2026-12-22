@@ -15,6 +15,8 @@ type Row = {
   // Only for a category without a type (Other).
   type: BudgetType | ''
   usedAi: boolean
+  // Spoken "254 groceries" may have been "250 for groceries": both are offered.
+  amounts: number[]
   saved: boolean
   error: string | null
 }
@@ -31,6 +33,7 @@ function toRow(d: SmartAddDraft): Row {
     categoryId: d.categoryId ?? '',
     type: '',
     usedAi: d.usedAi,
+    amounts: d.alternativeAmountPaise ? [d.alternativeAmountPaise, d.amountPaise] : [],
     saved: false,
     error: null,
   }
@@ -56,6 +59,8 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
   const [listening, setListening] = useState(false)
   const listener = useRef<Listening | null>(null)
   const latestText = useRef('')
+  // Some of the text came from speech since it was last empty.
+  const spoken = useRef(false)
   const canSpeak = speechSupported()
   const active = categories.filter((c) => !c.archived)
   const today = todayIst()
@@ -63,6 +68,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
   useEffect(() => () => listener.current?.stop(), [])
 
   function changeText(value: string) {
+    if (!value.trim()) spoken.current = false
     latestText.current = value
     setText(value)
   }
@@ -73,7 +79,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
     setError(null)
     setMessage(null)
     try {
-      const result = await readSmartAdd(value.trim())
+      const result = await readSmartAdd(value.trim(), spoken.current)
       setRows(result.drafts.map(toRow))
       setMessage(result.message)
     } catch (e) {
@@ -91,7 +97,10 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
     const before = latestText.current.trim()
     setError(null)
     listener.current = listen(
-      (spoken) => changeText(before ? `${before}, ${spoken}` : spoken),
+      (words) => {
+        spoken.current = true
+        changeText(before ? `${before}, ${words}` : words)
+      },
       (problem) => {
         setListening(false)
         listener.current = null
@@ -234,6 +243,22 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
                       </button>
                     )}
                   </div>
+                  {row.amounts.length > 0 && !row.saved && (
+                    <div className="heard-amount" role="group" aria-label={`Which amount did you say for expense ${n}?`}>
+                      <span className="hint">Which did you say?</span>
+                      {row.amounts.map((paise) => (
+                        <button
+                          key={paise}
+                          type="button"
+                          className="chip"
+                          aria-pressed={parseRupeesToPaise(row.amountText) === paise}
+                          onClick={() => update(row.key, { amountText: paiseToInput(paise) })}
+                        >
+                          {formatPaise(paise)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="inline-fields">
                     <select
                       aria-label={`Category ${n}`}

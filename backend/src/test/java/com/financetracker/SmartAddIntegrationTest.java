@@ -60,6 +60,26 @@ class SmartAddIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.message").value("Text is required"));
     }
 
+    @Test
+    void spokenAmountsThatMayHideAForOfferTheRoundAmountToo() throws Exception {
+        String token = registerUserAndGetToken();
+        onboardUser(token);
+
+        // "I paid 250 for groceries", heard as "254 groceries": both amounts go back to choose from.
+        mockMvc.perform(post("/api/smart-add/read")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(
+                                java.util.Map.of("text", "I paid 254 groceries", "spoken", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.drafts[0].amountPaise").value(25400))
+                .andExpect(jsonPath("$.drafts[0].alternativeAmountPaise").value(25000))
+                .andExpect(jsonPath("$.drafts[0].description").value("Groceries"));
+        // Typed, the same text is taken as written.
+        read(token, "I paid 254 groceries")
+                .andExpect(jsonPath("$.drafts[0].alternativeAmountPaise").value(org.hamcrest.Matchers.nullValue()));
+    }
+
     private ResultActions read(String token, String text) throws Exception {
         return mockMvc.perform(post("/api/smart-add/read")
                 .header(HttpHeaders.AUTHORIZATION, bearer(token))

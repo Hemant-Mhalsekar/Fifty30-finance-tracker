@@ -174,6 +174,7 @@ class FinanceRepository {
   // ---- Smart add ----
 
   /// Reads expenses out of a quick line or a bank/UPI message. Nothing is saved.
-  Future<SmartAddResult> readSmartAdd(String text) async =>
-      SmartAddResult.fromJson(await _api.post('/api/smart-add/read', {'text': text}) as Map<String, dynamic>);
+  /// [spoken]: the text came from speech recognition.
+  Future<SmartAddResult> readSmartAdd(String text, {bool spoken = false}) async => SmartAddResult.fromJson(
+      await _api.post('/api/smart-add/read', {'text': text, if (spoken) 'spoken': true}) as Map<String, dynamic>);
 }

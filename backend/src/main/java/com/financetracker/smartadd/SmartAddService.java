@@ -43,9 +43,13 @@ public class SmartAddService {
     public static final String NOT_A_PAYMENT = "This doesn't look like a payment.";
     public static final String UNREADABLE = "Couldn't find an amount. Try something like \"Chai 40\".";
 
-    /** One expense ready to check. categoryId is null when no category could be guessed. */
+    /**
+     * One expense ready to check. categoryId is null when no category could be guessed.
+     * alternativeAmountPaise is set when speech may have turned "for" or "to" into a digit
+     * ("254 groceries" for "250 for groceries"): the user picks one.
+     */
     public record Draft(long amountPaise, String description, LocalDate expenseDate, UUID categoryId,
-            BudgetType type, boolean usedAi) {
+            BudgetType type, boolean usedAi, Long alternativeAmountPaise) {
     }
 
     /** The drafts, or why there are none. */
@@ -73,8 +77,14 @@ public class SmartAddService {
 
     @Transactional(readOnly = true)
     public Result read(UUID userId, String text) {
+        return read(userId, text, false);
+    }
+
+    /** spoken: the text came from speech recognition. */
+    @Transactional(readOnly = true)
+    public Result read(UUID userId, String text, boolean spoken) {
         LocalDate today = LocalDate.now(clock);
-        PaymentTextParser.Result parsed = PaymentTextParser.parse(text, today);
+        PaymentTextParser.Result parsed = PaymentTextParser.parse(text, today, spoken);
         if (parsed.kind() == Kind.CREDIT) {
             return new Result(List.of(), CREDIT);
         }
@@ -106,7 +116,7 @@ public class SmartAddService {
         if ((missing || wordy) && ai.isEnabled() && !byName.isEmpty() && allowAi(userId)) {
             List<Item> aiItems = new ArrayList<>();
             Map<Item, Category> aiCategories = new LinkedHashMap<>();
-            askAi(text, today, byName, aiItems, aiCategories);
+            askAi(text, spoken, today, byName, aiItems, aiCategories);
             if (drafts.isEmpty()) {
                 for (Item item : aiItems) {
                     drafts.add(draft(item, aiCategories.get(item), true));
@@ -123,7 +133,9 @@ public class SmartAddService {
                         continue;
                     }
                     for (Item item : unused) {
-                        if (item.amountPaise() != d.amountPaise()) {
+                        boolean sameAmount = item.amountPaise() == d.amountPaise()
+                                || Long.valueOf(item.amountPaise()).equals(d.alternativeAmountPaise());
+                        if (!sameAmount) {
                             continue;
                         }
                         Category c = needsCategory ? aiCategories.get(item) : null;
@@ -133,7 +145,8 @@ public class SmartAddService {
                             break;
                         }
                         drafts.set(i, new Draft(d.amountPaise(), name, d.expenseDate(),
-                                c != null ? c.getId() : d.categoryId(), c != null ? c.getType() : d.type(), true));
+                                c != null ? c.getId() : d.categoryId(), c != null ? c.getType() : d.type(), true,
+                                d.alternativeAmountPaise()));
                         unused.remove(item);
                         break;
                     }
@@ -155,7 +168,8 @@ public class SmartAddService {
 
     private static Draft draft(Item item, Category category, boolean usedAi) {
         return new Draft(item.amountPaise(), item.description(), item.date(),
-                category == null ? null : category.getId(), category == null ? null : category.getType(), usedAi);
+                category == null ? null : category.getId(), category == null ? null : category.getType(), usedAi,
+                item.alternativePaise());
     }
 
     private boolean allowAi(UUID userId) {
@@ -167,7 +181,7 @@ public class SmartAddService {
         }
     }
 
-    private void askAi(String text, LocalDate today, Map<String, Category> byName, List<Item> items,
+    private void askAi(String text, boolean spoken, LocalDate today, Map<String, Category> byName, List<Item> items,
             Map<Item, Category> chosen) {
         String names = byName.values().stream().map(Category::getName).collect(Collectors.joining(", "));
         String system = """
@@ -181,7 +195,12 @@ public class SmartAddService {
                 Descriptions: just the item or merchant, like "Coffee", "Uber" or "Groceries at DMart". Leave out
                 talk such as "okay", "so", "I paid for", "that was", "it came to". At most 40 characters, no
                 account, card, phone or reference numbers.
-                If there is no expense, reply {"expenses":[]}.""".formatted(names, today);
+                If there is no expense, reply {"expenses":[]}.""".formatted(names, today)
+                + (spoken ? """
+
+                This was spoken and turned into text, so "for" can appear as 4 and "to" as 2 \
+                ("paid 254 groceries" means 250 for groceries). Use the amount the person most likely said."""
+                        : "");
         Optional<String> answer = ai.complete(system, mask(text), 400);
         if (answer.isEmpty()) {
             return;

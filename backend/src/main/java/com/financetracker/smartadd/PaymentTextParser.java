@@ -30,7 +30,14 @@ public final class PaymentTextParser {
         UNREADABLE
     }
 
-    public record Item(long amountPaise, String description, LocalDate date) {
+    /**
+     * One expense. alternativePaise is set when the amount may have been misheard (see
+     * {@link #misheardAlternative}): the user is asked which one they meant.
+     */
+    public record Item(long amountPaise, String description, LocalDate date, Long alternativePaise) {
+        public Item(long amountPaise, String description, LocalDate date) {
+            this(amountPaise, description, date, null);
+        }
     }
 
     public record Result(Kind kind, List<Item> items) {
@@ -91,6 +98,11 @@ public final class PaymentTextParser {
     }
 
     public static Result parse(String text, LocalDate today) {
+        return parse(text, today, false);
+    }
+
+    /** spoken: the text came from speech recognition, which can hear "for" as 4 and "to" as 2. */
+    public static Result parse(String text, LocalDate today, boolean spoken) {
         String trimmed = text == null ? "" : text.strip();
         if (trimmed.isEmpty()) {
             return Result.of(Kind.UNREADABLE);
@@ -101,7 +113,7 @@ public final class PaymentTextParser {
         if (looksLikeMessage(trimmed)) {
             return parseMessage(trimmed, today);
         }
-        return parseQuickLine(trimmed, today);
+        return parseQuickLine(trimmed, today, spoken);
     }
 
     static boolean looksLikeMessage(String text) {
@@ -198,7 +210,7 @@ public final class PaymentTextParser {
 
     // ---- quick lines: "chai 40, uber 230 yesterday" ----
 
-    private static Result parseQuickLine(String text, LocalDate today) {
+    private static Result parseQuickLine(String text, LocalDate today, boolean spoken) {
         List<Item> items = new ArrayList<>();
         for (String part : text.split("[,;\\n]+")) {
             String piece = part.strip();
@@ -232,13 +244,45 @@ public final class PaymentTextParser {
             if (description.isEmpty()) {
                 description = "Expense";
             }
+            Long alternative = spoken ? misheardAlternative(amountText, piece.substring(end)) : null;
             items.add(new Item(paise.get(), capitalise(description.length() > 60 ? description.substring(0, 60).strip()
-                    : description), date));
+                    : description), date, alternative));
             if (items.size() == MAX_ITEMS) {
                 break;
             }
         }
         return items.isEmpty() ? Result.of(Kind.UNREADABLE) : new Result(Kind.EXPENSES, List.copyOf(items));
+    }
+
+    // Words that can follow an amount without a "for" or "to" having been swallowed.
+    private static final Pattern AFTER_AMOUNT_OK = Pattern.compile(
+            "^\\s*(?:rs\\.?|inr|rupees?|bucks|only|for|to|too|and|yesterday|today|at|on|in|each|per)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern WORD_NEXT = Pattern.compile("^\\s+\\p{L}");
+
+    /**
+     * Speech recognition hears "two fifty for groceries" as "254 groceries", and "sent 500 to Rahul"
+     * as "5002 Rahul". When a spoken whole amount ends in 4 or 2, a word follows it straight away (no
+     * "for" or "to" left), the amount with that digit as 0 is offered too. Never swapped silently:
+     * ₹254 can be right.
+     */
+    static Long misheardAlternative(String amountText, String after) {
+        String digits = amountText.replace(",", "");
+        if (!digits.matches("\\d{2,}") || !WORD_NEXT.matcher(after).find()
+                || AFTER_AMOUNT_OK.matcher(after).find()) {
+            return null;
+        }
+        char last = digits.charAt(digits.length() - 1);
+        if (last != '4' && last != '2') {
+            return null;
+        }
+        // "254" → 250: the 4 was "for", so the amount said ended in 0.
+        long rupees = Long.parseLong(digits.substring(0, digits.length() - 1)) * 10;
+        if (rupees <= 0) {
+            return null;
+        }
+        long paise = rupees * 100;
+        return paise <= MAX_PAISE ? paise : null;
     }
 
     // ---- helpers ----
