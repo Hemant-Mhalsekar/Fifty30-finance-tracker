@@ -75,6 +75,14 @@ class DemoIntegrationTest extends AbstractIntegrationTest {
         // Staying signed in and logging out still work.
         mockMvc.perform(post("/api/auth/refresh").cookie(refresh)).andExpect(status().isOk());
 
+        // The Android app gets the same demo, with both tokens in the body.
+        MvcResult app = mockMvc.perform(post("/api/auth/app/demo")).andExpect(status().isOk()).andReturn();
+        JsonNode appTokens = json(app);
+        assertEquals(43, appTokens.get("refreshToken").asText().length());
+        mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, bearer(appTokens.get("accessToken").asText())))
+                .andExpect(jsonPath("$.demo").value(true));
+        assertEquals(filled, totalExpenses(token), "Still filled once");
+
         // Everyone else is untouched.
         String other = registerUserAndGetToken();
         onboardUser(other);

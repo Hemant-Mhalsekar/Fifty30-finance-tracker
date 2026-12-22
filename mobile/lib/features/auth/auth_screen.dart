@@ -59,6 +59,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  Future<void> _demo() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(sessionProvider.notifier).demo();
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -167,11 +182,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     child: Text(_register ? 'Already have an account? Log in' : 'New here? Create an account'),
                   ),
                 ),
-                if (!_register)
+                if (!_register) ...[
                   Center(
                     child: Text('Forgot your password? Reset it on the website.',
                         style: TextStyle(color: p.muted, fontSize: 13)),
                   ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _demo,
+                      icon: const Icon(Icons.visibility_outlined),
+                      label: const Text('Try the demo'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Center(
+                    child: Text('Look around a sample account. Nothing to sign up for.',
+                        style: TextStyle(color: p.muted, fontSize: 13), textAlign: TextAlign.center),
+                  ),
+                ],
               ],
             ),
           ),

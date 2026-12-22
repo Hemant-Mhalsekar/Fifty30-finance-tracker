@@ -67,6 +67,12 @@ class ApiClient {
     return json['accountRestored'] == true;
   }
 
+  /// "Try the demo": signs in to the shared, read-only demo account, no password.
+  Future<void> demo() async {
+    final json = _decode(await _raw('POST', '/api/auth/app/demo', null));
+    await _keep(json as Map<String, dynamic>);
+  }
+
   Future<void> register(String name, String email, String password) async {
     final json =
         _decode(await _raw('POST', '/api/auth/app/register', {'name': name, 'email': email, 'password': password}));

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { getMe, logout, onLoggedOut, refreshSession, waitForServer, type Me } from './api'
 import { formatDate } from './dates'
 import AppShell from './AppShell'
+import WakingUp from './components/WakingUp'
 import { BrandLockup } from './components/icons'
 import AuthForm from './AuthForm'
 import AddExpense from './pages/AddExpense'
@@ -165,16 +166,7 @@ export default function App() {
           Split every pay cycle 50/30/20 into needs, wants and savings, and see where your salary goes.
         </p>
 
-        {phase === 'waking' && (
-          <div className="card stack" role="status">
-            <p>
-              <strong>Waking up the server…</strong>
-            </p>
-            <p className="muted">
-              On the free hosting plan this can take up to 3 minutes. The page continues by itself.
-            </p>
-          </div>
-        )}
+        {phase === 'waking' && <WakingUp />}
 
         {phase === 'offline' && (
           <div className="card stack" role="status">

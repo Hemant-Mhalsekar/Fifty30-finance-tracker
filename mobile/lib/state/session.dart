@@ -93,6 +93,11 @@ class SessionController extends Notifier<Session> {
         flash: restored ? 'Welcome back. Your account will not be deleted.' : null);
   }
 
+  Future<void> demo() async {
+    await _api.demo();
+    state = SignedIn(await _loadMe());
+  }
+
   Future<void> register(String name, String email, String password) async {
     await _api.register(name.trim(), email.trim().toLowerCase(), password);
     state = SignedIn(await _loadMe());

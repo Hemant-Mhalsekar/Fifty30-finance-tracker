@@ -1281,6 +1281,54 @@ a.button:active {
   font-size: 2rem;
 }
 
+.waking-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.waking-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track, var(--border));
+  overflow: hidden;
+}
+
+.waking-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--need);
+  transition: width 1s linear;
+}
+
+.waking-shots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.waking-shots img {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.waking-points {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waking-bar span {
+    transition: none;
+  }
+}
+
 .tagline {
   color: var(--text-2);
   font-size: 1.0625rem;
