@@ -1,12 +1,15 @@
+import { pickHeard } from './heard'
+
 // Speech-to-text with the browser's own engine (Chrome and Edge; not Firefox). Only the words
 // reach Fifty30. Typed loosely because the Web Speech API is not in TypeScript's DOM types.
 
-type RecognitionResult = { isFinal: boolean; 0: { transcript: string } }
+type RecognitionResult = { isFinal: boolean; length: number; [i: number]: { transcript: string } }
 type RecognitionEvent = { resultIndex: number; results: { length: number; [i: number]: RecognitionResult } }
 
 type Recognition = {
   lang: string
   interimResults: boolean
+  maxAlternatives: number
   continuous: boolean
   onresult: ((e: RecognitionEvent) => void) | null
   onerror: ((e: { error: string }) => void) | null
@@ -39,11 +42,18 @@ export function listen(onText: (text: string) => void, onDone: (error: string | 
   recognition.lang = 'en-IN'
   recognition.interimResults = true
   recognition.continuous = false
+  // Its other guesses, to catch "250 for" heard as "254".
+  recognition.maxAlternatives = 4
   let error: string | null = null
 
   recognition.onresult = (e) => {
     let text = ''
-    for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript
+    for (let i = 0; i < e.results.length; i++) {
+      const result = e.results[i]
+      const guesses: string[] = []
+      for (let j = 0; j < result.length; j++) guesses.push(result[j].transcript)
+      text += pickHeard(guesses)
+    }
     onText(text.trim())
   }
   recognition.onerror = (e) => {

@@ -544,6 +544,17 @@ fieldset.field > legend {
   outline: 2px solid var(--focus);
 }
 
+.heard-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.heard-amount .hint {
+  margin: 0;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

@@ -7,6 +7,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/dates.dart';
+import '../core/heard.dart';
 import '../core/money.dart';
 import '../core/theme.dart';
 import '../core/transcript.dart';
@@ -45,7 +46,8 @@ class _Row {
         amount = TextEditingController(text: _rupees(d.amountPaise)),
         date = d.expenseDate,
         categoryId = d.categoryId,
-        usedAi = d.usedAi;
+        usedAi = d.usedAi,
+        amounts = d.alternativeAmountPaise == null ? const [] : [d.alternativeAmountPaise!, d.amountPaise];
 
   final String key;
   final TextEditingController description;
@@ -55,6 +57,9 @@ class _Row {
   // Only for a category without a type (Other).
   BudgetType? type;
   final bool usedAi;
+
+  /// Spoken "254 groceries" may have been "250 for groceries": both are offered.
+  final List<int> amounts;
   String? error;
 
   static String _rupees(int paise) =>
@@ -73,6 +78,9 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
   final List<_Row> _rows = [];
   bool _speechReady = false;
   bool _listening = false;
+
+  /// Some of the text came from speech since it was last empty.
+  bool _spoken = false;
   String? _locale;
   bool _phoneLocaleOnly = false;
   String _before = '';
@@ -115,7 +123,7 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
       _error = null;
     });
     try {
-      final result = await ref.read(repositoryProvider).readSmartAdd(text);
+      final result = await ref.read(repositoryProvider).readSmartAdd(text, spoken: _spoken);
       if (!mounted) return;
       setState(() {
         for (final r in _rows) {
@@ -190,7 +198,9 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
 
   void _onSpeechResult(SpeechRecognitionResult r) {
     if (!mounted) return;
-    _transcript.add(r.recognizedWords, isFinal: r.finalResult);
+    _spoken = true;
+    // Of the recognizer's guesses, one that kept "250 for" beats "254".
+    _transcript.add(pickHeard([for (final a in r.alternates) a.recognizedWords]), isFinal: r.finalResult);
     final spoken = _transcript.text.trim();
     setState(() => _text.text = _before.isEmpty ? spoken : '$_before, $spoken');
   }
@@ -306,6 +316,7 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
         : 'Saved $saved. $waiting will be sent when you are back online.';
     if (_rows.isEmpty) {
       _text.clear();
+      _spoken = false;
       widget.onFinished(note);
     } else {
       setState(() => _message = note);
@@ -354,7 +365,9 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
               maxLength: 1000,
               textCapitalization: TextCapitalization.sentences,
               decoration: fieldDecoration(context, 'Text to read', hint: 'Rs.450 debited from A/c XX1234 to VPA zomato@…'),
-              onChanged: (_) => setState(() {}),
+              onChanged: (v) => setState(() {
+                if (v.trim().isEmpty) _spoken = false;
+              }),
             ),
             Row(
               children: [
@@ -475,6 +488,31 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
               ),
             ],
           ),
+          if (row.amounts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            // Speech can turn "250 for" into "254": the user says which.
+            Semantics(
+              container: true,
+              label: 'Which amount did you say?',
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Which did you say?', style: TextStyle(color: p.muted)),
+                  for (final paise in row.amounts)
+                    ChoiceChip(
+                      label: Text(formatPaise(paise)),
+                      selected: parseRupeesToPaise(row.amount.text) == paise,
+                      onSelected: (_) => setState(() {
+                        row.amount.text = _Row._rupees(paise);
+                        row.error = null;
+                      }),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (category != null && category.type == null) ...[
             const SizedBox(height: 10),
             DropdownButtonFormField<BudgetType?>(

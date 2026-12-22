@@ -558,11 +558,19 @@ export type SmartAddDraft = {
   categoryId: string | null
   type: BudgetType | null
   usedAi: boolean
+  /** Set for spoken text when "for" or "to" may have been heard as a digit ("254 groceries"). */
+  alternativeAmountPaise?: number | null
 }
 
-/** The drafts, or a message saying why there are none. Nothing is saved. */
-export function readSmartAdd(text: string): Promise<{ drafts: SmartAddDraft[]; message: string | null }> {
-  return sendJson('/api/smart-add/read', 'POST', { text })
+/**
+ * The drafts, or a message saying why there are none. Nothing is saved. spoken: the text came
+ * from speech recognition.
+ */
+export function readSmartAdd(
+  text: string,
+  spoken = false,
+): Promise<{ drafts: SmartAddDraft[]; message: string | null }> {
+  return sendJson('/api/smart-add/read', 'POST', spoken ? { text, spoken } : { text })
 }
 
 export function createExpense(expense: NewExpense): Promise<Expense> {

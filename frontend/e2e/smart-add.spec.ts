@@ -38,3 +38,58 @@ test('Smart add explains when there is nothing to add', async ({ page }) => {
   await page.getByRole('button', { name: 'Read' }).click()
   await expect(page.getByRole('status').filter({ hasText: "Money coming in isn't an expense" })).toBeVisible()
 })
+
+// A stand-in for the browser's speech recognition that "hears" the given guesses (most likely first).
+async function fakeSpeech(page: import('@playwright/test').Page, guesses: string[]) {
+  await page.addInitScript((heard) => {
+    class FakeRecognition {
+      onresult: ((e: unknown) => void) | null = null
+      onerror: ((e: unknown) => void) | null = null
+      onend: (() => void) | null = null
+      lang = ''
+      interimResults = false
+      continuous = false
+      maxAlternatives = 1
+      start() {
+        setTimeout(() => {
+          const result = Object.assign(
+            heard.slice(0, this.maxAlternatives).map((transcript) => ({ transcript })),
+            { isFinal: true },
+          )
+          this.onresult?.({ resultIndex: 0, results: { length: 1, 0: result } })
+          this.onend?.()
+        }, 50)
+      }
+      stop() {}
+    }
+    ;(window as unknown as { SpeechRecognition: unknown }).SpeechRecognition = FakeRecognition
+  }, guesses)
+}
+
+test('Speaking picks the guess that kept "for" over "254 groceries"', async ({ page }) => {
+  await fakeSpeech(page, ['groceries 254 apples', 'groceries 250 for apples'])
+  await page.goto('/add')
+  await page.getByRole('button', { name: 'Speak' }).click()
+  await expect(page.getByRole('textbox', { name: 'Text to read' })).toHaveValue('groceries 250 for apples')
+  await expect(page.getByLabel('Amount 1')).toHaveValue('250')
+})
+
+test('A spoken amount that may hide a "for" offers both amounts to choose from', async ({ page }) => {
+  await fakeSpeech(page, ['groceries 254 apples'])
+  await page.goto('/add')
+  await page.getByRole('button', { name: 'Speak' }).click()
+  await expect(page.getByLabel('Amount 1')).toHaveValue('254')
+  const choice = page.getByRole('group', { name: 'Which amount did you say for expense 1?' })
+  await expect(choice.getByRole('button', { name: '₹254.00' })).toHaveAttribute('aria-pressed', 'true')
+  await choice.getByRole('button', { name: '₹250.00' }).click()
+  await expect(page.getByLabel('Amount 1')).toHaveValue('250')
+  await expect(choice.getByRole('button', { name: '₹250.00' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Typed text is taken as written', async ({ page }) => {
+  await page.goto('/add')
+  await page.getByRole('textbox', { name: 'Text to read' }).fill('groceries 254 apples')
+  await page.getByRole('button', { name: 'Read' }).click()
+  await expect(page.getByLabel('Amount 1')).toHaveValue('254')
+  await expect(page.getByRole('group', { name: /Which amount/ })).toHaveCount(0)
+})

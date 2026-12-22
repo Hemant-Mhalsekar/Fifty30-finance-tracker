@@ -89,4 +89,23 @@ class PaymentTextParserTest {
         assertEquals(PaymentTextParser.MAX_ITEMS,
                 PaymentTextParser.parse("a 1, b 2, c 3, d 4, e 5, f 6, g 7, h 8, i 9, j 10, k 11", TODAY).items().size());
     }
+
+    @Test
+    void spokenAmountsMayHaveSwallowedAForOrATo() {
+        // The 4 or 2 is offered as 0 only when a word follows the amount straight away.
+        assertEquals(25_000L, PaymentTextParser.misheardAlternative("254", " groceries"));
+        assertEquals(50_000L, PaymentTextParser.misheardAlternative("502", " Rahul"));
+        assertEquals(4_000L, PaymentTextParser.misheardAlternative("44", " chai"));
+        assertEquals(null, PaymentTextParser.misheardAlternative("254", " for groceries"));
+        assertEquals(null, PaymentTextParser.misheardAlternative("254", " rupees"));
+        assertEquals(null, PaymentTextParser.misheardAlternative("254", ""));
+        assertEquals(null, PaymentTextParser.misheardAlternative("250", " groceries"));
+        assertEquals(null, PaymentTextParser.misheardAlternative("4", " groceries"));
+        assertEquals(null, PaymentTextParser.misheardAlternative("254.50", " groceries"));
+
+        Item item = PaymentTextParser.parse("I paid 254 groceries", TODAY, true).items().getFirst();
+        assertEquals(new Item(25_400, "Groceries", TODAY, 25_000L), item);
+        assertEquals(new Item(25_400, "Groceries", TODAY),
+                PaymentTextParser.parse("I paid 254 groceries", TODAY).items().getFirst());
+    }
 }

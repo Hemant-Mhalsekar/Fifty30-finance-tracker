@@ -618,6 +618,11 @@ function handle(req, res, body) {
         categoryId: name ? state.categories.find((c) => c.name === name).id : null,
         type: null,
         usedAi: false,
+        // Like the server: spoken "254 groceries" may have been "250 for groceries".
+        alternativeAmountPaise:
+          body.spoken === true && /\d+[42]\s+[a-z]/i.test(piece) && !/\d\s+(for|to)\b/i.test(piece)
+            ? Math.floor(Number(m[2]) / 10) * 1000
+            : null,
       })
     }
     return send(res, 200, { drafts, message: drafts.length ? null : 'Couldn\'t find an amount. Try something like "Chai 40".' })

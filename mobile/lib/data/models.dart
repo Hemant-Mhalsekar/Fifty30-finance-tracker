@@ -620,6 +620,7 @@ class SmartAddDraft {
     required this.expenseDate,
     required this.categoryId,
     required this.usedAi,
+    this.alternativeAmountPaise,
   });
 
   factory SmartAddDraft.fromJson(Map<String, dynamic> json) => SmartAddDraft(
@@ -628,6 +629,7 @@ class SmartAddDraft {
         expenseDate: json['expenseDate'] as String,
         categoryId: json['categoryId'] as String?,
         usedAi: json['usedAi'] as bool? ?? false,
+        alternativeAmountPaise: json['alternativeAmountPaise'] == null ? null : _int(json['alternativeAmountPaise']),
       );
 
   final int amountPaise;
@@ -635,6 +637,9 @@ class SmartAddDraft {
   final String expenseDate;
   final String? categoryId;
   final bool usedAi;
+
+  /// Set for spoken text when "for" or "to" may have been heard as a digit ("254 groceries").
+  final int? alternativeAmountPaise;
 }
 
 /// The drafts, or why there are none.
