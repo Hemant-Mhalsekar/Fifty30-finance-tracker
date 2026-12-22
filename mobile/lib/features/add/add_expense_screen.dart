@@ -10,6 +10,7 @@ import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/expense_form.dart';
+import '../../widgets/smart_add_panel.dart';
 
 const _savedOffline = 'Saved on this phone. It will be sent when the server is reachable.';
 
@@ -26,6 +27,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
   String? _repeatStatus;
   String? _repeatError;
   bool _repeating = false;
+
+  /// Smart add replaces the form in the same card, so it's one tap away and nothing new opens.
+  bool _smart = false;
 
   Future<String> _save(NewExpense expense, Category category) async {
     final sent = await ref.read(pendingProvider.notifier).add(expense, category);
@@ -57,7 +61,9 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     final recent = ref.watch(recentExpensesProvider).value ?? const <Expense>[];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Add expense')),
+      appBar: AppBar(
+        title: const Text('Add expense'),
+      ),
       body: SafeArea(
         child: categories.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -104,11 +110,29 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
                   const SizedBox(height: 20),
                 ],
                 AppCard(
-                  child: ExpenseForm(
-                    categories: orderByRecentUse(all, recent),
-                    submitLabel: 'Save expense',
-                    resetAfterSubmit: true,
-                    onSubmit: _save,
+                  child: AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    alignment: Alignment.topCenter,
+                    child: _smart
+                        ? SmartAddPanel(
+                            onClose: () => setState(() => _smart = false),
+                            onFinished: (note) {
+                              setState(() => _smart = false);
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note)));
+                            },
+                          )
+                        : ExpenseForm(
+                            categories: orderByRecentUse(all, recent),
+                            submitLabel: 'Save expense',
+                            resetAfterSubmit: true,
+                            onSubmit: _save,
+                            // Paste a bank/UPI message, or type or say a quick line.
+                            sideAction: OutlinedButton.icon(
+                              onPressed: () => setState(() => _smart = true),
+                              icon: const Icon(Icons.auto_awesome, size: 18),
+                              label: const Text('Smart add'),
+                            ),
+                          ),
                   ),
                 ),
               ],

@@ -2,6 +2,8 @@
     <!-- Release builds need it too; Flutter only adds it to debug and profile. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Smart add's mic (speech_to_text), asked for the first time it is tapped. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application
         android:label="Fifty30"
         android:name="${applicationName}"
@@ -34,7 +36,31 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Share → Fifty30 from Messages or a UPI app: the text opens in Smart add. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <!-- The "Add by voice" shortcut (res/xml/shortcuts.xml). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="fifty30" android:host="smart-add" android:path="/voice"/>
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- "Catch payments automatically": works only after the user turns on notification access
+             for Fifty30 in Android Settings. Reads payments in SMS and UPI apps' notifications. -->
+        <service
+            android:name=".PaymentNotificationListener"
+            android:label="Fifty30: catch payments"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -50,6 +76,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Android 11+ hides apps from each other; the speech engine has to be visible. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
 </manifest>

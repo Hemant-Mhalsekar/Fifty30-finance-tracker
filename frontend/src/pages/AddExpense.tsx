@@ -14,6 +14,7 @@ import { crossedLevel, crossedText } from '../budgetAlerts'
 import { orderByRecentUse } from '../categoryOrder'
 import ExpenseForm from '../components/ExpenseForm'
 import QuickRepeats, { type Logged } from '../components/QuickRepeats'
+import SmartAdd from '../components/SmartAdd'
 import { todayIst } from '../dates'
 import { quickRepeats, repeatExpense, type QuickRepeat } from '../quickRepeats'
 import { ArrowLeftIcon } from '../components/icons'
@@ -93,6 +94,7 @@ export default function AddExpense() {
       )}
       {!loadError && !categories && <p className="muted">Loading categories…</p>}
       {categories && <QuickRepeats repeats={repeats} onLog={logAgain} />}
+      {categories && <SmartAdd categories={categories} />}
       {categories && (
         <div className="card">
           <ExpenseForm

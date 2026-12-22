@@ -20,6 +20,7 @@ dependencies:
   intl: ^0.20.3
   material_ui: ^1.1.0
   share_plus: ^13.3.1
+  speech_to_text: ^7.3.0
   shared_preferences: ^2.5.6
   uuid: ^4.7.0
 

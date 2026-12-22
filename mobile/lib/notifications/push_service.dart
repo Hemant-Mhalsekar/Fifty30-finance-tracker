@@ -131,6 +131,17 @@ class PushService {
     }
   }
 
+  /// Android 13+ asks before an app may show notifications ("Paid ₹450? Add it" needs it too).
+  /// Returns whether they may be shown.
+  Future<bool> allowNotifications() async {
+    try {
+      final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      return await android?.requestNotificationsPermission() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<Map<String, dynamic>> sendTest() async =>
       await _api.post('/api/notifications/test') as Map<String, dynamic>;
 

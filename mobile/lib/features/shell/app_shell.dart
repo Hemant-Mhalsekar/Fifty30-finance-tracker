@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/incoming.dart';
 import '../../core/theme.dart';
 import '../../state/data.dart';
 import '../../state/session.dart';
@@ -38,9 +39,19 @@ class _AppShellState extends ConsumerState<AppShell> {
     // A notification tapped while the app was closed started it: go where it pointed.
     final launch = push.takeLaunchPath();
     if (launch != null) WidgetsBinding.instance.addPostFrameCallback((_) => _open(launch));
+    // A message shared to Fifty30, or the "Add by voice" shortcut: open Smart add with it.
+    _incoming = IncomingIntents.instance.stream.listen(_openSmartAdd);
+    IncomingIntents.instance.take().then((item) {
+      if (item != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSmartAdd(item));
+    });
   }
 
   late final StreamSubscription<String> _taps;
+  late final StreamSubscription<Incoming> _incoming;
+
+  void _openSmartAdd(Incoming item) {
+    if (mounted) context.push('/smart-add', extra: item);
+  }
 
   void _open(String path) {
     if (!mounted) return;
@@ -57,6 +68,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   void dispose() {
     _lifecycle.dispose();
     _taps.cancel();
+    _incoming.cancel();
     super.dispose();
   }
 

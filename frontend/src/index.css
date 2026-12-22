@@ -1329,6 +1329,64 @@ a.button:active {
   }
 }
 
+.smart-add textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 4.5rem;
+  font: inherit;
+}
+
+.smart-add-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1.125rem;
+}
+
+.smart-drafts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.smart-draft {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.smart-draft.saved {
+  opacity: 0.6;
+}
+
+.smart-draft-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.smart-draft-top > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.amount-mini {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 7rem;
+}
+
+.amount-mini input {
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+}
+
 .tagline {
   color: var(--text-2);
   font-size: 1.0625rem;

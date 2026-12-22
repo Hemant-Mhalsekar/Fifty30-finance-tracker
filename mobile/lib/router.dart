@@ -2,7 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/incoming.dart';
 import 'features/budgets/budgets_screen.dart';
+import 'features/catch_payments/catch_payments_screen.dart';
+import 'features/smart_add/smart_add_screen.dart';
 import 'features/reports/reports_screen.dart';
 import 'data/models.dart';
 import 'features/auth/auth_screen.dart';
@@ -92,6 +95,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/categories', builder: (context, state) => const CategoriesScreen()),
       GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
       GoRoute(path: '/budgets', builder: (context, state) => const BudgetsScreen()),
+      GoRoute(path: '/catch-payments', builder: (context, state) => const CatchPaymentsScreen()),
+      GoRoute(
+        path: '/smart-add',
+        builder: (context, state) {
+          final incoming = state.extra is Incoming ? state.extra as Incoming : null;
+          return SmartAddScreen(text: incoming?.text, voice: incoming?.voice ?? state.uri.queryParameters['voice'] == '1');
+        },
+      ),
     ],
   );
 });
