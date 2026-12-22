@@ -21,6 +21,7 @@ Spring Boot app (Maven, Java).
 | `MAIL_FROM_ADDRESS` | Optional | `backend/.env` locally, Render dashboard in production | Sender address. Must be a sender verified in Brevo. |
 | `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE` | Optional | `backend/.env` locally, Render dashboard in production | Overrides the default pool size. |
 | `FIREBASE_SERVICE_ACCOUNT` | Optional | `.env` locally, Render dashboard | Firebase service account (Project settings → Service accounts → Generate new private key), as the JSON or base64 of it on one line. Without it, notifications are off; an unusable one stops the app at startup. Secret. |
+| `DEMO_EMAIL` | Optional | Render dashboard | Email of the account behind "Try the demo". Anyone can sign in to it from the login page and only read; it can't be changed by anyone, its password included, so unset this for a moment to edit its data. Each new pay cycle without expenses gets sample ones on the first visit. Without it, there is no demo. |
 | `SENTRY_DSN` | Optional | Render dashboard | Sentry project DSN. Without it, error monitoring is off and nothing is sent. |
 | `SENTRY_ENVIRONMENT` | Optional | Render dashboard | Environment name shown in Sentry. Defaults to `production`. |
 

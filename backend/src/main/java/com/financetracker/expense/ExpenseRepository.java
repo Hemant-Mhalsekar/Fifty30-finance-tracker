@@ -33,6 +33,8 @@ public interface ExpenseRepository extends Repository<Expense, UUID> {
 
     long countByUserId(UUID userId);
 
+    boolean existsByUserIdAndExpenseDateBetween(UUID userId, LocalDate from, LocalDate to);
+
     // The list's filters (see ExpenseFilter). A null parameter matches everything.
     String FILTERED = """
             from Expense e

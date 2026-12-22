@@ -52,6 +52,9 @@ app:
   # Reminder timer (ReminderJobs). Off only in tests, which pick the time themselves.
   reminders:
     scheduled: true
+  # "Try the demo": the email of the shared, read-only demo account (DemoAccount). Empty = no demo.
+  demo:
+    email: ${DEMO_EMAIL:}
   # Error monitoring (SentryConfig). Without a DSN nothing is sent.
   sentry:
     dsn: ${SENTRY_DSN:}

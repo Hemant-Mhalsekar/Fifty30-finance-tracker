@@ -20,6 +20,7 @@ const AUTH_PATHS = [
   '/api/auth/logout',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
+  '/api/auth/demo',
 ]
 
 const PING_INTERVAL_MS = 3_000
@@ -214,14 +215,15 @@ async function readAccessToken(response: Response): Promise<string | null> {
 }
 
 // Resolves to true when this login cancelled a scheduled account deletion.
-async function authenticate(path: string, payload: Record<string, string>): Promise<boolean> {
+async function authenticate(path: string, payload?: Record<string, string>): Promise<boolean> {
   let response: Response
   try {
-    response = await apiFetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
+    response = await apiFetch(
+      path,
+      payload
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
+        : { method: 'POST' },
+    )
   } catch {
     throw new Error('Something went wrong')
   }
@@ -246,6 +248,11 @@ export function register(email: string, password: string, name: string): Promise
 
 export function login(email: string, password: string): Promise<boolean> {
   return authenticate('/api/auth/login', { email, password })
+}
+
+/** "Try the demo": signs in to the shared, read-only demo account, no password needed. */
+export async function startDemo(): Promise<void> {
+  await authenticate('/api/auth/demo')
 }
 
 /** Ends the session on the server, then forgets the token whatever the response was. */
@@ -315,6 +322,8 @@ export type Me = {
   payDay: number | null
   pendingPayDay: number | null
   pendingPayDayFrom: string | null
+  // The shared, read-only demo account: show the banner, nothing can be saved.
+  demo: boolean
 }
 
 export function getMe(): Promise<Me> {

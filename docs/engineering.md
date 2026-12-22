@@ -21,6 +21,7 @@ The parts I would point a reviewer to:
 - **Races are handled in SQL.** Refresh-token rotation is one conditional `UPDATE`; presenting a used refresh token again revokes every session of that user (reuse detection), except one retry within two minutes, so a reply lost on a weak mobile network or two tabs refreshing together do not log anyone out. The app only treats a clear refusal as "logged out"; a network error keeps the user signed in. Confirming a recurring expense locks its row and checks the due date the user was looking at, so two taps or two devices add it once.
 - **Idempotent expense create.** A client can send its own UUID with each new expense; a partial unique index on `(user_id, client_id)` makes retries safe (used by the mobile app).
 - **Reports come from `GROUP BY` queries**, never from loading expenses into memory. Expenses are matched to cycles by date range in one JPQL join.
+- **A demo nobody can break.** "Try the demo" signs in to one shared account without a password. A request interceptor refuses every change from that account (whatever signed it in) with a 403, and the first visit of a new pay cycle fills it with sample expenses under the user lock, so it never looks empty or gets filled twice.
 - **Every query is scoped to the user.** Repositories extend Spring Data's bare `Repository`, so there is no `findById` without a user id; another user's data always answers 404.
 - **Privacy-minded logging and monitoring.** No request bodies, tokens, emails or SQL parameters in logs. Sentry is off unless configured, sends no personal data, strips reset tokens from URLs, and is loaded on demand in the browser.
 - **Totals that stay right across pages.** The expense list returns the total for every match and per-day totals counted over all matches, so a day split across two pages still shows its real total. Search, type and date filters share one JPQL fragment with the CSV export.
@@ -42,7 +43,7 @@ docs/       Screenshots
 
 | Where | What | Settings |
 | --- | --- | --- |
-| Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `FIREBASE_SERVICE_ACCOUNT` (push notifications), `SENTRY_DSN` |
+| Render (free web service, Docker) | `backend/` | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `APP_BASE_URL`; optional `BREVO_API_KEY` + `MAIL_FROM_ADDRESS` (reset emails), `FIREBASE_SERVICE_ACCOUNT` (push notifications), `DEMO_EMAIL` ("Try the demo"), `SENTRY_DSN` |
 | Vercel | `frontend/` | optional `VITE_SENTRY_DSN` |
 | GitHub Releases | `mobile/` APK | push a tag `app-v<version>`; [android-release.yml](../.github/workflows/android-release.yml) builds and publishes it |
 | Supabase | PostgreSQL | connect through the session pooler; Flyway runs the migrations on start |

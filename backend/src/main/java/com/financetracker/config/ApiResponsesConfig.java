@@ -13,6 +13,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 
+import com.financetracker.demo.DemoReadOnlyInterceptor;
+import com.financetracker.demo.DemoService;
+
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.media.Content;
@@ -85,6 +88,9 @@ public class ApiResponsesConfig {
             doc("POST /api/auth/refresh", 200, "New access token. The refresh cookie is rotated.",
                     err(401, "Invalid refresh token")),
             doc("POST /api/auth/logout", 204, "Logged out. The refresh cookie is cleared."),
+            doc("POST /api/auth/demo", 200, "Signed in to the read-only demo account. Sets the refresh cookie.",
+                    err(404, DemoService.NOT_AVAILABLE),
+                    err(429)),
             doc("POST /api/auth/app/register", 201, "Account created. Both tokens are in the body.",
                     err(400, "Email is required", "Email is not valid", "Email must be at most 254 characters",
                             "Password is required", PASSWORD_SHORT, PASSWORD_LONG, "Name is required",
@@ -255,7 +261,7 @@ public class ApiResponsesConfig {
             openApi.getPaths().forEach((path, item) -> item.readOperationsMap().forEach((method, operation) -> {
                 Doc doc = DOCS.get(method.name() + " " + path);
                 if (doc != null) {
-                    apply(operation, doc, OpenApiConfig.isPublic(path));
+                    apply(operation, doc, path, method.name());
                 }
             }));
         };
@@ -266,7 +272,8 @@ public class ApiResponsesConfig {
         return DOCS.keySet();
     }
 
-    private static void apply(Operation operation, Doc doc, boolean isPublic) {
+    private static void apply(Operation operation, Doc doc, String path, String method) {
+        boolean isPublic = OpenApiConfig.isPublic(path);
         ApiResponses responses = operation.getResponses();
         ApiResponse success = responses.remove("200");
         if (success == null) {
@@ -297,6 +304,10 @@ public class ApiResponsesConfig {
         }
         if (!isPublic) {
             errors.computeIfAbsent(401, s -> new ArrayList<>()).add("Missing or invalid access token");
+            // The shared demo account can only read (DemoReadOnlyInterceptor).
+            if (!"GET".equals(method) && !DemoReadOnlyInterceptor.allowsChanges(path)) {
+                errors.computeIfAbsent(403, s -> new ArrayList<>()).add(DemoReadOnlyInterceptor.READ_ONLY_MESSAGE);
+            }
         }
         for (Error error : doc.errors()) {
             errors.computeIfAbsent(error.status(), s -> new ArrayList<>()).addAll(error.messages());

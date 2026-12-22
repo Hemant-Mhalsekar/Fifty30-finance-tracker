@@ -52,6 +52,11 @@ public class AuthRateLimits {
         limiter.consume("register-global", "all", registerGlobal, REGISTER_WINDOW);
     }
 
+    // Starting the demo writes a refresh token row, so it is limited like a login.
+    public void checkDemo(HttpServletRequest request) {
+        limiter.consume("demo-ip", ClientIp.resolve(request), loginPerIp, LOGIN_WINDOW);
+    }
+
     // Each request can send an email, so this protects inboxes and the provider's daily quota.
     // The same limit applies whether or not the email has an account, so a 429 reveals nothing.
     public void checkPasswordReset(HttpServletRequest request, String normalizedEmail) {

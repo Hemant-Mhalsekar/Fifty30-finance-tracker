@@ -26,6 +26,8 @@ type Props = {
   loggingOut: boolean
   // A one-off message for the top of the page, with an OK button.
   flash?: string | null
+  // The shared, read-only demo account.
+  demo?: boolean
   onDismissFlash?: () => void
 }
 
@@ -41,7 +43,7 @@ const SIDE_LINKS: { to: string; label: string; icon: ReactNode; end?: boolean }[
 
 // Wide screens: a sidebar with every page, the current cycle and Add Expense. Phones and tablets:
 // a floating tab bar in thumb reach with Add in the middle; the other pages live under More.
-export default function AppShell({ email, onLogout, loggingOut, flash, onDismissFlash }: Props) {
+export default function AppShell({ email, onLogout, loggingOut, flash, onDismissFlash, demo = false }: Props) {
   const { pathname } = useLocation()
   const inMoreSection = ['/more', '/budgets', '/recurring', '/categories', '/settings'].some((path) =>
     pathname.startsWith(path),
@@ -129,6 +131,16 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
 
       <div className="main">
         <main className="page">
+          {demo && (
+            <div className="demo-banner" role="status">
+              <span>
+                <strong>Demo account.</strong> Sample data you can look around; nothing can be changed.
+              </span>
+              <button type="button" className="secondary" onClick={onLogout} disabled={loggingOut}>
+                Leave the demo
+              </button>
+            </div>
+          )}
           {flash && (
             <div className="flash" role="status">
               <span>{flash}</span>

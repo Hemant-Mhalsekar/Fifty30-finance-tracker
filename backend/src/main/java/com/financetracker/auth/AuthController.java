@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.financetracker.demo.DemoService;
 import com.financetracker.ratelimit.AuthRateLimits;
 import com.financetracker.web.ApiExceptionHandler.ApiError;
 
@@ -37,16 +38,18 @@ public class AuthController {
     private final boolean cookieSecure;
     private final AuthRateLimits rateLimits;
     private final PasswordResetService passwordResetService;
+    private final DemoService demoService;
 
     public AuthController(AuthService authService, TokenService tokenService, RefreshTokenService refreshTokenService,
             @Value("${app.cookie.secure}") boolean cookieSecure, AuthRateLimits rateLimits,
-            PasswordResetService passwordResetService) {
+            PasswordResetService passwordResetService, DemoService demoService) {
         this.authService = authService;
         this.tokenService = tokenService;
         this.refreshTokenService = refreshTokenService;
         this.cookieSecure = cookieSecure;
         this.rateLimits = rateLimits;
         this.passwordResetService = passwordResetService;
+        this.demoService = demoService;
     }
 
     @Operation(summary = "Create an account",
@@ -89,6 +92,18 @@ public class AuthController {
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         passwordResetService.resetPassword(request.token(), request.password());
         return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Try the demo",
+            description = "Signs in to the shared demo account (read-only) without a password: returns an access"
+                    + " token and sets the refresh cookie. 404 when this server has no demo. Rate limited per IP.")
+    @PostMapping("/demo")
+    public ResponseEntity<TokenResponse> demo(HttpServletRequest httpRequest) {
+        rateLimits.checkDemo(httpRequest);
+        UUID userId = demoService.start();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshTokenService.issue(userId)).toString())
+                .body(new TokenResponse(tokenService.createAccessToken(userId)));
     }
 
     @Operation(summary = "Get a new access token",

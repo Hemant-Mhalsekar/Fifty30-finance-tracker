@@ -158,6 +158,7 @@ function reset({ onboarded = true, salaryConfirmed = true } = {}) {
       payDay: onboarded ? 25 : null,
       pendingPayDay: null,
       pendingPayDayFrom: null,
+      demo: false,
     },
     cycles: onboarded
       ? [
@@ -332,6 +333,17 @@ function handle(req, res, body) {
     const accountRestored = state.deletionScheduled === true
     Object.assign(state, { deletionScheduled: false, signedOut: false })
     return send(res, 200, { accessToken: 'test-token', accountRestored })
+  }
+  // "Try the demo": the same data, signed in as a read-only demo account.
+  if (path === '/api/auth/demo') {
+    Object.assign(state.me, { demo: true, name: 'Asha', email: 'asha.demo@example.com' })
+    return send(res, 200, { accessToken: 'test-token', accountRestored: false })
+  }
+  if (state.me.demo && method !== 'GET' && !path.startsWith('/api/auth/')) {
+    return send(res, 403, {
+      error: 'Forbidden',
+      message: 'The demo is read-only. Create your own account to add and change expenses.',
+    })
   }
   if (path === '/api/auth/register') {
     if (!body.name?.trim()) return fail(res, 400, 'Name is required')
