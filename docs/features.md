@@ -24,7 +24,7 @@ Everything the website and the Android app do. Back to the [README](../README.md
 
 ## In the Android app
 
-The app does everything above except CSV export. On top of that:
+The app does everything above, CSV export included (it opens Android's share menu). On top of that:
 
 - **Home:** what you can spend today with the pace (On track, Ahead of pace, Over plan), needs, wants and savings with 80% and 100% warnings, recurring payments due with Add and Skip, the "did your salary change?" question on a new cycle, and recent expenses. Pull down to refresh.
 - **Add expense:** amount, category chips ordered by recent use, the type for Other, description and date, plus one-tap "Log again" chips.
