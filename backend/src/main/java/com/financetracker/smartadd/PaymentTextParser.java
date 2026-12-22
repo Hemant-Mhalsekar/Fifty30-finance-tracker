@@ -87,7 +87,8 @@ public final class PaymentTextParser {
     // These words are dropped only from the start and end, so "Chai and samosa" keeps its "and".
     private static final Pattern LEADING_TALK = Pattern.compile(
             "^(?:(?:ok(?:ay)?|so|um+|uh+|hmm+|well|like|and|also|then|just|i|i've|i'd|i'm|we|we've|my|me|today|yesterday"
-                    + "|have|had|did|took|gave|the|some)\\s+)+",
+                    + "|have|had|did|took|gave|give|the|some|add|added|adding|pay|paying|spend|spending|buy|buying"
+                    + "|put|log|logged|enter|entered)\\s+)+",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern TRAILING_TALK = Pattern.compile(
             "(?:\\s+(?:that|it|this|which|was|is|were|cost|costs|came|comes|to|about|around|worth|only|total|of|and"

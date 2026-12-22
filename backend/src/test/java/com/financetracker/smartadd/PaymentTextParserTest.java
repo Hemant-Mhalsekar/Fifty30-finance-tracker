@@ -61,6 +61,10 @@ class PaymentTextParserTest {
         Result spoken = PaymentTextParser.parse("I spent on the auto it was about 120 rupees, chai and samosa 60", TODAY);
         assertEquals(List.of(new Item(12_000, "Auto", TODAY), new Item(6_000, "Chai and samosa", TODAY)),
                 spoken.items());
+        assertEquals(List.of(new Item(84_000, "Movie", TODAY)),
+                PaymentTextParser.parse("added 840 for movie", TODAY).items());
+        assertEquals(List.of(new Item(30_000, "Petrol", TODAY)),
+                PaymentTextParser.parse("log 300 for petrol", TODAY).items());
     }
 
     @Test
