@@ -55,6 +55,16 @@ app:
   # "Try the demo": the email of the shared, read-only demo account (DemoAccount). Empty = no demo.
   demo:
     email: ${DEMO_EMAIL:}
+  # Smart add's AI fallback (AiClient): any OpenAI-style chat API, NVIDIA's API catalog by default.
+  # Without NVIDIA_API_KEY there is no AI and Smart add reads text with its own patterns only.
+  ai:
+    base-url: ${AI_BASE_URL:https://integrate.api.nvidia.com/v1}
+    # Tried in order; a busy or retired model is skipped.
+    models: ${AI_MODEL:z-ai/glm-5.3-flash,nvidia/nemotron-3.5-lightning-30b-a3b,minimaxai/minimax-m3.1-flash,mistralai/mistral-large-4-1t-a52b}
+    api-key: ${NVIDIA_API_KEY:}
+    # AI reads per user per day (the demo account shares one), and calls per minute for the whole app.
+    daily-limit: ${AI_DAILY_LIMIT:30}
+    per-minute: ${AI_RATE_LIMIT:36}
   # Error monitoring (SentryConfig). Without a DSN nothing is sent.
   sentry:
     dsn: ${SENTRY_DSN:}

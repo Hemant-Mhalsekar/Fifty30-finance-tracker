@@ -111,6 +111,10 @@ public class ApiResponsesConfig {
             doc("POST /api/auth/app/logout", 204, "Logged out. The refresh token is revoked.",
                     err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token")),
 
+            // Smart add
+            doc("POST /api/smart-add/read", 200, "Expense drafts to check, or why there are none. Nothing is saved.",
+                    err(400, "Text is required", "Text must be at most 1000 characters")),
+
             // Onboarding and user
             doc("POST /api/onboarding", 201, "Setup done. Returns the first cycle.",
                     err(400, SALARY_RANGE, PAY_DAY_RANGE, OPENING_RANGE, NAME_LENGTH, NAME_CHARACTERS),
