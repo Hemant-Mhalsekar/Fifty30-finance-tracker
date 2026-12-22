@@ -83,10 +83,10 @@ class MoreScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('On the website for now', style: TextStyle(fontWeight: FontWeight.w700)),
+                const Text('Also on the web', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 Text(
-                  'CSV export.',
+                  'The same account works in any browser, with bigger charts on a laptop.',
                   style: TextStyle(color: p.muted),
                 ),
                 const SizedBox(height: 8),

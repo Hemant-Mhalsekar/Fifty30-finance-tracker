@@ -42,6 +42,14 @@ class ApiClient {
 
   Future<dynamic> get(String path) => _authorized('GET', path);
 
+  /// The raw body of a file download (the CSV export). Errors are thrown like everywhere else.
+  Future<Uint8List> getBytes(String path) async {
+    final response = await _authorizedResponse('GET', path);
+    if (response.statusCode >= 200 && response.statusCode < 300) return response.bodyBytes;
+    _decode(response);
+    throw const ApiException(0, 'Something went wrong');
+  }
+
   Future<dynamic> post(String path, [Object? body]) => _authorized('POST', path, body);
 
   Future<dynamic> put(String path, [Object? body]) => _authorized('PUT', path, body);
@@ -107,14 +115,17 @@ class ApiClient {
 
   // ---- internals ----
 
-  Future<dynamic> _authorized(String method, String path, [Object? body]) async {
+  Future<dynamic> _authorized(String method, String path, [Object? body]) async =>
+      _decode(await _authorizedResponse(method, path, body));
+
+  Future<http.Response> _authorizedResponse(String method, String path, [Object? body]) async {
     if (_accessToken == null) await _renewOrThrow();
     var response = await _raw(method, path, body, authorized: true);
     if (response.statusCode == 401) {
       await _renewOrThrow();
       response = await _raw(method, path, body, authorized: true);
     }
-    return _decode(response);
+    return response;
   }
 
   Future<void> _renewOrThrow() async {

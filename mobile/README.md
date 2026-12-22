@@ -30,7 +30,9 @@ for notifications.
   and delete. Home asks to Add or Skip the ones that are due.
 - **Categories** (`lib/features/categories`): add, rename, retype, archive or restore, delete
   (refused while expenses or a recurring payment use it; archive instead). "Other" cannot change.
-- Still website-only: CSV export.
+- **CSV export**: the share icon on Expenses downloads the list's matches (`GET /api/expenses/export`,
+  same filters, same file name as the website) and hands the file to Android's share menu
+  (`share_plus`).
 
 ## Install on a phone
 
