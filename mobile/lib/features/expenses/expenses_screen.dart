@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/dates.dart';
+import '../../core/export.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
@@ -38,6 +40,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   int _totalPaise = 0;
   bool _hasMore = true;
   bool _loading = false;
+  bool _exporting = false;
   // Bumped on every new search, so a slow answer for an older filter is dropped.
   int _generation = 0;
   String? _error;
@@ -99,6 +102,27 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     }
   }
 
+  // The list's matches as a CSV file, handed to Android's share menu (Drive, Gmail, Files...).
+  Future<void> _export() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref.read(repositoryProvider).exportExpenses(_filter);
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(bytes, mimeType: 'text/csv')],
+        fileNameOverrides: [csvFileName(_filter, todayIst())],
+        subject: 'Fifty30 expenses',
+      ));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } on Object {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't open the share menu. Try again.")));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   void _apply(ExpenseFilter filter) {
     setState(() => _filter = filter);
     _load(reset: true);
@@ -153,7 +177,18 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     final categoryName = _filter.categoryId == null ? null : names[_filter.categoryId];
 
     final children = <Widget>[
-      Text('Expenses', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+      Row(
+        children: [
+          Expanded(child: Text('Expenses', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800))),
+          IconButton(
+            tooltip: 'Export as CSV',
+            onPressed: _exporting || _totalItems == 0 ? null : _export,
+            icon: _exporting
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.ios_share),
+          ),
+        ],
+      ),
       Padding(
         padding: const EdgeInsets.only(top: 4, bottom: 12),
         child: Text(

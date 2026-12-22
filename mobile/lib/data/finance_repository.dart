@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'api_client.dart';
 import 'models.dart';
 
@@ -14,6 +16,12 @@ class FinanceRepository {
         for (final item in await _api.get('/api/categories') as List<dynamic>)
           Category.fromJson(item as Map<String, dynamic>),
       ];
+
+  /// The expenses matching [filter] as a CSV file (UTF-8, oldest first), as the website downloads it.
+  Future<Uint8List> exportExpenses(ExpenseFilter filter) {
+    final query = filter.toQuery();
+    return _api.getBytes('/api/expenses/export${query.isEmpty ? '' : '?$query'}');
+  }
 
   Future<ExpensePage> expenses({int page = 0, int size = 20, ExpenseFilter filter = const ExpenseFilter()}) async {
     final query = filter.toQuery();
