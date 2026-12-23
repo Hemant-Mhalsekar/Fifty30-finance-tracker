@@ -4398,7 +4398,7 @@ label.button.disabled {
 .goals {
   display: grid;
   gap: 1rem;
-  max-width: 920px;
+  max-width: 980px;
   margin: 0 auto;
 }
 
@@ -4406,38 +4406,80 @@ label.button.disabled {
   margin-bottom: 0.25rem;
 }
 
-.goal-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
+.goals .label {
   margin: 0;
-}
-
-.goal-stats dt {
   color: var(--muted);
   font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-@media (max-width: 599px) {
-  .goal-stats {
+.goals .small {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.goals-summary {
+  display: grid;
+  gap: 1.25rem;
+}
+
+@media (min-width: 760px) {
+  .goals-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .goal-stats > div:first-child {
-    grid-column: 1 / -1;
+    gap: 2.5rem;
   }
 }
 
-.goal-stats dd {
-  margin: 0.15rem 0 0;
-  font-size: 1.375rem;
+.goals-summary-part {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+}
+
+.goal-big {
+  margin: 0;
+  font-size: 1.625rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
+.goal-big .muted {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.need-bar {
+  position: relative;
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.need-bar .fits {
+  background: var(--save);
+}
+
+.need-bar .over {
+  background: var(--danger);
+}
+
+/* Where the savings plan ends. */
+.need-bar .plan-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--surface);
+}
+
 .goal-fit {
-  margin: 0.75rem 0 0;
-  padding: 0.5rem 0.75rem;
+  margin: 1rem 0 0;
+  padding: 0.6rem 0.85rem;
   border-radius: 12px;
   background: var(--save-soft);
   color: var(--save-text);
@@ -4488,8 +4530,22 @@ label.button.disabled {
 
 .goal {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.85rem;
   align-content: start;
+  border-top: 4px solid var(--border);
+}
+
+.goal.fits,
+.goal.done {
+  border-top-color: var(--save);
+}
+
+.goal.stretch {
+  border-top-color: var(--warn-border);
+}
+
+.goal.out {
+  border-top-color: var(--danger);
 }
 
 .goal p {
@@ -4498,104 +4554,194 @@ label.button.disabled {
 
 .goal-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.goal-title {
+  flex: 1;
+  min-width: 0;
 }
 
 .goal-head h2 {
   margin: 0;
   font-size: 1.125rem;
-}
-
-.goal-head .muted {
-  font-size: 0.875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .goal-tools {
   display: flex;
+  align-self: flex-start;
   margin: -0.4rem -0.4rem 0 0;
 }
 
-.goal-amounts {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
+.goal-ring {
+  flex: none;
 }
 
-.goal-done {
-  color: var(--save-text);
+.goal-ring .track {
+  fill: none;
+  stroke: var(--save-soft);
+  stroke-width: 5;
+}
+
+.goal-ring .fill {
+  fill: none;
+  stroke: var(--save);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.goal-ring text {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.goal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0 !important;
+}
+
+.goal-tag {
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
-form.goal-add {
+.goal-tag.high {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.goal-tag.low {
+  background: var(--need-soft);
+  color: var(--need-text, var(--text-2));
+}
+
+.goal-tag.plain {
+  background: none;
+  padding-left: 0.15rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.goal-figures {
   display: grid;
-  grid-template-columns: minmax(0, 7.5rem) 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
+  margin: 0;
+}
+
+.goal-figures dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.goal-figures dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-status {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 0.9rem;
+}
+
+.goal-status .dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.45rem;
+  border-radius: 999px;
+  background: var(--muted);
+  vertical-align: 0.05rem;
+}
+
+.goal-status.fits,
+.goal-status.done {
+  background: var(--save-soft);
+  color: var(--save-text);
+}
+
+.goal-status.fits .dot,
+.goal-status.done .dot {
+  background: var(--save);
+}
+
+.goal-status.stretch {
+  background: var(--warn-bg);
+}
+
+.goal-status.stretch .dot {
+  background: var(--warn-border);
+}
+
+.goal-status.out {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.goal-status.out .dot {
+  background: var(--danger);
+}
+
+.goal-status .muted {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.goal-advice {
+  line-height: 1.45;
+}
+
+.goal-status button.small {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.9rem;
+  font-size: 0.875rem;
+  background: var(--surface);
+}
+
+.goal-status.out button.small {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+form.goal-add {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
   align-items: center;
+  gap: 0.5rem;
+}
+
+form.goal-add .amount-mini {
+  width: 8rem;
 }
 
 form.goal-add button {
   white-space: nowrap;
 }
 
-/* Ask's example questions wrap on a narrow phone instead of pushing the page sideways. */
-.ask .chips .chip {
-  white-space: normal;
-  text-align: left;
-  max-width: 100%;
-}
-
-/* Is a goal realistic on this income? */
-.goal-verdict {
-  display: grid;
-  gap: 0.6rem;
-  justify-items: start;
-  padding: 0.75rem;
-  border-radius: 12px;
-  font-size: 0.9375rem;
-}
-
-.goal-verdict p {
-  margin: 0;
-}
-
-.goal-verdict.stretch {
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
-}
-
-.goal-verdict.out {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.goal-verdict.out button {
-  border-color: var(--danger);
-  color: var(--danger);
-  background: transparent;
-}
-
-/* While listening: a small pulsing red dot in the Stop button. */
-.rec-dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  flex: none;
-  border-radius: 999px;
-  background: var(--danger);
-  animation: rec-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes rec-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rec-dot {
-    animation: none;
-  }
+.goal-actions {
+  justify-content: flex-end;
 }
 
 /* Goal form: two fields a row on wider screens, and its live check. */
@@ -4653,28 +4799,3 @@ form.goal-add button {
   background: transparent;
 }
 
-.goal-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0.4rem 0 0 !important;
-}
-
-.goal-tag {
-  padding: 0.1rem 0.55rem;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.goal-tag.high {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.goal-tag.low {
-  background: var(--need-soft);
-  color: var(--need-text, var(--text-2));
-}

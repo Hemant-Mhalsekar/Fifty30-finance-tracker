@@ -24,14 +24,15 @@ test('A saving goal shows what to put aside each pay cycle, takes money and give
 
   await expect(page.getByRole('status').filter({ hasText: 'Goa trip added.' })).toBeVisible()
   const goal = page.getByRole('article', { name: 'Goa trip' })
-  await expect(goal.getByText('₹8,000 of ₹40,000')).toBeVisible()
+  // Saved, goal and per cycle.
+  await expect(goal.getByRole('definition')).toHaveText(['₹8,000', '₹40,000', '₹8,000'])
   await expect(goal.getByRole('progressbar', { name: 'Goa trip: 20% saved' })).toBeVisible()
-  await expect(goal.getByText(/Put aside ₹8,000 each pay cycle \(4 cycles left\)/)).toBeVisible()
+  await expect(goal.getByText('· 4 cycles left')).toBeVisible()
 
   await goal.getByLabel('Amount to put aside for Goa trip').fill('2000')
   await goal.getByRole('button', { name: 'Put aside ₹2,000' }).click()
   await expect(page.getByRole('status').filter({ hasText: '₹2,000 put aside for Goa trip.' })).toBeVisible()
-  await expect(page.getByRole('article', { name: 'Goa trip' }).getByText('₹10,000 of ₹40,000')).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Goa trip' }).getByRole('definition').first()).toHaveText('₹10,000')
 
   await page.getByRole('button', { name: 'Get tips' }).click()
   await expect(page.getByRole('region', { name: 'How to get there' })).toContainText('Put aside ₹7,500 each pay cycle')
@@ -60,12 +61,11 @@ test('A goal too big for the income says so and offers a realistic date', async 
   })
   await page.goto('/goals')
   const goal = page.getByRole('article', { name: 'Car' })
-  await expect(goal.getByText('Out of reach on your income.')).toBeVisible()
-  await expect(goal.getByText(/It needs 100% of your income each cycle\./)).toBeVisible()
+  await expect(goal.getByText('Out of reach: 100% of your income')).toBeVisible()
   const use = goal.getByRole('button', { name: /^Use / })
   await use.click()
   await expect(page.getByRole('status').filter({ hasText: /Car moved to/ })).toBeVisible()
-  await expect(page.getByRole('article', { name: 'Car' }).getByText('Fits in your savings plan.')).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Car' }).getByText('Fits in your savings plan')).toBeVisible()
 })
 
 test('The form checks the goal as you type and offers a realistic date', async ({ page }) => {
@@ -84,7 +84,7 @@ test('The form checks the goal as you type and offers a realistic date', async (
   await page.getByRole('button', { name: 'Save goal' }).click()
   const goal = page.getByRole('article', { name: 'Phone' })
   await expect(goal.getByText('High priority')).toBeVisible()
-  await expect(goal.getByText('Fits in your savings plan.')).toBeVisible()
+  await expect(goal.getByText('Fits in your savings plan')).toBeVisible()
 })
 
 test('A goal with a plan and no date gets its date from the plan', async ({ page }) => {

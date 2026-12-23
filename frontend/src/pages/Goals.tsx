@@ -110,7 +110,7 @@ export default function Goals() {
       )}
 
       <div className="goal-grid">
-      {data.goals.map((goal) =>
+      {inPlanOrder(data.goals).map((goal) =>
         editing === goal.id ? (
           <article key={goal.id} className="card">
             <h2>Change {goal.name}</h2>
@@ -141,37 +141,100 @@ export default function Goals() {
   )
 }
 
+const RANK: Record<GoalPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 }
+
+/** The order the savings plan goes to goals: high priority first, then the sooner date; reached ones last. */
+function inPlanOrder(goals: GoalView[]): GoalView[] {
+  return [...goals].sort(
+    (a, b) =>
+      Number(a.status === 'DONE') - Number(b.status === 'DONE') ||
+      RANK[a.priority] - RANK[b.priority] ||
+      a.targetDate.localeCompare(b.targetDate),
+  )
+}
+
 function Overview({ data, children }: { data: GoalsOverview; children?: ReactNode }) {
   const base = data.averageSavedPaise ?? data.plannedSavingsPaise
   const gap = data.perCyclePaise - base
   const against = data.averageSavedPaise !== null ? 'what you\'ve saved lately' : 'your savings plan'
+  const saved = data.goals.reduce((t, g) => t + Math.min(g.savedPaise, g.targetPaise), 0)
+  const target = data.goals.reduce((t, g) => t + g.targetPaise, 0)
+  const reached = data.goals.filter((g) => g.status === 'DONE').length
+  // The bar is the larger of the two: what fits in the plan is green, the rest red.
+  const scale = Math.max(data.perCyclePaise, base, 1)
   return (
     <section className="card goals-overview" aria-label="All goals">
-      <dl className="goal-stats">
-        <div>
-          <dt>Goals need each cycle</dt>
-          <dd>{formatPaise(data.perCyclePaise)}</dd>
+      <div className="goals-summary">
+        <div className="goals-summary-part">
+          <p className="label">This pay cycle</p>
+          <p className="goal-big">
+            {formatPaise(data.perCyclePaise)} <span className="muted">needed</span>
+          </p>
+          <div className="need-bar" aria-hidden="true">
+            <span className="fits" style={{ width: `${(Math.min(data.perCyclePaise, base) / scale) * 100}%` }} />
+            {gap > 0 && <span className="over" style={{ width: `${(gap / scale) * 100}%` }} />}
+            <span className="plan-mark" style={{ left: `${(base / scale) * 100}%` }} />
+          </div>
+          <p className="muted small">
+            Savings plan {formatPaise(data.plannedSavingsPaise)}
+            {data.averageSavedPaise !== null && <> · saved lately {formatPaise(data.averageSavedPaise)}</>}
+          </p>
         </div>
-        <div>
-          <dt>Savings plan</dt>
-          <dd>{formatPaise(data.plannedSavingsPaise)}</dd>
+        <div className="goals-summary-part">
+          <p className="label">All goals</p>
+          <p className="goal-big">
+            {formatPaise(saved)} <span className="muted">of {formatPaise(target)}</span>
+          </p>
+          <Meter label="Saved across all goals" value={saved} max={target} color="var(--save)" track="var(--save-soft)" />
+          <p className="muted small">
+            {data.goals.length} {data.goals.length === 1 ? 'goal' : 'goals'}
+            {reached > 0 && `, ${reached} reached`}
+          </p>
         </div>
-        <div>
-          <dt>Saved lately</dt>
-          <dd>{data.averageSavedPaise === null ? '–' : formatPaise(data.averageSavedPaise)}</dd>
-        </div>
-      </dl>
+      </div>
       <p className={gap > 0 ? 'goal-fit over' : 'goal-fit'}>
         {gap > 0
           ? `${formatPaise(gap)} more than ${against} each cycle${
               data.incomePaise > 0
-                ? `: that's ${Math.round((data.perCyclePaise * 100) / data.incomePaise)}% of your ${formatPaise(data.incomePaise)} income`
+                ? `: your goals need ${Math.round((data.perCyclePaise * 100) / data.incomePaise)}% of your ${formatPaise(data.incomePaise)} income`
                 : ''
             }.`
-          : `Fits within ${against}, with ${formatPaise(-gap)} to spare.`}
+          : `Your goals fit in ${against}, with ${formatPaise(-gap)} to spare each cycle.`}
       </p>
       {children}
     </section>
+  )
+}
+
+/** A ring with the share saved. */
+function ProgressRing({ name, percent, done }: { name: string; percent: number; done: boolean }) {
+  const r = 22
+  const c = 2 * Math.PI * r
+  return (
+    <svg
+      className="goal-ring"
+      viewBox="0 0 52 52"
+      width="52"
+      height="52"
+      role="progressbar"
+      aria-label={`${name}: ${percent}% saved`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+    >
+      <circle cx="26" cy="26" r={r} className="track" />
+      <circle
+        cx="26"
+        cy="26"
+        r={r}
+        className={done ? 'fill done' : 'fill'}
+        strokeDasharray={`${(c * Math.min(100, percent)) / 100} ${c}`}
+        transform="rotate(-90 26 26)"
+      />
+      <text x="26" y="30" textAnchor="middle">
+        {done ? '✓' : `${percent}%`}
+      </text>
+    </svg>
   )
 }
 
@@ -236,13 +299,6 @@ function realisticLine(goal: GoalView): string {
   )} by then.`
 }
 
-function planLine(goal: GoalView): string {
-  if (goal.status === 'DONE') return 'Reached. Well done!'
-  if (goal.status === 'PAST_DUE') return `The date has passed with ${formatPaise(goal.remainingPaise)} to go.`
-  return `Put aside ${formatPaise(goal.perCyclePaise)} each pay cycle (${goal.cyclesLeft} ${
-    goal.cyclesLeft === 1 ? 'cycle' : 'cycles'
-  } left).`
-}
 
 function GoalCard({
   goal,
@@ -278,17 +334,29 @@ function GoalCard({
   // Empty box: the per-cycle amount.
   const typed = amount.trim() ? parseRupeesToPaise(amount) : null
   const paise = amount.trim() ? typed : goal.perCyclePaise > 0 ? goal.perCyclePaise : null
+  const tone = goal.status === 'DONE' ? 'done' : goal.fit === 'FITS' ? 'fits' : goal.fit === 'STRETCH' ? 'stretch' : 'out'
+  const verdict =
+    goal.status === 'DONE'
+      ? 'Reached. Well done!'
+      : goal.fit === 'FITS'
+        ? 'Fits in your savings plan'
+        : goal.fit === 'STRETCH'
+          ? `A stretch: ${formatPaise(goal.perCyclePaise - goal.fromSavingsPaise)} a cycle from wants`
+          : crowded
+            ? 'Out of reach with your other goals'
+            : `Out of reach: ${goal.incomePercent}% of your income`
   return (
-    <article className="card goal" aria-label={goal.name}>
+    <article className={`card goal ${tone}`} aria-label={goal.name}>
       <div className="goal-head">
-        <div>
+        <ProgressRing name={goal.name} percent={goal.percent} done={goal.status === 'DONE'} />
+        <div className="goal-title">
           <h2>{goal.name}</h2>
-          <p className="muted">by {formatDate(goal.targetDate)}</p>
           <p className="goal-tags">
             <span className={`goal-tag ${goal.priority.toLowerCase()}`}>
               {goal.priority === 'HIGH' ? 'High' : goal.priority === 'LOW' ? 'Low' : 'Medium'} priority
             </span>
             <span className="goal-tag">{goal.horizon === 'LONG' ? 'Long term' : 'Short term'}</span>
+            <span className="goal-tag plain">by {formatDate(goal.targetDate)}</span>
           </p>
         </div>
         <div className="goal-tools">
@@ -306,43 +374,55 @@ function GoalCard({
           </button>
         </div>
       </div>
-      <Meter
-        label={`${goal.name}: ${goal.percent}% saved`}
-        value={goal.savedPaise}
-        max={goal.targetPaise}
-        color="var(--save)"
-        track="var(--save-soft)"
-      />
-      <div className="goal-amounts">
-        <span>
-          <strong>{formatPaise(goal.savedPaise)}</strong> of {formatPaise(goal.targetPaise)}
-        </span>
-        <span className="muted">{goal.percent}%</span>
-      </div>
-      <p className={goal.status === 'PAST_DUE' ? 'error' : goal.status === 'DONE' ? 'goal-done' : 'muted'}>
-        {planLine(goal)}
-      </p>
-      {goal.fit && goal.fit !== 'FITS' && (
-        <div className={goal.fit === 'STRETCH' ? 'goal-verdict stretch' : 'goal-verdict out'}>
-          <p>
-            <strong>
-              {goal.fit === 'STRETCH'
-                ? 'A stretch.'
-                : crowded
-                  ? 'Out of reach with your other goals.'
-                  : 'Out of reach on your income.'}
-            </strong>{' '}
-            {goal.fit === 'STRETCH'
-              ? `${formatPaise(goal.perCyclePaise - goal.fromSavingsPaise)} a cycle would come out of wants.`
-              : crowded
-                ? 'Goals with higher priority or sooner dates use your savings plan first.'
-                : `It needs ${goal.incomePercent}% of your income each cycle.`}{' '}
-            {realisticLine(goal)}
+
+      <dl className="goal-figures">
+        <div>
+          <dt>Saved</dt>
+          <dd>{formatPaise(goal.savedPaise)}</dd>
+        </div>
+        <div>
+          <dt>Goal</dt>
+          <dd>{formatPaise(goal.targetPaise)}</dd>
+        </div>
+        <div>
+          <dt>{goal.status === 'PAST_DUE' ? 'Still to go' : 'Per cycle'}</dt>
+          <dd>
+            {goal.status === 'DONE'
+              ? '–'
+              : goal.status === 'PAST_DUE'
+                ? formatPaise(goal.remainingPaise)
+                : formatPaise(goal.perCyclePaise)}
+          </dd>
+        </div>
+      </dl>
+
+      <div className={`goal-status ${tone}`}>
+        <p className="goal-status-line">
+          <span className="dot" aria-hidden="true" />
+          <strong>{verdict}</strong>
+          {goal.status === 'ACTIVE' && (
+            <span className="muted">
+              {' '}
+              · {goal.cyclesLeft} {goal.cyclesLeft === 1 ? 'cycle' : 'cycles'} left
+            </span>
+          )}
+        </p>
+        {goal.fit && goal.fit !== 'FITS' && <p className="goal-advice">{realisticLine(goal)}</p>}
+        {goal.status === 'PAST_DUE' && <p className="goal-advice">The date has passed: pick a new one.</p>}
+        {goal.plannedPaise && goal.plannedDate && goal.status !== 'DONE' && (
+          <p className="goal-advice">
+            Your plan: {formatPaise(goal.plannedPaise)} a cycle, so {formatPaise(goal.targetPaise)} by{' '}
+            {formatDate(goal.plannedDate)}.
           </p>
-          {goal.realisticDate && goal.realisticCycles < 24 && goal.realisticDate > goal.targetDate && (
+        )}
+        {goal.fit &&
+          goal.fit !== 'FITS' &&
+          goal.realisticDate &&
+          goal.realisticCycles < 24 &&
+          goal.realisticDate > goal.targetDate && (
             <button
               type="button"
-              className="outline"
+              className="outline small"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -352,6 +432,9 @@ function GoalCard({
                       targetPaise: goal.targetPaise,
                       savedPaise: goal.savedPaise,
                       targetDate: goal.realisticDate!,
+                      priority: goal.priority,
+                      horizon: goal.horizonChosen ? goal.horizon : null,
+                      plannedPaise: goal.plannedPaise,
                     }),
                   `${goal.name} moved to ${formatDate(goal.realisticDate!)}.`,
                 )
@@ -360,17 +443,11 @@ function GoalCard({
               Use {formatDate(goal.realisticDate)}
             </button>
           )}
-        </div>
-      )}
-      {goal.fit === 'FITS' && goal.status === 'ACTIVE' && <p className="goal-done">Fits in your savings plan.</p>}
-      {goal.plannedPaise && goal.plannedDate && goal.status !== 'DONE' && (
-        <p className="muted">
-          Your plan: {formatPaise(goal.plannedPaise)} a cycle, so {formatPaise(goal.targetPaise)} by{' '}
-          {formatDate(goal.plannedDate)}.
-        </p>
-      )}
+      </div>
+
       {confirmDelete ? (
-        <div className="row-actions">
+        <div className="row-actions goal-actions">
+          <span className="muted">Delete {goal.name}?</span>
           <button
             type="button"
             className="danger"
