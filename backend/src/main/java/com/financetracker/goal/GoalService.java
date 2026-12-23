@@ -49,9 +49,27 @@ public class GoalService {
 
     public enum Status { ACTIVE, DONE, PAST_DUE }
 
-    /** A goal with its plan. perCyclePaise is what to put aside each pay cycle from this one on. */
+    /**
+     * Whether the goal is realistic on this income: FITS in the savings plan (after goals due
+     * earlier), a STRETCH (the rest would come out of wants, up to half of them), or OUT_OF_REACH.
+     */
+    public enum Fit { FITS, STRETCH, OUT_OF_REACH }
+
+    /**
+     * A goal with its plan. perCyclePaise is what to put aside each pay cycle from this one on to
+     * make the date. fit, incomePercent (perCyclePaise as a share of income), fromSavingsPaise (what
+     * the savings plan has left for it after goals due earlier) and realisticDate (when it's
+     * reached putting the savings plan into goals in date order; null if never or 50+ years) say
+     * whether that's realistic. All null or 0 for a reached goal.
+     */
     public record GoalView(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate,
-            long remainingPaise, int cyclesLeft, long perCyclePaise, int percent, Status status) {
+            long remainingPaise, int cyclesLeft, long perCyclePaise, int percent, Status status, Fit fit,
+            int incomePercent, long fromSavingsPaise, LocalDate realisticDate, int realisticCycles) {
+
+        GoalView assessed(Fit fit, int incomePercent, long fromSavings, LocalDate realisticDate, int realisticCycles) {
+            return new GoalView(id, name, targetPaise, savedPaise, targetDate, remainingPaise, cyclesLeft,
+                    perCyclePaise, percent, status, fit, incomePercent, fromSavings, realisticDate, realisticCycles);
+        }
     }
 
     /**
@@ -59,7 +77,7 @@ public class GoalService {
      * average saved in the last finished cycles with expenses (null before there are any).
      */
     public record Overview(List<GoalView> goals, long perCyclePaise, long plannedSavingsPaise,
-            Long averageSavedPaise) {
+            Long averageSavedPaise, long incomePaise, long wantsPlanPaise) {
     }
 
     public record Coach(List<String> lines, boolean usedAi) {
@@ -120,11 +138,57 @@ public class GoalService {
     public Overview overview(UUID userId) {
         CycleView current = cycleService.getCurrent(userId);
         int payDay = payDay(userId);
-        List<GoalView> goals = goals(userId).stream().map(g -> view(g, today(), payDay)).toList();
+        List<GoalView> goals = assess(goals(userId).stream().map(g -> view(g, today(), payDay)).toList(),
+                current.incomePaise(), current.savingsPaise(), current.wantsPaise(), today(), payDay);
         long needed = goals.stream().mapToLong(GoalView::perCyclePaise).sum();
         OptionalLong average = averageSaved(userId, current);
         return new Overview(goals, needed, current.savingsPaise(),
-                average.isPresent() ? Long.valueOf(average.getAsLong()) : null);
+                average.isPresent() ? Long.valueOf(average.getAsLong()) : null, current.incomePaise(),
+                current.wantsPaise());
+    }
+
+    // More than this many pay cycles away isn't a date worth showing.
+    static final int MAX_REALISTIC_CYCLES = 600;
+
+    /**
+     * Whether each goal is realistic on this income. The savings plan goes to goals in date order
+     * (the soonest first): a goal FITS if what's left of it covers the goal, is a STRETCH if half
+     * the wants plan would cover the rest, and is OUT_OF_REACH otherwise. Its realistic date is
+     * when it's reached that way: everything left on it and on the goals before it, at the savings
+     * plan a cycle.
+     */
+    static List<GoalView> assess(List<GoalView> goals, long income, long plan, long wantsPlan, LocalDate today,
+            int payDay) {
+        List<GoalView> order = goals.stream()
+                .filter(g -> g.status() != Status.DONE)
+                .sorted(java.util.Comparator.comparing(GoalView::targetDate))
+                .toList();
+        java.util.Map<UUID, GoalView> done = new java.util.HashMap<>();
+        long left = Math.max(0, plan);
+        long before = 0;
+        for (GoalView g : order) {
+            long fromSavings = Math.min(g.perCyclePaise(), left);
+            left -= fromSavings;
+            Fit fit = g.perCyclePaise() <= fromSavings ? Fit.FITS
+                    : g.perCyclePaise() <= fromSavings + wantsPlan / 2 ? Fit.STRETCH
+                    : Fit.OUT_OF_REACH;
+            before += g.remainingPaise();
+            int cycles = plan > 0 ? (int) Math.min(Integer.MAX_VALUE, (before + plan - 1) / plan) : 0;
+            LocalDate realistic = cycles > 0 && cycles <= MAX_REALISTIC_CYCLES ? endOfCycle(today, cycles, payDay) : null;
+            int share = income > 0 ? (int) Math.round(g.perCyclePaise() * 100.0 / income) : 0;
+            done.put(g.id(), g.assessed(fit, share, fromSavings, realistic,
+                    cycles <= MAX_REALISTIC_CYCLES ? cycles : 0));
+        }
+        return goals.stream().map(g -> done.getOrDefault(g.id(), g)).toList();
+    }
+
+    /** The last day of the cycles-th pay cycle from the one containing today (1 = this one). */
+    static LocalDate endOfCycle(LocalDate today, int cycles, int payDay) {
+        CyclePeriod period = CycleCalculator.containing(today, payDay);
+        for (int i = 1; i < cycles; i++) {
+            period = CycleCalculator.nextAfter(period, payDay);
+        }
+        return period.end();
     }
 
     /** The plan for one goal: what's left, split over the pay cycles until its date. */
@@ -137,7 +201,7 @@ public class GoalService {
                 : status == Status.PAST_DUE ? remaining : 0;
         int percent = (int) Math.min(100, g.savedPaise() * 100 / g.targetPaise());
         return new GoalView(g.id(), g.name(), g.targetPaise(), g.savedPaise(), g.targetDate(), remaining,
-                status == Status.ACTIVE ? left : 0, perCycle, percent, status);
+                status == Status.ACTIVE ? left : 0, perCycle, percent, status, null, 0, 0, null, 0);
     }
 
     /** Pay cycles from the one containing today up to the one containing the date (at least 1). */
@@ -164,8 +228,7 @@ public class GoalService {
                 insert into saving_goals (user_id, name, target_paise, saved_paise, target_date)
                 values (?, ?, ?, ?, ?) returning id
                 """, UUID.class, userId, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate());
-        return view(new Goal(id, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate()),
-                today(), payDay(userId));
+        return assessedOne(userId, id);
     }
 
     public GoalView update(UUID userId, UUID id, String name, Long targetPaise, Long savedPaise, LocalDate targetDate) {
@@ -177,7 +240,7 @@ public class GoalService {
         if (changed == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
-        return view(fields, today(), payDay(userId));
+        return assessedOne(userId, id);
     }
 
     /** "Put money aside": adds to what's saved (never past the limit). */
@@ -191,7 +254,14 @@ public class GoalService {
         if (changed == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
-        return view(find(userId, id), today(), payDay(userId));
+        return assessedOne(userId, id);
+    }
+
+    // One goal as overview() shows it: judged together with the person's other goals.
+    private GoalView assessedOne(UUID userId, UUID id) {
+        find(userId, id);
+        return overview(userId).goals().stream().filter(g -> g.id().equals(id)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
     }
 
     public void delete(UUID userId, UUID id) {
@@ -234,25 +304,28 @@ public class GoalService {
     public Coach coach(UUID userId) {
         CycleView current = cycleService.getCurrent(userId);
         int payDay = payDay(userId);
-        List<GoalView> goals = goals(userId).stream()
-                .map(g -> view(g, today(), payDay))
+        List<GoalView> goals = assess(goals(userId).stream().map(g -> view(g, today(), payDay)).toList(),
+                current.incomePaise(), current.savingsPaise(), current.wantsPaise(), today(), payDay).stream()
                 .filter(g -> g.status() != Status.DONE)
+                .sorted(java.util.Comparator.comparing(GoalView::targetDate))
                 .toList();
         if (goals.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, NO_GOALS);
         }
         OptionalLong average = averageSaved(userId, current);
         List<CategorySpend> wants = lastCycleWants(userId, current);
-        List<String> facts = facts(goals, current.savingsPaise(), average, wants);
-        List<String> plain = plainLines(goals, current.savingsPaise(), average, wants);
+        Budget budget = new Budget(current.incomePaise(), current.savingsPaise(), current.wantsPaise());
+        List<String> facts = facts(goals, budget, average, wants);
+        List<String> plain = plainLines(goals, budget, average, wants);
         if (ai.isEnabled() && allowAi(userId)) {
             String system = """
                     You coach a person towards their saving goals in an Indian budgeting app.
                     Write exactly 3 short lines, each under 110 characters, one per line, nothing else.
-                    Use only the facts given. Copy every amount exactly as written; never calculate,
-                    round or invent a number or a date. Be warm and specific: what to put aside each pay
-                    cycle, whether it fits what they've been saving, and which want to trim if it doesn't.
-                    No greetings, no emojis, no bullet points.""";
+                    Use only the facts given. Copy every amount and date exactly as written; never
+                    calculate, round or invent a number or a date. Be honest and realistic: if a goal
+                    is out of reach on this income, say so plainly and suggest its realistic date, a
+                    later deadline or a smaller target; if goals compete, say which to do first. Be
+                    warm and specific. No greetings, no emojis, no bullet points.""";
             Optional<List<String>> written = ai.complete(system, String.join("\n", facts), 300)
                     .flatMap(answer -> CycleSummaryService.checked(answer, facts));
             if (written.isPresent()) {
@@ -262,28 +335,42 @@ public class GoalService {
         return new Coach(plain, false);
     }
 
-    static List<String> facts(List<GoalView> goals, long plan, OptionalLong average, List<CategorySpend> wants) {
+    /** This cycle's income, savings plan and wants plan. */
+    record Budget(long incomePaise, long savingsPaise, long wantsPaise) {
+    }
+
+    static List<String> facts(List<GoalView> goals, Budget b, OptionalLong average, List<CategorySpend> wants) {
         List<String> facts = new ArrayList<>();
+        facts.add("Income this pay cycle: %s. Savings plan: %s. Wants plan: %s.".formatted(
+                rupees(b.incomePaise()), rupees(b.savingsPaise()), rupees(b.wantsPaise())));
         long needed = 0;
         for (GoalView g : goals) {
             needed += g.perCyclePaise();
-            facts.add(g.status() == Status.PAST_DUE
-                    ? "Goal \"%s\": %s target, date %s has passed, %s still to go.".formatted(g.name(),
-                            rupees(g.targetPaise()), g.targetDate().format(DAY), rupees(g.remainingPaise()))
-                    : "Goal \"%s\": %s by %s, %s saved so far, %s to go: %s each pay cycle for %d %s.".formatted(
-                            g.name(), rupees(g.targetPaise()), g.targetDate().format(DAY), rupees(g.savedPaise()),
-                            rupees(g.remainingPaise()), rupees(g.perCyclePaise()), g.cyclesLeft(),
-                            g.cyclesLeft() == 1 ? "cycle" : "cycles"));
+            String onTime = g.status() == Status.PAST_DUE
+                    ? "Its date %s has passed with %s still to go".formatted(g.targetDate().format(DAY),
+                            rupees(g.remainingPaise()))
+                    : "To make %s it needs %s each pay cycle for %d %s, %d%% of income".formatted(
+                            g.targetDate().format(DAY), rupees(g.perCyclePaise()), g.cyclesLeft(),
+                            g.cyclesLeft() == 1 ? "cycle" : "cycles", g.incomePercent());
+            String verdict = switch (g.fit()) {
+                case FITS -> "that fits in the savings plan";
+                case STRETCH -> "that is a stretch: %s of it would have to come out of wants each cycle".formatted(
+                        rupees(g.perCyclePaise() - g.fromSavingsPaise()));
+                case OUT_OF_REACH -> g.perCyclePaise() <= b.savingsPaise() + b.wantsPaise() / 2
+                        ? "that is out of reach together with the goals due before it, which use the savings plan first"
+                        : "that is out of reach on this income";
+                case null -> "";
+            };
+            facts.add("Goal \"%s\": %s target, %s saved, %s to go. %s: %s.%s".formatted(g.name(),
+                    rupees(g.targetPaise()), rupees(g.savedPaise()), rupees(g.remainingPaise()), onTime, verdict,
+                    g.fit() == Fit.FITS ? "" : " " + realistic(g)));
         }
         if (goals.size() > 1) {
-            facts.add("All goals together need %s each pay cycle.".formatted(rupees(needed)));
+            facts.add("All goals together need %s each pay cycle, %d%% of income.".formatted(rupees(needed),
+                    b.incomePaise() > 0 ? Math.round(needed * 100.0 / b.incomePaise()) : 0));
         }
-        facts.add("Savings plan this pay cycle: %s.".formatted(rupees(plan)));
         if (average.isPresent()) {
             facts.add("Actually saved on average in recent finished pay cycles: %s.".formatted(rupees(average.getAsLong())));
-            long gap = needed - average.getAsLong();
-            facts.add(gap > 0 ? "Short by %s each pay cycle compared with what was actually saved.".formatted(rupees(gap))
-                    : "That fits within what was actually saved, with %s to spare.".formatted(rupees(-gap)));
         }
         if (!wants.isEmpty()) {
             facts.add("Biggest wants last pay cycle: " + String.join(", ", wants.stream()
@@ -292,29 +379,70 @@ public class GoalService {
         return List.copyOf(facts);
     }
 
-    static List<String> plainLines(List<GoalView> goals, long plan, OptionalLong average, List<CategorySpend> wants) {
-        long needed = goals.stream().mapToLong(GoalView::perCyclePaise).sum();
-        List<String> lines = new ArrayList<>();
-        if (goals.size() == 1) {
-            GoalView g = goals.getFirst();
-            lines.add(g.status() == Status.PAST_DUE
-                    ? "%s's date has passed with %s to go: pick a new date or put it aside this cycle.".formatted(
-                            g.name(), rupees(g.remainingPaise()))
-                    : "Put aside %s each pay cycle to reach %s by %s.".formatted(rupees(g.perCyclePaise()), g.name(),
-                            g.targetDate().format(DAY)));
-        } else {
-            lines.add("Your goals need %s each pay cycle together.".formatted(rupees(needed)));
+    // "Putting the savings plan into goals in date order, it's reached by 31 Aug 2027 (8 cycles)."
+    private static String realistic(GoalView g) {
+        if (g.realisticDate() == null) {
+            return "At the savings plan it would take more than 50 years.";
         }
-        long base = average.isPresent() ? average.getAsLong() : plan;
-        String what = average.isPresent() ? "you've saved on average lately" : "in your savings plan";
-        long gap = needed - base;
-        lines.add(gap <= 0 ? "That fits within the %s %s.".formatted(rupees(base), what)
-                : "That's %s more than the %s %s.".formatted(rupees(gap), rupees(base), what));
-        if (gap > 0 && !wants.isEmpty()) {
+        int cycles = g.realisticCycles();
+        String span = cycles >= 24 ? "about %d years".formatted(Math.round(cycles / 12.0))
+                : "%d %s".formatted(cycles, cycles == 1 ? "cycle" : "cycles");
+        return "Putting the savings plan into goals in date order, it's reached by %s (%s).".formatted(
+                g.realisticDate().format(DAY), span);
+    }
+
+    static List<String> plainLines(List<GoalView> goals, Budget b, OptionalLong average, List<CategorySpend> wants) {
+        long needed = goals.stream().mapToLong(GoalView::perCyclePaise).sum();
+        GoalView worst = goals.stream().filter(g -> g.fit() == Fit.OUT_OF_REACH).findFirst()
+                .or(() -> goals.stream().filter(g -> g.fit() == Fit.STRETCH).findFirst())
+                .orElse(null);
+        List<String> lines = new ArrayList<>();
+        if (worst == null) {
+            lines.add(goals.size() == 1
+                    ? "Put aside %s each pay cycle to reach %s by %s: it fits in your %s savings plan.".formatted(
+                            rupees(goals.getFirst().perCyclePaise()), goals.getFirst().name(),
+                            goals.getFirst().targetDate().format(DAY), rupees(b.savingsPaise()))
+                    : "Your goals fit in your %s savings plan: %s a pay cycle together.".formatted(
+                            rupees(b.savingsPaise()), rupees(needed)));
+            if (average.isPresent() && needed > average.getAsLong()) {
+                lines.add("That's more than the %s you've actually saved lately, so keep wants in check.".formatted(
+                        rupees(average.getAsLong())));
+            }
+            return List.copyOf(lines);
+        }
+        boolean crowded = worst.perCyclePaise() <= b.savingsPaise() + b.wantsPaise() / 2;
+        if (worst.fit() == Fit.OUT_OF_REACH && crowded && worst.status() != Status.PAST_DUE) {
+            lines.add("%s needs %s a pay cycle, but goals due sooner use most of your %s savings plan.".formatted(
+                    worst.name(), rupees(worst.perCyclePaise()), rupees(b.savingsPaise())));
+        } else if (worst.fit() == Fit.OUT_OF_REACH) {
+            lines.add(worst.status() == Status.PAST_DUE
+                    ? "%s's date has passed with %s to go.".formatted(worst.name(), rupees(worst.remainingPaise()))
+                    : "%s needs %s a pay cycle by %s, %d%% of your %s income: that isn't realistic.".formatted(
+                            worst.name(), rupees(worst.perCyclePaise()), worst.targetDate().format(DAY),
+                            worst.incomePercent(), rupees(b.incomePaise())));
+        } else {
+            lines.add("%s needs %s a pay cycle, more than your savings plan has for it: %s would come out of wants."
+                    .formatted(worst.name(), rupees(worst.perCyclePaise()),
+                            rupees(worst.perCyclePaise() - worst.fromSavingsPaise())));
+        }
+        if (worst.realisticDate() == null) {
+            lines.add("At your %s savings plan it would take more than 50 years: pick a smaller target.".formatted(
+                    rupees(b.savingsPaise())));
+        } else if (worst.realisticCycles() >= 24) {
+            lines.add("At your %s savings plan it's about %d years away (%s): treat it as a long-term goal, or start with a smaller target."
+                    .formatted(rupees(b.savingsPaise()), Math.round(worst.realisticCycles() / 12.0),
+                            worst.realisticDate().format(DAY)));
+        } else {
+            lines.add("At your %s savings plan, with goals in date order, it's realistic by %s: move its date there."
+                    .formatted(rupees(b.savingsPaise()), worst.realisticDate().format(DAY)));
+        }
+        if (worst.fit() == Fit.STRETCH && !wants.isEmpty()) {
             CategorySpend top = wants.getFirst();
-            lines.add("Spending %s less on %s (%s last cycle) would %s.".formatted(
-                    rupees(Math.min(gap, top.spentPaise())), top.name(), rupees(top.spentPaise()),
-                    gap <= top.spentPaise() ? "close the gap" : "get you part of the way"));
+            long gap = worst.perCyclePaise() - worst.fromSavingsPaise();
+            lines.add("Or spend %s less on %s (%s last cycle) to keep the date.".formatted(
+                    rupees(Math.min(gap, top.spentPaise())), top.name(), rupees(top.spentPaise())));
+        } else if (goals.size() > 1 && goals.getFirst() != worst && !crowded) {
+            lines.add("Goals due sooner come first; %s gets what's left after them.".formatted(worst.name()));
         }
         return List.copyOf(lines);
     }

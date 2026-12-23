@@ -66,7 +66,12 @@ class GoalsScreen extends ConsumerWidget {
                   ],
                 ],
                 for (final goal in data.goals) ...[
-                  _GoalCard(goal: goal, onEdit: () => _open(context, ref, goal)),
+                  _GoalCard(
+                    goal: goal,
+                    // Within reach on its own: other goals are what squeeze it.
+                    crowded: goal.perCyclePaise <= data.plannedSavingsPaise + data.wantsPlanPaise ~/ 2,
+                    onEdit: () => _open(context, ref, goal),
+                  ),
                   const SizedBox(height: 12),
                 ],
               ],
@@ -175,9 +180,10 @@ class _CoachState extends ConsumerState<_Coach> {
 }
 
 class _GoalCard extends ConsumerStatefulWidget {
-  const _GoalCard({required this.goal, required this.onEdit});
+  const _GoalCard({required this.goal, required this.crowded, required this.onEdit});
 
   final Goal goal;
+  final bool crowded;
   final VoidCallback onEdit;
 
   @override
@@ -195,8 +201,13 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
     super.dispose();
   }
 
+  // An empty box puts aside the per-cycle amount.
+  int? get _toPutAside => _amount.text.trim().isEmpty
+      ? (widget.goal.perCyclePaise > 0 ? widget.goal.perCyclePaise : null)
+      : parseRupeesToPaise(_amount.text);
+
   Future<void> _putAside() async {
-    final paise = parseRupeesToPaise(_amount.text);
+    final paise = _toPutAside;
     if (paise == null || _busy) return;
     FocusScope.of(context).unfocus();
     setState(() {
@@ -216,6 +227,81 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // "Use 30 Apr 2027": moves the goal's date to when it's realistic.
+  Future<void> _useRealisticDate() async {
+    final g = widget.goal;
+    final date = g.realisticDate;
+    if (date == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(repositoryProvider).updateGoal(g.id, g.name, g.targetPaise, g.savedPaise, date);
+      ref.invalidate(goalsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${g.name} moved to ${formatDate(date)}.')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _realisticLine(Goal g) {
+    final date = g.realisticDate;
+    if (date == null) return 'At your savings plan it would take more than 50 years: try a smaller target.';
+    if (g.realisticCycles >= 24) {
+      return "At your savings plan it's about ${(g.realisticCycles / 12).round()} years away (${formatDate(date)}): "
+          'a long-term goal, or start with a smaller target.';
+    }
+    return "At your savings plan it's realistic by ${formatDate(date)}.";
+  }
+
+  Widget _verdict(BuildContext context, Goal g) {
+    final p = Palette.of(context);
+    final stretch = g.fit == GoalFit.stretch;
+    final title = stretch
+        ? 'A stretch.'
+        : widget.crowded
+            ? 'Out of reach with your other goals.'
+            : 'Out of reach on your income.';
+    final reason = stretch
+        ? '${formatPaiseShort(g.perCyclePaise - g.fromSavingsPaise)} a cycle would come out of wants.'
+        : widget.crowded
+            ? 'Goals due sooner use your savings plan first.'
+            : 'It needs ${g.incomePercent}% of your income each cycle.';
+    final date = g.realisticDate;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: stretch ? p.warnBg : p.dangerSoft,
+        border: stretch ? Border.all(color: p.warnBorder) : null,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
+              TextSpan(text: '$reason ${_realisticLine(g)}'),
+            ]),
+            style: TextStyle(color: stretch ? p.text : p.danger),
+          ),
+          if (date != null && g.realisticCycles < 24 && date.compareTo(g.targetDate) > 0) ...[
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: _busy ? null : _useRealisticDate,
+              child: Text('Use ${formatDate(date)}'),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -250,6 +336,14 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
               style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
           Text(plan, style: TextStyle(color: g.status == GoalStatus.pastDue ? p.danger : p.muted)),
+          if (g.fit == GoalFit.fits && g.status == GoalStatus.active) ...[
+            const SizedBox(height: 4),
+            Text('Fits in your savings plan.', style: TextStyle(color: p.saveText, fontWeight: FontWeight.w600)),
+          ],
+          if (g.fit == GoalFit.stretch || g.fit == GoalFit.outOfReach) ...[
+            const SizedBox(height: 10),
+            _verdict(context, g),
+          ],
           if (g.status != GoalStatus.done) ...[
             const SizedBox(height: 10),
             Row(
@@ -266,8 +360,12 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
                 ),
                 const SizedBox(width: 10),
                 FilledButton(
-                  onPressed: _busy || parseRupeesToPaise(_amount.text) == null ? null : _putAside,
-                  child: Text(_busy ? 'Adding…' : 'Add'),
+                  onPressed: _busy || _toPutAside == null ? null : _putAside,
+                  child: Text(_busy
+                      ? 'Adding…'
+                      : _toPutAside == null
+                          ? 'Put aside'
+                          : 'Put aside ${formatPaiseShort(_toPutAside!)}'),
                 ),
               ],
             ),

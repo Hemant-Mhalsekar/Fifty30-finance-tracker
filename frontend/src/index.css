@@ -1802,6 +1802,30 @@ a.button:active {
   margin: 0 auto;
 }
 
+.add-layout,
+.add-side {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+/* Wide screens use the whole width: Log again and Smart add beside the form. */
+@media (min-width: 1100px) {
+  .add-expense {
+    max-width: 1320px;
+  }
+
+  .add-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .add-expense .quick-repeats {
+    margin-bottom: 0;
+  }
+}
+
 @media (min-width: 1024px) {
   .add-expense {
     padding-top: 1.5rem;
@@ -4513,4 +4537,34 @@ form.goal-add button {
   white-space: normal;
   text-align: left;
   max-width: 100%;
+}
+
+/* Is a goal realistic on this income? */
+.goal-verdict {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 0.75rem;
+  border-radius: 12px;
+  font-size: 0.9375rem;
+}
+
+.goal-verdict p {
+  margin: 0;
+}
+
+.goal-verdict.stretch {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+}
+
+.goal-verdict.out {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.goal-verdict.out button {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: transparent;
 }

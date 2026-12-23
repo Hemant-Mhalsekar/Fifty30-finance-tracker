@@ -59,6 +59,19 @@ public final class PaymentTextParser {
             "\\b(credited|received|refund(?:ed)?|cashback|deposited)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern OTP = Pattern.compile(
             "\\b(otp|one[ -]time password|verification code)\\b", Pattern.CASE_INSENSITIVE);
+    // Words only a bank writes. "Spent" and "paid" alone are not enough: people say "I spent Rs 100".
+    private static final Pattern BANK_WORDS = Pattern.compile(
+            "\\b(debited|debit|withdrawn|purchase|txn|transaction|transferred|trf)\\b", Pattern.CASE_INSENSITIVE);
+    // A UPI app's own notification: "Paid ₹230 to Uber", "₹450 paid to Zomato".
+    private static final Pattern UPI_APP = Pattern.compile(
+            "^\\s*(?:(?:paid|sent)\\s+(?:₹|rs\\.?|inr)\\s*[0-9][0-9,]*(?:\\.[0-9]{1,2})?"
+                    + "|(?:₹|rs\\.?|inr)\\s*[0-9][0-9,]*(?:\\.[0-9]{1,2})?\\s+(?:paid|sent))\\s+to\\s+\\S",
+            Pattern.CASE_INSENSITIVE);
+    // "100 + 250": added up before reading, so "Rs 100 + 250 on Burger King" is one ₹350 expense.
+    private static final Pattern SUM = Pattern.compile(
+            "[0-9][0-9,]*(?:\\.[0-9]{1,2})?(?:\\s*\\+\\s*(?:₹|rs\\.?\\s*)?[0-9][0-9,]*(?:\\.[0-9]{1,2})?)+",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern AND = Pattern.compile("\\s+(?:and|&|plus)\\s+", Pattern.CASE_INSENSITIVE);
     private static final Pattern MESSAGE_HINT = Pattern.compile(
             "\\b(a/c|acct|account|upi|vpa|card|avl|bal|ref)\\b", Pattern.CASE_INSENSITIVE);
 
@@ -87,7 +100,7 @@ public final class PaymentTextParser {
     // These words are dropped only from the start and end, so "Chai and samosa" keeps its "and".
     private static final Pattern LEADING_TALK = Pattern.compile(
             "^(?:(?:ok(?:ay)?|so|um+|uh+|hmm+|well|like|and|also|then|just|i|i've|i'd|i'm|we|we've|my|me|today|yesterday"
-                    + "|have|had|did|took|gave|give|the|some|add|added|adding|pay|paying|spend|spending|buy|buying"
+                    + "|have|had|did|took|gave|give|the|some|to|add|added|adding|pay|paying|spend|spending|buy|buying"
                     + "|put|log|logged|enter|entered)\\s+)+",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern TRAILING_TALK = Pattern.compile(
@@ -119,7 +132,8 @@ public final class PaymentTextParser {
 
     static boolean looksLikeMessage(String text) {
         return AMOUNT_WITH_CURRENCY.matcher(text).find()
-                && (DEBIT.matcher(text).find() || CREDIT.matcher(text).find() || MESSAGE_HINT.matcher(text).find());
+                && (BANK_WORDS.matcher(text).find() || CREDIT.matcher(text).find() || MESSAGE_HINT.matcher(text).find()
+                        || UPI_APP.matcher(text).find());
     }
 
     // ---- bank and UPI messages ----
@@ -213,7 +227,7 @@ public final class PaymentTextParser {
 
     private static Result parseQuickLine(String text, LocalDate today, boolean spoken) {
         List<Item> items = new ArrayList<>();
-        for (String part : text.split("[,;\\n]+")) {
+        for (String part : pieces(addUp(text))) {
             String piece = part.strip();
             if (piece.isEmpty()) {
                 continue;
@@ -284,6 +298,43 @@ public final class PaymentTextParser {
         }
         long paise = rupees * 100;
         return paise <= MAX_PAISE ? paise : null;
+    }
+
+    /** "100 + 250" → "350" (whole sums only; anything unreadable is left as written). */
+    static String addUp(String text) {
+        Matcher m = SUM.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            BigDecimal total = BigDecimal.ZERO;
+            for (String n : m.group().split("\\+")) {
+                String digits = n.replaceAll("(?i)rs\\.?|₹|,|\\s", "");
+                total = total.add(new BigDecimal(digits));
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(total.stripTrailingZeros().toPlainString()));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /**
+     * The items in a line: split on commas, semicolons and new lines, and on "and" when every side
+     * has its own amount ("chai 40 and samosa 30" is two; "chai and samosa 60" is one).
+     */
+    static List<String> pieces(String text) {
+        List<String> out = new ArrayList<>();
+        for (String part : text.split("[,;\\n]+")) {
+            String[] sides = AND.split(part);
+            boolean eachHasAmount = sides.length > 1;
+            for (String side : sides) {
+                eachHasAmount &= side.matches(".*[0-9].*");
+            }
+            if (eachHasAmount) {
+                out.addAll(List.of(sides));
+            } else {
+                out.add(part);
+            }
+        }
+        return out;
     }
 
     // ---- helpers ----

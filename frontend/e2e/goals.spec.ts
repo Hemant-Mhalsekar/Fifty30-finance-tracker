@@ -53,6 +53,21 @@ test('An empty amount puts aside the per-cycle amount', async ({ page, request }
   await expect(page.getByRole('status').filter({ hasText: '₹10,000 put aside for Phone.' })).toBeVisible()
 })
 
+test('A goal too big for the income says so and offers a realistic date', async ({ page, request }) => {
+  // ₹1,00,000 in 2 months on a ₹50,000 salary with a ₹10,000 savings plan.
+  await request.post('http://localhost:8080/api/goals', {
+    data: { name: 'Car', targetPaise: 10_000_000, savedPaise: 0, targetDate: monthsAhead(1) },
+  })
+  await page.goto('/goals')
+  const goal = page.getByRole('article', { name: 'Car' })
+  await expect(goal.getByText('Out of reach on your income.')).toBeVisible()
+  await expect(goal.getByText(/It needs 100% of your income each cycle\./)).toBeVisible()
+  const use = goal.getByRole('button', { name: /^Use / })
+  await use.click()
+  await expect(page.getByRole('status').filter({ hasText: /Car moved to/ })).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Car' }).getByText('Fits in your savings plan.')).toBeVisible()
+})
+
 test('Goals are one tap away from More', async ({ page }) => {
   await page.goto('/more')
   await page.getByRole('link', { name: 'Saving goals' }).click()

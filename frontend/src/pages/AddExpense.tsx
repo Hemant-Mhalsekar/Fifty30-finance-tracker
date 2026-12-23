@@ -93,19 +93,24 @@ export default function AddExpense() {
         </p>
       )}
       {!loadError && !categories && <p className="muted">Loading categories…</p>}
-      {categories && <QuickRepeats repeats={repeats} onLog={logAgain} />}
-      {categories && <SmartAdd categories={categories} />}
       {categories && (
-        <div className="card">
-          <ExpenseForm
-            categories={categories}
-            submitLabel="Save Expense"
-            resetAfterSubmit
-            autoFocus
-            stickyActions
-            onSubmit={save}
-            onCancel={goBack}
-          />
+        // Wide screens: Log again and Smart add on the left, the form on the right.
+        <div className="add-layout">
+          <div className="add-side">
+            <QuickRepeats repeats={repeats} onLog={logAgain} />
+            <SmartAdd categories={categories} />
+          </div>
+          <div className="card add-main">
+            <ExpenseForm
+              categories={categories}
+              submitLabel="Save Expense"
+              resetAfterSubmit
+              autoFocus
+              stickyActions
+              onSubmit={save}
+              onCancel={goBack}
+            />
+          </div>
         </div>
       )}
     </section>
