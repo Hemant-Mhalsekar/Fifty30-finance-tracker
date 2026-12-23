@@ -573,6 +573,10 @@ fieldset.field > legend {
   color: var(--text);
   font-weight: 500;
   font-size: 0.875rem;
+  /* A long chip, like an example question, wraps instead of pushing the page sideways. */
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
 }
 
 .chip:hover {
