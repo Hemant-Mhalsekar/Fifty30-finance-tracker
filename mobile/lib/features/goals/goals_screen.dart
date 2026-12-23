@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -239,7 +241,17 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
       _error = null;
     });
     try {
-      await ref.read(repositoryProvider).updateGoal(g.id, g.name, g.targetPaise, g.savedPaise, date);
+      await ref.read(repositoryProvider).updateGoal(
+          g.id,
+          GoalInput(
+            name: g.name,
+            targetPaise: g.targetPaise,
+            savedPaise: g.savedPaise,
+            targetDate: date,
+            priority: g.priority,
+            horizon: g.horizonChosen ? g.horizon : null,
+            plannedPaise: g.plannedPaise,
+          ));
       ref.invalidate(goalsProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${g.name} moved to ${formatDate(date)}.')));
@@ -258,7 +270,8 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
       return "At your savings plan it's about ${(g.realisticCycles / 12).round()} years away (${formatDate(date)}): "
           'a long-term goal, or start with a smaller target.';
     }
-    return "At your savings plan it's realistic by ${formatDate(date)}.";
+    return 'Extend the deadline to ${formatDate(date)}: at your savings plan it adds up to '
+        '${formatPaiseShort(g.targetPaise)} by then.';
   }
 
   Widget _verdict(BuildContext context, Goal g) {
@@ -272,7 +285,7 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
     final reason = stretch
         ? '${formatPaiseShort(g.perCyclePaise - g.fromSavingsPaise)} a cycle would come out of wants.'
         : widget.crowded
-            ? 'Goals due sooner use your savings plan first.'
+            ? 'Goals with higher priority or sooner dates use your savings plan first.'
             : 'It needs ${g.incomePercent}% of your income each cycle.';
     final date = g.realisticDate;
     return Container(
@@ -326,7 +339,16 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
               IconButton(tooltip: 'Change ${g.name}', icon: const Icon(Icons.edit_outlined), onPressed: widget.onEdit),
             ],
           ),
-          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            children: [
+              _Tag('${g.priority.label} priority',
+                  background: g.priority == GoalPriority.high ? p.dangerSoft : p.surface2,
+                  foreground: g.priority == GoalPriority.high ? p.danger : p.text2),
+              _Tag(g.horizon.label, background: p.surface2, foreground: p.text2),
+            ],
+          ),
+          const SizedBox(height: 8),
           Meter(
             parts: [(share: g.percent / 100, color: p.save)],
             semanticLabel: '${g.name}: ${g.percent}% saved',
@@ -339,6 +361,13 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
           if (g.fit == GoalFit.fits && g.status == GoalStatus.active) ...[
             const SizedBox(height: 4),
             Text('Fits in your savings plan.', style: TextStyle(color: p.saveText, fontWeight: FontWeight.w600)),
+          ],
+          if (g.plannedPaise != null && g.plannedDate != null && g.status != GoalStatus.done) ...[
+            const SizedBox(height: 4),
+            Text(
+                'Your plan: ${formatPaiseShort(g.plannedPaise!)} a cycle, so ${formatPaiseShort(g.targetPaise)} '
+                'by ${formatDate(g.plannedDate!)}.',
+                style: TextStyle(color: p.muted)),
           ],
           if (g.fit == GoalFit.stretch || g.fit == GoalFit.outOfReach) ...[
             const SizedBox(height: 10),
@@ -377,7 +406,23 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
   }
 }
 
-/// Add or change a goal (and delete one).
+/// A small label on a goal: its priority or term.
+class _Tag extends StatelessWidget {
+  const _Tag(this.label, {required this.background, required this.foreground});
+
+  final String label;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(999)),
+        child: Text(label, style: TextStyle(color: foreground, fontSize: 12, fontWeight: FontWeight.w600)),
+      );
+}
+
+/// Add or change a goal (and delete one), with a live check of whether it's realistic.
 class _GoalSheet extends ConsumerStatefulWidget {
   const _GoalSheet({this.goal});
 
@@ -391,10 +436,17 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
   late final _name = TextEditingController(text: widget.goal?.name ?? '');
   late final _target = TextEditingController(text: _rupees(widget.goal?.targetPaise));
   late final _saved = TextEditingController(text: _rupees(widget.goal?.savedPaise));
+  late final _planned = TextEditingController(text: _rupees(widget.goal?.plannedPaise));
   late String? _date = widget.goal?.targetDate;
+  late GoalPriority _priority = widget.goal?.priority ?? GoalPriority.medium;
+  // Null: follow the date.
+  late GoalHorizon? _horizon = widget.goal != null && widget.goal!.horizonChosen ? widget.goal!.horizon : null;
   bool _busy = false;
   bool _confirmDelete = false;
   String? _error;
+  Goal? _check;
+  Timer? _debounce;
+  int _asked = 0;
 
   static String _rupees(int? paise) {
     if (paise == null) return '';
@@ -403,10 +455,53 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _name.dispose();
     _target.dispose();
     _saved.dispose();
+    _planned.dispose();
     super.dispose();
+  }
+
+  GoalHorizon get _autoHorizon =>
+      _date != null && _date!.compareTo(addDays(todayIst(), 365)) > 0 ? GoalHorizon.long : GoalHorizon.short;
+
+  /// The form as a goal, or null while it isn't complete enough to check.
+  GoalInput? get _input {
+    final target = parseRupeesToPaise(_target.text);
+    final saved = _saved.text.trim().isEmpty ? 0 : parseRupeesToPaise(_saved.text);
+    final planned = _planned.text.trim().isEmpty ? null : parseRupeesToPaise(_planned.text);
+    if (target == null || saved == null || (_planned.text.trim().isNotEmpty && planned == null)) return null;
+    if (_date == null && planned == null) return null;
+    return GoalInput(
+      name: _name.text.trim(),
+      targetPaise: target,
+      savedPaise: saved,
+      targetDate: _date,
+      priority: _priority,
+      horizon: _horizon,
+      plannedPaise: planned,
+    );
+  }
+
+  // The live check, a moment after typing stops; an older answer never replaces a newer one.
+  void _changed() {
+    setState(() => _error = null);
+    _debounce?.cancel();
+    final input = _input;
+    if (input == null) {
+      setState(() => _check = null);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 400), () async {
+      final asked = ++_asked;
+      try {
+        final check = await ref.read(repositoryProvider).previewGoal(input, id: widget.goal?.id);
+        if (mounted && asked == _asked) setState(() => _check = check);
+      } on ApiException {
+        if (mounted && asked == _asked) setState(() => _check = null);
+      }
+    });
   }
 
   Future<void> _pickDate() async {
@@ -418,22 +513,22 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
       firstDate: widget.goal == null ? tomorrow : DateTime.utc(2000),
       lastDate: tomorrow.add(const Duration(days: 365 * 30)),
     );
-    if (picked != null) setState(() => _date = isoDate(DateTime.utc(picked.year, picked.month, picked.day)));
+    if (picked != null) {
+      _date = isoDate(DateTime.utc(picked.year, picked.month, picked.day));
+      _changed();
+    }
   }
 
   Future<void> _save() async {
-    final target = parseRupeesToPaise(_target.text);
-    final saved = _saved.text.trim().isEmpty ? 0 : parseRupeesToPaise(_saved.text);
+    final input = _input;
     final problem = _name.text.trim().isEmpty
         ? 'Enter a name'
-        : target == null
+        : parseRupeesToPaise(_target.text) == null
             ? 'Enter the amount you need'
-            : saved == null
-                ? 'Enter what you have saved so far, or leave it empty'
-                : _date == null
-                    ? 'Choose the date you need it by'
-                    : null;
-    if (problem != null || target == null || saved == null || _date == null) {
+            : input == null
+                ? 'Choose the date you need it by, or how much you can put aside each cycle'
+                : null;
+    if (problem != null || input == null) {
       setState(() => _error = problem);
       return;
     }
@@ -445,9 +540,9 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
     try {
       final goal = widget.goal;
       if (goal == null) {
-        await repository.createGoal(_name.text.trim(), target, saved, _date!);
+        await repository.createGoal(input);
       } else {
-        await repository.updateGoal(goal.id, _name.text.trim(), target, saved, _date!);
+        await repository.updateGoal(goal.id, input);
       }
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
@@ -472,10 +567,79 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
     }
   }
 
+  Widget _checkCard(BuildContext context, Goal g) {
+    final p = Palette.of(context);
+    final (bg, fg) = switch (g.fit) {
+      GoalFit.fits => (p.saveSoft, p.saveText),
+      GoalFit.stretch => (p.warnBg, p.text),
+      _ => (p.dangerSoft, p.danger),
+    };
+    final verdict = switch (g.fit) {
+      GoalFit.fits => 'Fits in your savings plan.',
+      GoalFit.stretch =>
+        'A stretch: ${formatPaiseShort(g.perCyclePaise - g.fromSavingsPaise)} a cycle would come out of wants.',
+      _ => 'Not realistic on your income.',
+    };
+    final realistic = g.realisticDate;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                    text: '${formatPaiseShort(g.perCyclePaise)} a cycle by ${formatDate(g.targetDate)} ',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                TextSpan(text: '(${g.incomePercent}% of your income). $verdict'),
+              ]),
+              style: TextStyle(color: fg),
+            ),
+            if (g.plannedPaise != null && g.plannedDate != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                  "At your ${formatPaiseShort(g.plannedPaise!)} a cycle you'll have ${formatPaiseShort(g.targetPaise)} "
+                  'by ${formatDate(g.plannedDate!)}.',
+                  style: TextStyle(color: fg)),
+            ],
+            if (g.fit != GoalFit.fits && realistic != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                  'Extend the deadline to ${formatDate(realistic)}: putting your savings plan into your goals '
+                  '(${g.priority == GoalPriority.high ? 'this one first' : 'higher priority and sooner ones first'}), '
+                  'it adds up to ${formatPaiseShort(g.targetPaise)} by then.',
+                  style: TextStyle(color: fg)),
+              if (realistic.compareTo(g.targetDate) > 0) ...[
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () {
+                    _date = realistic;
+                    _changed();
+                  },
+                  child: Text('Use ${formatDate(realistic)}'),
+                ),
+              ],
+            ],
+            if (g.fit != GoalFit.fits && realistic == null) ...[
+              const SizedBox(height: 6),
+              Text('At your savings plan it would take more than 50 years: try a smaller target.',
+                  style: TextStyle(color: fg)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     final text = Theme.of(context).textTheme;
     final editing = widget.goal != null;
+    final check = _check;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
@@ -491,23 +655,70 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
               textCapitalization: TextCapitalization.sentences,
               decoration: fieldDecoration(context, 'What for?', hint: 'Goa trip'),
             ),
-            TextField(
-              controller: _target,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: fieldDecoration(context, 'Amount you need', prefixText: '₹ '),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _saved,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: fieldDecoration(context, 'Saved so far', prefixText: '₹ ', hint: '0'),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _target,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: fieldDecoration(context, 'Amount you need', prefixText: '₹ '),
+                    onChanged: (_) => _changed(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _saved,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: fieldDecoration(context, 'Saved so far', prefixText: '₹ ', hint: '0'),
+                    onChanged: (_) => _changed(),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _busy ? null : _pickDate,
               icon: const Icon(Icons.event_outlined),
-              label: Text(_date == null ? 'Need it by…' : 'Need it by ${formatDate(_date!)}'),
+              label: Text(_date == null ? 'Need it by… (optional with a plan)' : 'Need it by ${formatDate(_date!)}'),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _planned,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: fieldDecoration(context, 'I can put aside each cycle (optional)',
+                  prefixText: '₹ ', helper: 'Leave the date empty and Fifty30 works out when you\'ll get there.'),
+              onChanged: (_) => _changed(),
+            ),
+            const SizedBox(height: 12),
+            Text('Priority', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            SegmentedButton<GoalPriority>(
+              segments: [for (final pr in GoalPriority.values) ButtonSegment(value: pr, label: Text(pr.label))],
+              selected: {_priority},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) {
+                _priority = v.first;
+                _changed();
+              },
+            ),
+            const SizedBox(height: 12),
+            Text('Term', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            SegmentedButton<GoalHorizon>(
+              segments: [for (final h in GoalHorizon.values) ButtonSegment(value: h, label: Text(h.label))],
+              selected: {_horizon ?? _autoHorizon},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) {
+                _horizon = v.first;
+                _changed();
+              },
+            ),
+            if (_horizon == null) ...[
+              const SizedBox(height: 4),
+              Text('Set from the date: within a year is short term.', style: TextStyle(color: p.muted)),
+            ],
+            if (check != null) ...[const SizedBox(height: 12), _checkCard(context, check)],
             if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
             const SizedBox(height: 16),
             FilledButton(
@@ -518,7 +729,7 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
               const SizedBox(height: 8),
               _confirmDelete
                   ? FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: Palette.of(context).danger),
+                      style: FilledButton.styleFrom(backgroundColor: p.danger),
                       onPressed: _busy ? null : _delete,
                       child: Text('Delete ${widget.goal!.name}'),
                     )

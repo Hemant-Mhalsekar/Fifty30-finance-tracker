@@ -50,17 +50,22 @@ async function fakeSpeech(page: import('@playwright/test').Page, guesses: string
       interimResults = false
       continuous = false
       maxAlternatives = 1
+      // Like Chrome: hears the guesses once, then stays on (silent) until it's stopped.
       start() {
+        const w = window as unknown as { __heardOnce?: boolean }
+        if (w.__heardOnce) return
+        w.__heardOnce = true
         setTimeout(() => {
           const result = Object.assign(
             heard.slice(0, this.maxAlternatives).map((transcript) => ({ transcript })),
             { isFinal: true },
           )
           this.onresult?.({ resultIndex: 0, results: { length: 1, 0: result } })
-          this.onend?.()
         }, 50)
       }
-      stop() {}
+      stop() {
+        setTimeout(() => this.onend?.(), 10)
+      }
     }
     ;(window as unknown as { SpeechRecognition: unknown }).SpeechRecognition = FakeRecognition
   }, guesses)
@@ -71,18 +76,18 @@ test('Speaking picks the guess that kept "for" over "254 groceries"', async ({ p
   await page.goto('/add')
   await page.getByRole('button', { name: 'Speak' }).click()
   await expect(page.getByRole('textbox', { name: 'Text to read' })).toHaveValue('groceries 250 for apples')
-  await expect(page.getByLabel('Amount 1')).toHaveValue('250')
+  await expect(page.getByLabel('Amount 1')).toHaveValue('250', { timeout: 10_000 })
 })
 
 test('A spoken amount that may hide a "for" offers both amounts to choose from', async ({ page }) => {
   await fakeSpeech(page, ['groceries 254 apples'])
   await page.goto('/add')
   await page.getByRole('button', { name: 'Speak' }).click()
-  await expect(page.getByLabel('Amount 1')).toHaveValue('254')
+  await expect(page.getByLabel('Amount 1')).toHaveValue('254', { timeout: 10_000 })
   const choice = page.getByRole('group', { name: 'Which amount did you say for expense 1?' })
   await expect(choice.getByRole('button', { name: '₹254.00' })).toHaveAttribute('aria-pressed', 'true')
   await choice.getByRole('button', { name: '₹250.00' }).click()
-  await expect(page.getByLabel('Amount 1')).toHaveValue('250')
+  await expect(page.getByLabel('Amount 1')).toHaveValue('250', { timeout: 10_000 })
   await expect(choice.getByRole('button', { name: '₹250.00' })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -105,4 +110,18 @@ test('A photo of a bill becomes a draft to check', async ({ page }) => {
   await expect(page.getByLabel('Description 1')).toHaveValue('Toit Brewpub')
   await expect(page.getByLabel('Amount 1')).toHaveValue('1240.50')
   await expect(page.getByText('Read with AI: check it before saving.')).toBeVisible()
+})
+
+test('Listening goes on through a pause and stops on Stop', async ({ page }) => {
+  await fakeSpeech(page, ['chai 40'])
+  await page.goto('/add')
+  await page.getByRole('button', { name: 'Speak' }).click()
+  const stop = page.getByRole('button', { name: 'Stop' })
+  await expect(stop).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Text to read' })).toHaveValue('chai 40')
+  // Still listening after the words: a pause doesn't end it.
+  await page.waitForTimeout(1000)
+  await expect(stop).toBeVisible()
+  await stop.click()
+  await expect(page.getByLabel('Amount 1')).toHaveValue('40')
 })

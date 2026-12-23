@@ -55,6 +55,12 @@ public class GoalService {
      */
     public enum Fit { FITS, STRETCH, OUT_OF_REACH }
 
+    /** Which goals get the savings plan first (then the sooner date). */
+    public enum Priority { HIGH, MEDIUM, LOW }
+
+    /** Short term (within a year) or long term; worked out from the date unless the person chose. */
+    public enum Horizon { SHORT, LONG }
+
     /**
      * A goal with its plan. perCyclePaise is what to put aside each pay cycle from this one on to
      * make the date. fit, incomePercent (perCyclePaise as a share of income), fromSavingsPaise (what
@@ -64,11 +70,13 @@ public class GoalService {
      */
     public record GoalView(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate,
             long remainingPaise, int cyclesLeft, long perCyclePaise, int percent, Status status, Fit fit,
-            int incomePercent, long fromSavingsPaise, LocalDate realisticDate, int realisticCycles) {
+            int incomePercent, long fromSavingsPaise, LocalDate realisticDate, int realisticCycles,
+            Priority priority, Horizon horizon, boolean horizonChosen, Long plannedPaise, LocalDate plannedDate) {
 
         GoalView assessed(Fit fit, int incomePercent, long fromSavings, LocalDate realisticDate, int realisticCycles) {
             return new GoalView(id, name, targetPaise, savedPaise, targetDate, remainingPaise, cyclesLeft,
-                    perCyclePaise, percent, status, fit, incomePercent, fromSavings, realisticDate, realisticCycles);
+                    perCyclePaise, percent, status, fit, incomePercent, fromSavings, realisticDate, realisticCycles,
+                    priority, horizon, horizonChosen, plannedPaise, plannedDate);
         }
     }
 
@@ -83,7 +91,17 @@ public class GoalService {
     public record Coach(List<String> lines, boolean usedAi) {
     }
 
-    record Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate) {
+    record Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate, Priority priority,
+            Horizon horizon, Long plannedPaise) {
+
+        Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate) {
+            this(id, name, targetPaise, savedPaise, targetDate, Priority.MEDIUM, null, null);
+        }
+    }
+
+    /** What a form sends. targetDate may be left out when plannedPaise is given. */
+    public record Fields(String name, Long targetPaise, Long savedPaise, LocalDate targetDate, String priority,
+            String horizon, Long plannedPaise) {
     }
 
     public static final int MAX_GOALS = 10;
@@ -97,7 +115,11 @@ public class GoalService {
     public static final String NAME_LENGTH = "Name must be at most 60 characters";
     public static final String TARGET_RANGE = "Target must be between ₹0.01 and ₹10,00,00,000";
     public static final String SAVED_RANGE = "Saved so far must be between ₹0 and ₹10,00,00,000";
-    public static final String DATE_REQUIRED = "Target date is required";
+    public static final String DATE_REQUIRED = "Choose a date, or how much you can put aside each cycle";
+    public static final String PLANNED_RANGE = "Each cycle must be between ₹0.01 and ₹10,00,00,000";
+    public static final String PLAN_TOO_SLOW = "At that amount it would take more than 30 years";
+    public static final String PRIORITY_VALUES = "Priority must be HIGH, MEDIUM or LOW";
+    public static final String HORIZON_VALUES = "Term must be SHORT or LONG";
     public static final String DATE_FUTURE = "Target date must be after today";
     public static final String DATE_TOO_FAR = "Target date must be within 30 years";
     public static final String AMOUNT_RANGE = "Amount must be between ₹0.01 and ₹10,00,00,000";
@@ -147,6 +169,11 @@ public class GoalService {
                 current.wantsPaise());
     }
 
+    /** The order the savings plan goes to goals: higher priority first, then the sooner date. */
+    static final java.util.Comparator<GoalView> FIRST = java.util.Comparator
+            .comparing((GoalView g) -> g.priority() == null ? Priority.MEDIUM : g.priority())
+            .thenComparing(GoalView::targetDate);
+
     // More than this many pay cycles away isn't a date worth showing.
     static final int MAX_REALISTIC_CYCLES = 600;
 
@@ -161,7 +188,7 @@ public class GoalService {
             int payDay) {
         List<GoalView> order = goals.stream()
                 .filter(g -> g.status() != Status.DONE)
-                .sorted(java.util.Comparator.comparing(GoalView::targetDate))
+                .sorted(FIRST)
                 .toList();
         java.util.Map<UUID, GoalView> done = new java.util.HashMap<>();
         long left = Math.max(0, plan);
@@ -200,8 +227,16 @@ public class GoalService {
         long perCycle = status == Status.ACTIVE ? ((remaining + left - 1) / left + 99) / 100 * 100
                 : status == Status.PAST_DUE ? remaining : 0;
         int percent = (int) Math.min(100, g.savedPaise() * 100 / g.targetPaise());
+        Horizon horizon = g.horizon() != null ? g.horizon()
+                : g.targetDate().isAfter(today.plusYears(1)) ? Horizon.LONG : Horizon.SHORT;
+        LocalDate planned = null;
+        if (g.plannedPaise() != null && remaining > 0) {
+            long cycles = (remaining + g.plannedPaise() - 1) / g.plannedPaise();
+            planned = cycles <= MAX_REALISTIC_CYCLES ? endOfCycle(today, (int) cycles, payDay) : null;
+        }
         return new GoalView(g.id(), g.name(), g.targetPaise(), g.savedPaise(), g.targetDate(), remaining,
-                status == Status.ACTIVE ? left : 0, perCycle, percent, status, null, 0, 0, null, 0);
+                status == Status.ACTIVE ? left : 0, perCycle, percent, status, null, 0, 0, null, 0,
+                g.priority(), horizon, g.horizon() != null, g.plannedPaise(), planned);
     }
 
     /** Pay cycles from the one containing today up to the one containing the date (at least 1). */
@@ -217,30 +252,55 @@ public class GoalService {
 
     // ---- changing ----
 
-    public GoalView create(UUID userId, String name, Long targetPaise, Long savedPaise, LocalDate targetDate) {
+    public GoalView create(UUID userId, Fields f) {
         cycleService.getCurrent(userId);
-        Goal fields = validate(null, name, targetPaise, savedPaise, targetDate);
+        Goal fields = validate(userId, null, f);
         Integer count = jdbc.queryForObject("select count(*) from saving_goals where user_id = ?", Integer.class, userId);
         if (count != null && count >= MAX_GOALS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, LIMIT);
         }
         UUID id = jdbc.queryForObject("""
-                insert into saving_goals (user_id, name, target_paise, saved_paise, target_date)
-                values (?, ?, ?, ?, ?) returning id
-                """, UUID.class, userId, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate());
+                insert into saving_goals (user_id, name, target_paise, saved_paise, target_date, priority, horizon,
+                                          planned_paise)
+                values (?, ?, ?, ?, ?, ?, ?, ?) returning id
+                """, UUID.class, userId, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(),
+                fields.priority().name(), fields.horizon() == null ? null : fields.horizon().name(), fields.plannedPaise());
         return assessedOne(userId, id);
     }
 
-    public GoalView update(UUID userId, UUID id, String name, Long targetPaise, Long savedPaise, LocalDate targetDate) {
-        Goal fields = validate(id, name, targetPaise, savedPaise, targetDate);
+    public GoalView update(UUID userId, UUID id, Fields f) {
+        Goal fields = validate(userId, id, f);
         int changed = jdbc.update("""
-                update saving_goals set name = ?, target_paise = ?, saved_paise = ?, target_date = ?
+                update saving_goals set name = ?, target_paise = ?, saved_paise = ?, target_date = ?, priority = ?,
+                       horizon = ?, planned_paise = ?
                 where id = ? and user_id = ?
-                """, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(), id, userId);
+                """, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(),
+                fields.priority().name(), fields.horizon() == null ? null : fields.horizon().name(), fields.plannedPaise(),
+                id, userId);
         if (changed == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         return assessedOne(userId, id);
+    }
+
+    /**
+     * The form's live check: the goal as it would be, judged together with the person's other
+     * goals (without the one being edited, if id is given). Nothing is saved.
+     */
+    public GoalView preview(UUID userId, UUID id, Fields f) {
+        CycleView current = cycleService.getCurrent(userId);
+        int payDay = payDay(userId);
+        Goal draft = validate(userId, id, f);
+        UUID draftId = id != null ? id : new UUID(0, 0);
+        Goal asIs = new Goal(draftId, draft.name(), draft.targetPaise(), draft.savedPaise(), draft.targetDate(),
+                draft.priority(), draft.horizon(), draft.plannedPaise());
+        List<GoalView> all = new ArrayList<>(goals(userId).stream()
+                .filter(g -> !g.id().equals(draftId))
+                .map(g -> view(g, today(), payDay))
+                .toList());
+        all.add(view(asIs, today(), payDay));
+        return assess(all, current.incomePaise(), current.savingsPaise(), current.wantsPaise(), today(), payDay)
+                .stream().filter(g -> g.id().equals(draftId)).findFirst().orElseThrow();
     }
 
     /** "Put money aside": adds to what's saved (never past the limit). */
@@ -270,23 +330,42 @@ public class GoalService {
         }
     }
 
-    private Goal validate(UUID id, String name, Long targetPaise, Long savedPaise, LocalDate targetDate) {
-        String n = name == null ? "" : name.strip().replaceAll("\\s+", " ");
+    private Goal validate(UUID userId, UUID id, Fields f) {
+        String n = f.name() == null ? "" : f.name().strip().replaceAll("\\s+", " ");
         if (n.isEmpty()) {
             throw bad(NAME_REQUIRED);
         }
         if (n.length() > MAX_NAME) {
             throw bad(NAME_LENGTH);
         }
+        Long targetPaise = f.targetPaise();
         if (targetPaise == null || targetPaise < 1 || targetPaise > MAX_PAISE) {
             throw bad(TARGET_RANGE);
         }
-        long saved = savedPaise == null ? 0 : savedPaise;
+        long saved = f.savedPaise() == null ? 0 : f.savedPaise();
         if (saved < 0 || saved > MAX_PAISE) {
             throw bad(SAVED_RANGE);
         }
+        Long planned = f.plannedPaise();
+        if (planned != null && (planned < 1 || planned > MAX_PAISE)) {
+            throw bad(PLANNED_RANGE);
+        }
+        Priority priority = parse(Priority.class, f.priority(), Priority.MEDIUM, PRIORITY_VALUES);
+        Horizon horizon = parse(Horizon.class, f.horizon(), null, HORIZON_VALUES);
+        LocalDate targetDate = f.targetDate();
         if (targetDate == null) {
-            throw bad(DATE_REQUIRED);
+            if (planned == null) {
+                throw bad(DATE_REQUIRED);
+            }
+            // No date: when it's reached at the planned amount (at least tomorrow).
+            long cycles = Math.max(1, (Math.max(0, targetPaise - saved) + planned - 1) / planned);
+            if (cycles > 12L * MAX_YEARS) {
+                throw bad(PLAN_TOO_SLOW);
+            }
+            targetDate = endOfCycle(today(), (int) cycles, payDay(userId));
+            if (!targetDate.isAfter(today())) {
+                targetDate = today().plusDays(1);
+            }
         }
         // A new goal needs a future date; an old one may keep a date that has passed.
         if (id == null && !targetDate.isAfter(today())) {
@@ -295,7 +374,18 @@ public class GoalService {
         if (targetDate.isAfter(today().plusYears(MAX_YEARS))) {
             throw bad(DATE_TOO_FAR);
         }
-        return new Goal(id, n, targetPaise, saved, targetDate);
+        return new Goal(id, n, targetPaise, saved, targetDate, priority, horizon, planned);
+    }
+
+    private static <E extends Enum<E>> E parse(Class<E> type, String value, E fallback, String message) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Enum.valueOf(type, value.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw bad(message);
+        }
     }
 
     // ---- the coach ----
@@ -307,7 +397,7 @@ public class GoalService {
         List<GoalView> goals = assess(goals(userId).stream().map(g -> view(g, today(), payDay)).toList(),
                 current.incomePaise(), current.savingsPaise(), current.wantsPaise(), today(), payDay).stream()
                 .filter(g -> g.status() != Status.DONE)
-                .sorted(java.util.Comparator.comparing(GoalView::targetDate))
+                .sorted(FIRST)
                 .toList();
         if (goals.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, NO_GOALS);
@@ -379,7 +469,7 @@ public class GoalService {
         return List.copyOf(facts);
     }
 
-    // "Putting the savings plan into goals in date order, it's reached by 31 Aug 2027 (8 cycles)."
+    // "Putting the savings plan into goals by priority and date, it's reached by 31 Aug 2027 (8 cycles)."
     private static String realistic(GoalView g) {
         if (g.realisticDate() == null) {
             return "At the savings plan it would take more than 50 years.";
@@ -387,7 +477,7 @@ public class GoalService {
         int cycles = g.realisticCycles();
         String span = cycles >= 24 ? "about %d years".formatted(Math.round(cycles / 12.0))
                 : "%d %s".formatted(cycles, cycles == 1 ? "cycle" : "cycles");
-        return "Putting the savings plan into goals in date order, it's reached by %s (%s).".formatted(
+        return "Putting the savings plan into goals by priority and date, it's reached by %s (%s).".formatted(
                 g.realisticDate().format(DAY), span);
     }
 
@@ -412,7 +502,7 @@ public class GoalService {
         }
         boolean crowded = worst.perCyclePaise() <= b.savingsPaise() + b.wantsPaise() / 2;
         if (worst.fit() == Fit.OUT_OF_REACH && crowded && worst.status() != Status.PAST_DUE) {
-            lines.add("%s needs %s a pay cycle, but goals due sooner use most of your %s savings plan.".formatted(
+            lines.add("%s needs %s a pay cycle, but goals with higher priority or sooner dates use most of your %s savings plan.".formatted(
                     worst.name(), rupees(worst.perCyclePaise()), rupees(b.savingsPaise())));
         } else if (worst.fit() == Fit.OUT_OF_REACH) {
             lines.add(worst.status() == Status.PAST_DUE
@@ -433,8 +523,8 @@ public class GoalService {
                     .formatted(rupees(b.savingsPaise()), Math.round(worst.realisticCycles() / 12.0),
                             worst.realisticDate().format(DAY)));
         } else {
-            lines.add("At your %s savings plan, with goals in date order, it's realistic by %s: move its date there."
-                    .formatted(rupees(b.savingsPaise()), worst.realisticDate().format(DAY)));
+            lines.add("Extend the deadline to %s: at your %s savings plan, with higher-priority and sooner goals first, it adds up to %s by then."
+                    .formatted(worst.realisticDate().format(DAY), rupees(b.savingsPaise()), rupees(worst.targetPaise())));
         }
         if (worst.fit() == Fit.STRETCH && !wants.isEmpty()) {
             CategorySpend top = wants.getFirst();
@@ -442,7 +532,7 @@ public class GoalService {
             lines.add("Or spend %s less on %s (%s last cycle) to keep the date.".formatted(
                     rupees(Math.min(gap, top.spentPaise())), top.name(), rupees(top.spentPaise())));
         } else if (goals.size() > 1 && goals.getFirst() != worst && !crowded) {
-            lines.add("Goals due sooner come first; %s gets what's left after them.".formatted(worst.name()));
+            lines.add("Goals with higher priority or sooner dates come first; %s gets what's left after them.".formatted(worst.name()));
         }
         return List.copyOf(lines);
     }
@@ -451,22 +541,27 @@ public class GoalService {
 
     private List<Goal> goals(UUID userId) {
         return jdbc.query("""
-                select id, name, target_paise, saved_paise, target_date from saving_goals
-                where user_id = ? order by target_date, created_at
+                select id, name, target_paise, saved_paise, target_date, priority, horizon, planned_paise
+                from saving_goals where user_id = ? order by target_date, created_at
                 """, GoalService::goal, userId);
     }
 
     private Goal find(UUID userId, UUID id) {
         return jdbc.query("""
-                select id, name, target_paise, saved_paise, target_date from saving_goals
-                where id = ? and user_id = ?
+                select id, name, target_paise, saved_paise, target_date, priority, horizon, planned_paise
+                from saving_goals where id = ? and user_id = ?
                 """, GoalService::goal, id, userId).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
     }
 
     private static Goal goal(ResultSet rs, int row) throws SQLException {
+        String horizon = rs.getString("horizon");
+        long planned = rs.getLong("planned_paise");
+        Long plannedPaise = rs.wasNull() ? null : planned;
         return new Goal(rs.getObject("id", UUID.class), rs.getString("name"), rs.getLong("target_paise"),
-                rs.getLong("saved_paise"), rs.getObject("target_date", LocalDate.class));
+                rs.getLong("saved_paise"), rs.getObject("target_date", LocalDate.class),
+                Priority.valueOf(rs.getString("priority")), horizon == null ? null : Horizon.valueOf(horizon),
+                plannedPaise);
     }
 
     private OptionalLong averageSaved(UUID userId, CycleView current) {

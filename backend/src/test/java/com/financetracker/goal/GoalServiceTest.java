@@ -84,8 +84,8 @@ class GoalServiceTest {
         List<String> lines = GoalService.plainLines(List.of(bla, phone), BUDGET, OptionalLong.empty(), List.of());
         assertEquals(List.of(
                 "Phone needs ₹20,000 a pay cycle by 31 Jan 2027, 80% of your ₹25,000 income: that isn't realistic.",
-                "At your ₹5,000 savings plan, with goals in date order, it's realistic by 31 Aug 2027: move its date there.",
-                "Goals due sooner come first; Phone gets what's left after them."), lines);
+                "Extend the deadline to 31 Aug 2027: at your ₹5,000 savings plan, with higher-priority and sooner goals first, it adds up to ₹40,000 by then.",
+                "Goals with higher priority or sooner dates come first; Phone gets what's left after them."), lines);
     }
 
     @Test
@@ -109,7 +109,7 @@ class GoalServiceTest {
                 420_000, 12));
         assertEquals(List.of(
                 "Goa trip needs ₹6,000 a pay cycle, more than your savings plan has for it: ₹1,000 would come out of wants.",
-                "At your ₹5,000 savings plan, with goals in date order, it's realistic by 31 Jul 2027: move its date there.",
+                "Extend the deadline to 31 Jul 2027: at your ₹5,000 savings plan, with higher-priority and sooner goals first, it adds up to ₹36,000 by then.",
                 "Or spend ₹1,000 less on Dining (₹4,200 last cycle) to keep the date."),
                 GoalService.plainLines(List.of(trip), BUDGET, OptionalLong.empty(), wants));
 
@@ -118,5 +118,34 @@ class GoalServiceTest {
         assertEquals(List.of(
                 "Put aside ₹1,000 each pay cycle to reach Shoes by 31 May 2027: it fits in your ₹5,000 savings plan."),
                 GoalService.plainLines(List.of(small), BUDGET, OptionalLong.empty(), wants));
+    }
+
+    @Test
+    void aHighPriorityGoalGetsTheSavingsPlanBeforeASoonerOne() {
+        GoalService.Goal soon = named("Shoes", 400_000, LocalDate.of(2027, 1, 31));
+        GoalService.Goal laptop = new GoalService.Goal(UUID.randomUUID(), "Laptop", 3_000_000, 0,
+                LocalDate.of(2027, 5, 31), GoalService.Priority.HIGH, null, null);
+        List<GoalView> goals = assessed(soon, laptop);
+        // The laptop (₹5,000 a cycle) takes the whole ₹5,000 plan; the shoes (₹2,000) come out of wants.
+        assertEquals(500_000, goals.get(1).fromSavingsPaise());
+        assertEquals(GoalService.Fit.FITS, goals.get(1).fit());
+        assertEquals(0, goals.get(0).fromSavingsPaise());
+        assertEquals(GoalService.Fit.STRETCH, goals.get(0).fit());
+    }
+
+    @Test
+    void theTermFollowsTheDateUnlessChosenAndAPlanGivesADate() {
+        assertEquals(GoalService.Horizon.SHORT, GoalService.view(named("Trip", 100_000, LocalDate.of(2027, 6, 1)), TODAY, 1).horizon());
+        GoalView car = GoalService.view(named("Car", 100_000, LocalDate.of(2028, 6, 1)), TODAY, 1);
+        assertEquals(GoalService.Horizon.LONG, car.horizon());
+        assertEquals(false, car.horizonChosen());
+        GoalView chosen = GoalService.view(new GoalService.Goal(UUID.randomUUID(), "Fund", 100_000, 0,
+                LocalDate.of(2027, 6, 1), GoalService.Priority.LOW, GoalService.Horizon.LONG, null), TODAY, 1);
+        assertEquals(GoalService.Horizon.LONG, chosen.horizon());
+        assertEquals(true, chosen.horizonChosen());
+        // ₹40,000 at ₹3,000 a cycle: 14 cycles from December, so the end of January 2028.
+        GoalView planned = GoalService.view(new GoalService.Goal(UUID.randomUUID(), "Phone", 4_000_000, 0,
+                LocalDate.of(2028, 6, 1), GoalService.Priority.MEDIUM, null, 300_000L), TODAY, 1);
+        assertEquals(LocalDate.of(2028, 1, 31), planned.plannedDate());
     }
 }

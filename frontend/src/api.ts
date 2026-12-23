@@ -525,7 +525,17 @@ export type GoalView = {
   /** When it's reached putting the savings plan into goals in date order; null if 50+ years. */
   realisticDate: string | null
   realisticCycles: number
+  priority: GoalPriority
+  /** Short or long term: chosen (horizonChosen) or from the date (within a year is short). */
+  horizon: GoalHorizon
+  horizonChosen: boolean
+  /** What the person plans to put aside each cycle, and when that reaches the target. */
+  plannedPaise: number | null
+  plannedDate: string | null
 }
+
+export type GoalPriority = 'HIGH' | 'MEDIUM' | 'LOW'
+export type GoalHorizon = 'SHORT' | 'LONG'
 
 /** Every goal, what they need together each cycle, the savings plan and the average actually saved. */
 export type GoalsOverview = {
@@ -537,7 +547,16 @@ export type GoalsOverview = {
   wantsPlanPaise: number
 }
 
-export type GoalInput = { name: string; targetPaise: number; savedPaise: number; targetDate: string }
+/** targetDate may be left out when plannedPaise is given; horizon left out follows the date. */
+export type GoalInput = {
+  name: string
+  targetPaise: number
+  savedPaise: number
+  targetDate?: string | null
+  priority?: GoalPriority
+  horizon?: GoalHorizon | null
+  plannedPaise?: number | null
+}
 
 export type GoalCoach = { lines: string[]; usedAi: boolean }
 
@@ -551,6 +570,11 @@ export function createGoal(input: GoalInput): Promise<GoalView> {
 
 export function updateGoal(id: string, input: GoalInput): Promise<GoalView> {
   return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}`, 'PUT', input)
+}
+
+/** The form's live check: the goal as it would be, judged with the others. Nothing is saved. */
+export function previewGoal(input: Partial<GoalInput> & { id?: string }): Promise<GoalView> {
+  return sendJson<GoalView>('/api/goals/preview', 'POST', input)
 }
 
 /** "Put aside": adds to what's saved so far. */

@@ -757,6 +757,33 @@ enum GoalStatus { active, done, pastDue }
 /// Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach.
 enum GoalFit { fits, stretch, outOfReach }
 
+/// Which goals get the savings plan first (then the sooner date).
+enum GoalPriority {
+  high('HIGH', 'High'),
+  medium('MEDIUM', 'Medium'),
+  low('LOW', 'Low');
+
+  const GoalPriority(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  static GoalPriority parse(Object? value) => values.firstWhere((p) => p.apiName == value, orElse: () => medium);
+}
+
+/// Short or long term (within a year is short, unless the person chose).
+enum GoalHorizon {
+  short('SHORT', 'Short term'),
+  long('LONG', 'Long term');
+
+  const GoalHorizon(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  static GoalHorizon parse(Object? value) => value == 'LONG' ? long : short;
+}
+
 /// A saving goal with its plan: [perCyclePaise] is what to put aside each pay cycle from this one on.
 class Goal {
   const Goal({
@@ -775,6 +802,11 @@ class Goal {
     this.fromSavingsPaise = 0,
     this.realisticDate,
     this.realisticCycles = 0,
+    this.priority = GoalPriority.medium,
+    this.horizon = GoalHorizon.short,
+    this.horizonChosen = false,
+    this.plannedPaise,
+    this.plannedDate,
   });
 
   factory Goal.fromJson(Map<String, dynamic> json) => Goal(
@@ -802,6 +834,11 @@ class Goal {
         fromSavingsPaise: json['fromSavingsPaise'] == null ? 0 : _int(json['fromSavingsPaise']),
         realisticDate: json['realisticDate'] as String?,
         realisticCycles: json['realisticCycles'] == null ? 0 : _int(json['realisticCycles']),
+        priority: GoalPriority.parse(json['priority']),
+        horizon: GoalHorizon.parse(json['horizon']),
+        horizonChosen: json['horizonChosen'] as bool? ?? false,
+        plannedPaise: json['plannedPaise'] == null ? null : _int(json['plannedPaise']),
+        plannedDate: json['plannedDate'] as String?,
       );
 
   final String id;
@@ -827,6 +864,45 @@ class Goal {
   /// When it's reached putting the savings plan into goals in date order; null if 50+ years.
   final String? realisticDate;
   final int realisticCycles;
+  final GoalPriority priority;
+  final GoalHorizon horizon;
+  final bool horizonChosen;
+
+  /// What the person plans to put aside each cycle, and when that reaches the target.
+  final int? plannedPaise;
+  final String? plannedDate;
+}
+
+/// What the goal form sends. [targetDate] may be null when [plannedPaise] is given; a null
+/// [horizon] follows the date.
+class GoalInput {
+  const GoalInput({
+    required this.name,
+    required this.targetPaise,
+    required this.savedPaise,
+    this.targetDate,
+    this.priority = GoalPriority.medium,
+    this.horizon,
+    this.plannedPaise,
+  });
+
+  final String name;
+  final int targetPaise;
+  final int savedPaise;
+  final String? targetDate;
+  final GoalPriority priority;
+  final GoalHorizon? horizon;
+  final int? plannedPaise;
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'targetPaise': targetPaise,
+        'savedPaise': savedPaise,
+        'targetDate': ?targetDate,
+        'priority': priority.apiName,
+        'horizon': ?horizon?.apiName,
+        'plannedPaise': ?plannedPaise,
+      };
 }
 
 /// Every goal, what they need together each pay cycle, the savings plan, and the average actually

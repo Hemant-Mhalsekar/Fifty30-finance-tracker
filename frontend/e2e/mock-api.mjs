@@ -633,21 +633,53 @@ function handle(req, res, body) {
       perCyclePaise: status === 'ACTIVE' ? Math.ceil(remaining / left / 100) * 100 : status === 'PAST_DUE' ? remaining : 0,
       percent: Math.min(100, Math.floor((g.savedPaise * 100) / g.targetPaise)),
       status,
+      priority: g.priority ?? 'MEDIUM',
+      horizon: g.horizon ?? (g.targetDate > addDays(today(), 365) ? 'LONG' : 'SHORT'),
+      horizonChosen: Boolean(g.horizon),
+      plannedPaise: g.plannedPaise ?? null,
+      plannedDate: g.plannedPaise ? monthEnd(Math.ceil(remaining / g.plannedPaise)) : null,
     }
   }
+  // The last day of the n-th month from this one (1 = this month), like the end of a pay cycle.
+  function monthEnd(n) {
+    const [y, m] = today().split('-').map(Number)
+    return new Date(Date.UTC(y, m - 1 + n, 0)).toISOString().slice(0, 10)
+  }
+  const RANK = { HIGH: 0, MEDIUM: 1, LOW: 2 }
   const goalFields = (b) => {
     const name = String(b.name ?? '').trim()
     if (!name) return 'Name is required'
     if (!(b.targetPaise >= 1)) return 'Target must be between ₹0.01 and ₹10,00,00,000'
-    if (!b.targetDate) return 'Target date is required'
+    if (!b.targetDate && !b.plannedPaise) return 'Choose a date, or how much you can put aside each cycle'
     return null
   }
+  // Without a date, the plan sets it.
+  const goalFrom = (b, id) => ({
+    id,
+    name: String(b.name).trim(),
+    targetPaise: b.targetPaise,
+    savedPaise: b.savedPaise ?? 0,
+    targetDate: b.targetDate || monthEnd(Math.ceil((b.targetPaise - (b.savedPaise ?? 0)) / b.plannedPaise)),
+    priority: b.priority ?? 'MEDIUM',
+    horizon: b.horizon ?? null,
+    plannedPaise: b.plannedPaise ?? null,
+  })
+  if (path === '/api/goals/preview' && method === 'POST') {
+    const draft = { ...body, name: body.name || 'This goal' }
+    const problem = goalFields(draft)
+    if (problem) return fail(res, 400, problem)
+    const goal = goalFrom(draft, body.id ?? 'preview')
+    const views = assessGoals([...state.goals.filter((g) => g.id !== goal.id), goal])
+    return send(res, 200, views.find((g) => g.id === goal.id))
+  }
   // Like the server's assess(): the savings plan goes to the soonest goal first.
-  const assessGoals = () => {
+  function assessGoals(goals = state.goals) {
     const cycle = currentCycle()
     const plan = cycle.savingsPaise
-    const views = state.goals.map(goalView)
-    const order = views.filter((g) => g.status !== 'DONE').sort((a, b) => a.targetDate.localeCompare(b.targetDate))
+    const views = goals.map(goalView)
+    const order = views
+      .filter((g) => g.status !== 'DONE')
+      .sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.targetDate.localeCompare(b.targetDate))
     let left = plan
     let before = 0
     for (const g of order) {
@@ -658,10 +690,8 @@ function handle(req, res, body) {
       g.incomePercent = Math.round((g.perCyclePaise * 100) / cycle.salaryPaise)
       before += g.remainingPaise
       const cycles = Math.ceil(before / plan)
-      const [y, m] = today().split('-').map(Number)
-      const end = new Date(Date.UTC(y, m - 1 + cycles, 0))
       g.realisticCycles = cycles
-      g.realisticDate = end.toISOString().slice(0, 10)
+      g.realisticDate = monthEnd(cycles)
     }
     for (const g of views) {
       if (g.status === 'DONE') Object.assign(g, { fit: null, fromSavingsPaise: 0, incomePercent: 0, realisticDate: null, realisticCycles: 0 })
@@ -682,15 +712,9 @@ function handle(req, res, body) {
   if (path === '/api/goals' && method === 'POST') {
     const problem = goalFields(body)
     if (problem) return fail(res, 400, problem)
-    const goal = {
-      id: state.id('g'),
-      name: body.name.trim(),
-      targetPaise: body.targetPaise,
-      savedPaise: body.savedPaise ?? 0,
-      targetDate: body.targetDate,
-    }
+    const goal = goalFrom(body, state.id('g'))
     state.goals.push(goal)
-    return send(res, 201, goalView(goal))
+    return send(res, 201, assessGoals().find((g) => g.id === goal.id))
   }
   if (path === '/api/goals/coach') {
     const goals = state.goals.map(goalView).filter((g) => g.status !== 'DONE')
@@ -712,8 +736,8 @@ function handle(req, res, body) {
     if (method === 'PUT') {
       const problem = goalFields(body)
       if (problem) return fail(res, 400, problem)
-      Object.assign(goal, { name: body.name.trim(), targetPaise: body.targetPaise, savedPaise: body.savedPaise ?? 0, targetDate: body.targetDate })
-      return send(res, 200, goalView(goal))
+      Object.assign(goal, goalFrom(body, goal.id))
+      return send(res, 200, assessGoals().find((g) => g.id === goal.id))
     }
     if (method === 'DELETE') {
       state.goals = state.goals.filter((g) => g !== goal)

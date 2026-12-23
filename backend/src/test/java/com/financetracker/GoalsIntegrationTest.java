@@ -76,7 +76,35 @@ class GoalsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.usedAi").value(false))
                 // ₹5,000 a cycle on a ₹10,000 income with a ₹2,000 savings plan: said plainly, with a date that works.
                 .andExpect(jsonPath("$.lines[0]").value(Matchers.containsString("50% of your ₹10,000 income: that isn't realistic.")))
-                .andExpect(jsonPath("$.lines[1]").value(Matchers.startsWith("At your ₹2,000 savings plan")));
+                .andExpect(jsonPath("$.lines[1]").value(Matchers.startsWith("Extend the deadline to ")));
+
+        // The form's live check: nothing is saved, and the goal being changed isn't counted twice.
+        mockMvc.perform(post("/api/goals/preview")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\": \"" + id + "\", \"targetPaise\": 4000000, \"savedPaise\": 1000000,"
+                                + " \"targetDate\": \"" + date + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("This goal"))
+                .andExpect(jsonPath("$.perCyclePaise").value(500_000))
+                .andExpect(jsonPath("$.fit").value("OUT_OF_REACH"));
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$.goals.length()").value(1));
+
+        // No date, but a plan: ₹10,000 at ₹2,000 a cycle sets the date 5 cycles out.
+        mockMvc.perform(post("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Bike service\", \"targetPaise\": 1000000, \"plannedPaise\": 200000,"
+                                + " \"priority\": \"high\", \"horizon\": \"SHORT\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andExpect(jsonPath("$.horizon").value("SHORT"))
+                .andExpect(jsonPath("$.horizonChosen").value(true))
+                .andExpect(jsonPath("$.plannedPaise").value(200_000))
+                .andExpect(jsonPath("$.targetDate").value(Matchers.notNullValue()))
+                // The high-priority goal gets the savings plan first.
+                .andExpect(jsonPath("$.fit").value("FITS"));
 
         // The checks.
         for (var bad : Map.of(
@@ -84,7 +112,10 @@ class GoalsIntegrationTest extends AbstractIntegrationTest {
                 body("Car", 0L, 0L, date), GoalService.TARGET_RANGE,
                 body("Car", 100L, -1L, date), GoalService.SAVED_RANGE,
                 body("Car", 100L, 0L, LocalDate.now(clock)), GoalService.DATE_FUTURE,
-                body("Car", 100L, 0L, LocalDate.now(clock).plusYears(31)), GoalService.DATE_TOO_FAR).entrySet()) {
+                body("Car", 100L, 0L, LocalDate.now(clock).plusYears(31)), GoalService.DATE_TOO_FAR,
+                "{\"name\": \"Car\", \"targetPaise\": 100}", GoalService.DATE_REQUIRED,
+                "{\"name\": \"Car\", \"targetPaise\": 100, \"plannedPaise\": 10, \"priority\": \"URGENT\"}",
+                GoalService.PRIORITY_VALUES).entrySet()) {
             mockMvc.perform(post("/api/goals")
                             .header(HttpHeaders.AUTHORIZATION, bearer(token))
                             .contentType(MediaType.APPLICATION_JSON)
