@@ -126,6 +126,27 @@ class FinanceRepository {
   Future<AskResult> ask(String question) async =>
       AskResult.fromJson(await _api.post('/api/ask', {'question': question}) as Map<String, dynamic>);
 
+  /// The report's own sentences (1 to 10) reworded by the AI into 2 or 3 lines; no lines when AI is off
+  /// or its answer had a number that isn't in the facts.
+  Future<({List<String> lines, bool usedAi})> reportInsights(List<String> facts) async {
+    final json = await _api.post('/api/reports/insights', {'facts': facts}) as Map<String, dynamic>;
+    return (
+      lines: [for (final l in json['lines'] as List<dynamic>) l as String],
+      usedAi: json['usedAi'] as bool? ?? false,
+    );
+  }
+
+  /// Every expense in a date range (up to 1,000), newest first.
+  Future<List<Expense>> allExpenses(String from, String to) async {
+    final items = <Expense>[];
+    for (var page = 0; page < 10; page++) {
+      final result = await expenses(page: page, size: 100, filter: ExpenseFilter(from: from, to: to));
+      items.addAll(result.items);
+      if (page + 1 >= result.totalPages) break;
+    }
+    return items;
+  }
+
   /// The last finished cycle in a few lines.
   Future<CycleSummary> lastCycleSummary() async =>
       CycleSummary.fromJson(await _api.get('/api/reports/last-cycle-summary') as Map<String, dynamic>);

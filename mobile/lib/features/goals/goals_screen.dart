@@ -10,6 +10,7 @@ import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/appear.dart';
 import '../../widgets/meter.dart';
 
 /// Saving goals: "Goa trip, ₹40,000 by May". Fifty30 works out what to put aside each pay cycle and
@@ -67,7 +68,7 @@ class GoalsScreen extends ConsumerWidget {
                     const SizedBox(height: 12),
                   ],
                 ],
-                for (final goal in data.goals) ...[
+                for (final goal in inPlanOrder(data.goals)) ...[
                   _GoalCard(
                     goal: goal,
                     // Within reach on its own: other goals are what squeeze it.
@@ -85,6 +86,18 @@ class GoalsScreen extends ConsumerWidget {
   }
 }
 
+/// The order the savings plan goes to goals: high priority first, then the sooner date; reached ones last.
+List<Goal> inPlanOrder(List<Goal> goals) {
+  int rank(GoalPriority p) => GoalPriority.values.indexOf(p);
+  return [...goals]..sort((a, b) {
+      final done = (a.status == GoalStatus.done ? 1 : 0) - (b.status == GoalStatus.done ? 1 : 0);
+      if (done != 0) return done;
+      final priority = rank(a.priority) - rank(b.priority);
+      if (priority != 0) return priority;
+      return a.targetDate.compareTo(b.targetDate);
+    });
+}
+
 class _Overview extends StatelessWidget {
   const _Overview({required this.data});
 
@@ -95,20 +108,71 @@ class _Overview extends StatelessWidget {
     final p = Palette.of(context);
     final text = Theme.of(context).textTheme;
     final base = data.averageSavedPaise ?? data.plannedSavingsPaise;
+    final gap = data.perCyclePaise - base;
+    final against = data.averageSavedPaise != null ? "what you've saved lately" : 'your savings plan';
+    final saved = data.goals.fold<int>(0, (t, g) => t + (g.savedPaise < g.targetPaise ? g.savedPaise : g.targetPaise));
+    final target = data.goals.fold<int>(0, (t, g) => t + g.targetPaise);
+    final reached = data.goals.where((g) => g.status == GoalStatus.done).length;
+    // The bar is the larger of the two: what fits in the plan is green, the rest red.
+    final scale = [data.perCyclePaise, base, 1].reduce((a, b) => a > b ? a : b);
+    final fits = (data.perCyclePaise < base ? data.perCyclePaise : base) / scale;
+    final big = text.headlineSmall?.copyWith(fontWeight: FontWeight.w800);
+    Widget label(String s) => Text(s.toUpperCase(),
+        style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.5));
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Your goals need each pay cycle', style: TextStyle(color: p.muted)),
-          Text(formatPaiseShort(data.perCyclePaise),
-              style: text.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800, color: data.perCyclePaise > base ? p.danger : null)),
+          label('This pay cycle'),
+          const SizedBox(height: 4),
+          Text.rich(TextSpan(children: [
+            TextSpan(text: formatPaiseShort(data.perCyclePaise), style: big),
+            TextSpan(text: '  needed', style: TextStyle(color: p.muted)),
+          ])),
+          const SizedBox(height: 8),
+          Meter(
+            parts: [(share: fits, color: p.save), if (gap > 0) (share: gap / scale, color: p.danger)],
+            height: 10,
+            semanticLabel: 'Goals need ${formatPaiseShort(data.perCyclePaise)} against ${formatPaiseShort(base)}',
+          ),
+          const SizedBox(height: 6),
           Text(
             [
               'Savings plan ${formatPaiseShort(data.plannedSavingsPaise)}',
-              if (data.averageSavedPaise case final avg?) 'saved on average lately ${formatPaiseShort(avg)}',
+              if (data.averageSavedPaise case final avg?) 'saved lately ${formatPaiseShort(avg)}',
             ].join(' · '),
-            style: TextStyle(color: p.muted),
+            style: TextStyle(color: p.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 16),
+          label('All goals'),
+          const SizedBox(height: 4),
+          Text.rich(TextSpan(children: [
+            TextSpan(text: formatPaiseShort(saved), style: big),
+            TextSpan(text: '  of ${formatPaiseShort(target)}', style: TextStyle(color: p.muted)),
+          ])),
+          const SizedBox(height: 8),
+          Meter(
+            parts: [(share: target > 0 ? saved / target : 0.0, color: p.save)],
+            height: 10,
+            semanticLabel: 'Saved across all goals: ${formatPaiseShort(saved)} of ${formatPaiseShort(target)}',
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${data.goals.length} ${data.goals.length == 1 ? 'goal' : 'goals'}${reached > 0 ? ', $reached reached' : ''}',
+            style: TextStyle(color: p.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: gap > 0 ? p.dangerSoft : p.saveSoft, borderRadius: BorderRadius.circular(12)),
+            child: Text(
+              gap > 0
+                  ? '${formatPaiseShort(gap)} more than $against each cycle'
+                      '${data.incomePaise > 0 ? ': your goals need ${(data.perCyclePaise * 100 / data.incomePaise).round()}% of your ${formatPaiseShort(data.incomePaise)} income' : ''}.'
+                  : 'Your goals fit in $against, with ${formatPaiseShort(-gap)} to spare each cycle.',
+              style: TextStyle(color: gap > 0 ? p.danger : p.saveText, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),
@@ -274,114 +338,154 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
         '${formatPaiseShort(g.targetPaise)} by then.';
   }
 
-  Widget _verdict(BuildContext context, Goal g) {
-    final p = Palette.of(context);
-    final stretch = g.fit == GoalFit.stretch;
-    final title = stretch
-        ? 'A stretch.'
-        : widget.crowded
-            ? 'Out of reach with your other goals.'
-            : 'Out of reach on your income.';
-    final reason = stretch
-        ? '${formatPaiseShort(g.perCyclePaise - g.fromSavingsPaise)} a cycle would come out of wants.'
-        : widget.crowded
-            ? 'Goals with higher priority or sooner dates use your savings plan first.'
-            : 'It needs ${g.incomePercent}% of your income each cycle.';
-    final date = g.realisticDate;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: stretch ? p.warnBg : p.dangerSoft,
-        border: stretch ? Border.all(color: p.warnBorder) : null,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text.rich(
-            TextSpan(children: [
-              TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
-              TextSpan(text: '$reason ${_realisticLine(g)}'),
-            ]),
-            style: TextStyle(color: stretch ? p.text : p.danger),
-          ),
-          if (date != null && g.realisticCycles < 24 && date.compareTo(g.targetDate) > 0) ...[
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: _busy ? null : _useRealisticDate,
-              child: Text('Use ${formatDate(date)}'),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final text = Theme.of(context).textTheme;
     final g = widget.goal;
-    final plan = switch (g.status) {
-      GoalStatus.done => 'Reached. Well done!',
-      GoalStatus.pastDue => 'The date has passed with ${formatPaiseShort(g.remainingPaise)} to go.',
-      GoalStatus.active =>
-        'Put aside ${formatPaiseShort(g.perCyclePaise)} each pay cycle (${g.cyclesLeft} ${g.cyclesLeft == 1 ? 'cycle' : 'cycles'} left).',
-    };
+    final done = g.status == GoalStatus.done;
+    final (Color bg, Color fg, Color dot) = done || g.fit == GoalFit.fits
+        ? (p.saveSoft, p.saveText, p.save)
+        : g.fit == GoalFit.stretch
+            ? (p.warnBg, p.text, p.warnBorder)
+            : g.fit == GoalFit.outOfReach
+                ? (p.dangerSoft, p.danger, p.danger)
+                : (p.surface2, p.text, p.muted);
+    final verdict = done
+        ? 'Reached. Well done!'
+        : switch (g.fit) {
+            GoalFit.fits => 'Fits in your savings plan',
+            GoalFit.stretch => 'A stretch: ${formatPaiseShort(g.perCyclePaise - g.fromSavingsPaise)} a cycle from wants',
+            GoalFit.outOfReach => widget.crowded
+                ? 'Out of reach with your other goals'
+                : 'Out of reach: ${g.incomePercent}% of your income',
+            null => g.status == GoalStatus.pastDue ? 'The date has passed' : 'On its way',
+          };
+    final date = g.realisticDate;
+    final offerDate = g.fit != null &&
+        g.fit != GoalFit.fits &&
+        date != null &&
+        g.realisticCycles < 24 &&
+        date.compareTo(g.targetDate) > 0;
+    Widget figure(String label, String value) => Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label.toUpperCase(),
+                  style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+              const SizedBox(height: 2),
+              Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            ],
+          ),
+        );
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(child: Text(g.name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-              Text('by ${formatDate(g.targetDate)}', style: TextStyle(color: p.muted)),
+              _Ring(percent: g.percent, done: done, label: '${g.name}: ${g.percent}% saved'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(g.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _Tag('${g.priority.label} priority',
+                            background: g.priority == GoalPriority.high ? p.dangerSoft : p.surface2,
+                            foreground: g.priority == GoalPriority.high ? p.danger : p.text2),
+                        _Tag(g.horizon.label, background: p.surface2, foreground: p.text2),
+                        Text('by ${formatDate(g.targetDate)}', style: TextStyle(color: p.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
               IconButton(tooltip: 'Change ${g.name}', icon: const Icon(Icons.edit_outlined), onPressed: widget.onEdit),
             ],
           ),
-          Wrap(
-            spacing: 6,
+          const SizedBox(height: 14),
+          Row(
             children: [
-              _Tag('${g.priority.label} priority',
-                  background: g.priority == GoalPriority.high ? p.dangerSoft : p.surface2,
-                  foreground: g.priority == GoalPriority.high ? p.danger : p.text2),
-              _Tag(g.horizon.label, background: p.surface2, foreground: p.text2),
+              figure('Saved', formatPaiseShort(g.savedPaise)),
+              figure('Goal', formatPaiseShort(g.targetPaise)),
+              figure(
+                g.status == GoalStatus.pastDue ? 'Still to go' : 'Per cycle',
+                done
+                    ? '–'
+                    : formatPaiseShort(g.status == GoalStatus.pastDue ? g.remainingPaise : g.perCyclePaise),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
-          Meter(
-            parts: [(share: g.percent / 100, color: p.save)],
-            semanticLabel: '${g.name}: ${g.percent}% saved',
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(children: [
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                      ),
+                    ),
+                    TextSpan(text: verdict, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (g.status == GoalStatus.active)
+                      TextSpan(text: ' · ${g.cyclesLeft} ${g.cyclesLeft == 1 ? 'cycle' : 'cycles'} left'),
+                  ]),
+                  style: TextStyle(color: fg),
+                ),
+                if (g.fit != null && g.fit != GoalFit.fits && !done) ...[
+                  const SizedBox(height: 4),
+                  Text(_realisticLine(g), style: TextStyle(color: fg)),
+                ],
+                if (g.status == GoalStatus.pastDue) ...[
+                  const SizedBox(height: 4),
+                  Text('The date has passed: pick a new one.', style: TextStyle(color: fg)),
+                ],
+                if (g.plannedPaise != null && g.plannedDate != null && !done) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Your plan: ${formatPaiseShort(g.plannedPaise!)} a cycle, so ${formatPaiseShort(g.targetPaise)} '
+                    'by ${formatDate(g.plannedDate!)}.',
+                    style: TextStyle(color: fg),
+                  ),
+                ],
+                if (offerDate) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _useRealisticDate,
+                    style: OutlinedButton.styleFrom(backgroundColor: p.surface),
+                    child: Text('Use ${formatDate(date)}'),
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
-          Text('${formatPaiseShort(g.savedPaise)} of ${formatPaiseShort(g.targetPaise)} · ${g.percent}%',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 2),
-          Text(plan, style: TextStyle(color: g.status == GoalStatus.pastDue ? p.danger : p.muted)),
-          if (g.fit == GoalFit.fits && g.status == GoalStatus.active) ...[
-            const SizedBox(height: 4),
-            Text('Fits in your savings plan.', style: TextStyle(color: p.saveText, fontWeight: FontWeight.w600)),
-          ],
-          if (g.plannedPaise != null && g.plannedDate != null && g.status != GoalStatus.done) ...[
-            const SizedBox(height: 4),
-            Text(
-                'Your plan: ${formatPaiseShort(g.plannedPaise!)} a cycle, so ${formatPaiseShort(g.targetPaise)} '
-                'by ${formatDate(g.plannedDate!)}.',
-                style: TextStyle(color: p.muted)),
-          ],
-          if (g.fit == GoalFit.stretch || g.fit == GoalFit.outOfReach) ...[
-            const SizedBox(height: 10),
-            _verdict(context, g),
-          ],
-          if (g.status != GoalStatus.done) ...[
-            const SizedBox(height: 10),
+          if (!done) ...[
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _amount,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: fieldDecoration(context, 'Put aside',
+                    decoration: fieldDecoration(context, 'Amount',
                         prefixText: '₹ ', hint: '${(g.perCyclePaise / 100).ceil()}'),
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _putAside(),
@@ -401,6 +505,47 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
           ],
           if (_error != null) ...[const SizedBox(height: 8), ErrorText(_error!)],
         ],
+      ),
+    );
+  }
+}
+
+/// A ring with the share saved, filling from empty the first time it's shown.
+class _Ring extends StatelessWidget {
+  const _Ring({required this.percent, required this.done, required this.label});
+
+  final int percent;
+  final bool done;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 52,
+        height: 52,
+        child: FillIn(
+          builder: (context, t) => Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox.expand(
+                child: CircularProgressIndicator(
+                  value: (percent.clamp(0, 100) / 100) * t,
+                  strokeWidth: 5,
+                  backgroundColor: p.saveSoft,
+                  color: p.save,
+                  strokeCap: StrokeCap.round,
+                ),
+              ),
+              done
+                  ? Icon(Icons.check, size: 20, color: p.save)
+                  : Text('$percent%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
       ),
     );
   }

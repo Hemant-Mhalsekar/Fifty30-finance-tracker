@@ -9,6 +9,12 @@ describe('cycleDays', () => {
     { date: '2026-11-03', type: 'WANT' as const, spentPaise: 200 },
   ]
 
+  it('starts the even pace with big one-off payments, then spreads the rest', () => {
+    // ₹1,00,000 budget over 10 days with ₹40,000 rent up front: ₹46,000 by day 1, ₹52,000 by day 2.
+    const { days } = cycleDays([], '2026-11-01', '2026-11-10', '2026-11-02', 10_000_000, 4_000_000)
+    expect(days.map((d) => d.pacePaise)).toEqual([4_600_000, 5_200_000])
+  })
+
   it('fills empty days, keeps a running total of needs and wants, and stops at today', () => {
     const { days, totalDays } = cycleDays(daily, '2026-11-01', '2026-11-10', '2026-11-04', 10_000)
     expect(totalDays).toBe(10)

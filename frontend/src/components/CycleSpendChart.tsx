@@ -24,20 +24,31 @@ const HEIGHT = TOP + MAIN_H + STRIP_GAP + STRIP_H + AXIS_H
  * budget (a straight line to the full budget on the last day). Above the line = spending faster
  * than the plan. Underneath, each day's needs and wants as small bars on their own scale.
  */
-export default function CycleSpendChart({ report, isCurrent }: { report: CycleReport; isCurrent: boolean }) {
+export default function CycleSpendChart({
+  report,
+  isCurrent,
+  upFrontPaise = 0,
+}: {
+  report: CycleReport
+  isCurrent: boolean
+  // Big one-off payments (like rent): the even pace starts with them, then spreads the rest.
+  upFrontPaise?: number
+}) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [active, setActive] = useState<number | null>(null)
 
   const { cycle } = report
   const budget = report.needs.allocatedPaise + report.wants.allocatedPaise
-  const { days, totalDays } = cycleDays(report.daily, cycle.periodStart, cycle.periodEnd, todayIst(), budget)
+  const { days, totalDays } = cycleDays(report.daily, cycle.periodStart, cycle.periodEnd, todayIst(), budget, upFrontPaise)
   const last = days.at(-1)
 
   const head = (
     <div className="chart-head">
       <div>
         <h2>Spending trend</h2>
-        <p className="muted">Needs + wants so far vs an even pace</p>
+        <p className="muted">
+          Needs + wants so far vs an even pace{upFrontPaise > 0 ? ', with big one-off payments like rent counted up front' : ''}
+        </p>
       </div>
       {last && <PaceStatus spent={last.runningPaise} pace={last.pacePaise} budget={budget} isCurrent={isCurrent} />}
     </div>
