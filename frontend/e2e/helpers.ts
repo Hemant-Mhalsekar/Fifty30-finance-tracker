@@ -14,3 +14,10 @@ export async function openMoreDetails(page: Page) {
   const details = page.locator('details.more-details')
   if (!(await details.evaluate((d: HTMLDetailsElement) => d.open))) await details.locator(':scope > summary').click()
 }
+
+/** Waits until every animation on the page has finished, so sizes and positions are final. */
+export async function settled(page: import('@playwright/test').Page) {
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+  )
+}

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import 'appear.dart';
 
 /// A rounded bar filled in one or more colours, each a share (0..1) of the whole width.
 class Meter extends StatelessWidget {
@@ -12,11 +13,16 @@ class Meter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Fills from empty the first time it is shown.
+    return FillIn(builder: (context, t) => _bar(context, t));
+  }
+
+  Widget _bar(BuildContext context, double t) {
     final p = Palette.of(context);
     var used = 0.0;
     final children = <Widget>[];
     for (final part in parts) {
-      final share = part.share.clamp(0.0, 1.0 - used);
+      final share = (part.share * t).clamp(0.0, 1.0 - used);
       used += share;
       if (share > 0) {
         children.add(Expanded(flex: (share * 1000).round(), child: Container(color: part.color)));

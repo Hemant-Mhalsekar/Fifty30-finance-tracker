@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import 'appear.dart';
 
 /// The website's card: white (dark grey in dark mode), 20px corners, a hairline border.
 class AppCard extends StatelessWidget {
@@ -14,11 +15,14 @@ class AppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     // A Material (not a coloured box), so list rows inside show their tap ripple on the card.
-    return Material(
-      color: color ?? p.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.border)),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(width: double.infinity, child: Padding(padding: padding, child: child)),
+    // It fades in the first time it is shown.
+    return Appear(
+      child: Material(
+        color: color ?? p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.border)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(width: double.infinity, child: Padding(padding: padding, child: child)),
+      ),
     );
   }
 }

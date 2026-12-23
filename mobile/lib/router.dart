@@ -21,6 +21,7 @@ import 'features/shell/app_shell.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/start/start_screen.dart';
 import 'state/session.dart';
+import 'widgets/appear.dart';
 
 const _publicPaths = {'/login', '/register'};
 
@@ -54,14 +55,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
         routes: [
-          GoRoute(path: '/', pageBuilder: (context, state) => const NoTransitionPage(child: DashboardScreen())),
+          GoRoute(path: '/', pageBuilder: (context, state) => tabPage(child: const DashboardScreen())),
           GoRoute(
             path: '/expenses',
             pageBuilder: (context, state) {
               final q = state.uri.queryParameters;
               final linked = q.containsKey('categoryId') || q.containsKey('from') || q.containsKey('type') ||
                   q.containsKey('q');
-              return NoTransitionPage(
+              return tabPage(
                 // A new link opens a fresh list with its filter.
                 key: ValueKey(state.uri.toString()),
                 child: ExpensesScreen(
@@ -81,7 +82,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/reports',
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => tabPage(
               key: ValueKey(state.uri.toString()),
               child: ReportsScreen(
                 key: ValueKey(state.uri.toString()),
@@ -90,7 +91,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ),
           ),
-          GoRoute(path: '/more', pageBuilder: (context, state) => const NoTransitionPage(child: MoreScreen())),
+          GoRoute(path: '/more', pageBuilder: (context, state) => tabPage(child: const MoreScreen())),
         ],
       ),
       GoRoute(path: '/add', builder: (context, state) => const AddExpenseScreen()),

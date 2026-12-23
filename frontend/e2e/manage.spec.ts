@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openMoreDetails, resetApi } from './helpers'
+import { openMoreDetails, resetApi, settled } from './helpers'
 
 test.beforeEach(async ({ request }) => {
   await resetApi(request)
@@ -221,6 +221,7 @@ test('every control on a phone is at least 44px tall and fields are at least 16p
   ]) {
     await page.goto(path)
     await expect(page.locator('main h1').first()).toBeVisible()
+    await settled(page)
     const problems = await page.$$eval('button, a, select, input, summary', (elements) =>
       elements
         .filter((e) => {
@@ -267,6 +268,8 @@ test('appearance: a Light or Dark choice overrides the device and survives a rel
 test('wide screens use columns instead of one narrow column', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
+  await expect(page.getByRole('article', { name: 'Savings' })).toBeVisible()
+  await settled(page)
   // Needs, wants and savings side by side.
   const needs = (await page.getByRole('article', { name: 'Needs' }).boundingBox())!
   const savings = (await page.getByRole('article', { name: 'Savings' }).boundingBox())!
@@ -274,6 +277,8 @@ test('wide screens use columns instead of one narrow column', async ({ page }) =
   expect(savings.x).toBeGreaterThan(needs.x + needs.width)
 
   await page.goto('/categories')
+  await expect(page.locator('.category-grid > .card').nth(1)).toBeVisible()
+  await settled(page)
   const groups = page.locator('.category-grid > .card')
   const first = (await groups.nth(0).boundingBox())!
   const second = (await groups.nth(1).boundingBox())!
@@ -282,6 +287,7 @@ test('wide screens use columns instead of one narrow column', async ({ page }) =
   await page.goto('/recurring')
   // The form is open in its own column without tapping anything.
   await expect(page.getByRole('heading', { name: 'New recurring expense' })).toBeVisible()
+  await settled(page)
 
   // A 1024px laptop window already gets two columns: form left, "How it works" beside it, top-aligned.
   await page.setViewportSize({ width: 1024, height: 800 })
