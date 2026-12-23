@@ -1,5 +1,6 @@
 import 'package:fifty30/core/report_facts.dart';
 import 'package:fifty30/data/models.dart';
+import 'package:fifty30/widgets/spend_trend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The same cases as the website's reportFacts.test.ts, so the two stay in step.
@@ -116,5 +117,29 @@ void main() {
       expense('c', 500, BudgetType.need),
     ]);
     expect(top.map((e) => e.id), ['c', 'a']);
+  });
+
+  test('the trend keeps a running total and starts the even pace with big one-off payments', () {
+    final r = CycleReport(
+      cycle: report(1, 31, 0, 0, []).cycle,
+      daysTotal: 31,
+      daysElapsed: 3,
+      daysRemaining: 28,
+      needs: const BudgetLine(allocatedPaise: 1500000, spentPaise: 1200000, remainingPaise: 300000, overspent: false),
+      wants: const BudgetLine(allocatedPaise: 500000, spentPaise: 10000, remainingPaise: 490000, overspent: false),
+      plannedSavingsPaise: 500000,
+      savedPaise: 0,
+      investedPaise: 0,
+      expenseCount: 2,
+      daily: const [
+        DailySpend(date: '2026-12-01', type: BudgetType.need, spentPaise: 1200000),
+        DailySpend(date: '2026-12-03', type: BudgetType.want, spentPaise: 10000),
+        DailySpend(date: '2026-12-03', type: BudgetType.investment, spentPaise: 99999),
+      ],
+    );
+    final days = trendDays(r, '2026-12-03', upFrontPaise: 1200000);
+    expect(days.map((d) => d.runningPaise), [1200000, 1200000, 1210000]);
+    // ₹12,000 up front, then ₹8,000 spread over 31 days: about ₹258 a day.
+    expect(days.map((d) => d.pacePaise), [1225800, 1251600, 1277400]);
   });
 }

@@ -16,7 +16,9 @@ import '../../widgets/appear.dart';
 import '../../widgets/category_bars.dart';
 import '../../widgets/column_chart.dart';
 import '../../widgets/cycle_summary_card.dart';
+import '../../widgets/ask_sheet.dart';
 import '../../widgets/donut.dart';
+import '../../widgets/spend_trend.dart';
 
 enum ReportView { cycle, trends, savings }
 
@@ -226,8 +228,10 @@ class _ThisCycle extends ConsumerWidget {
     return _gap([
       _Headline(data: data),
       _Highlights(lines: lines, chances: savingChances(current, data.recurring, data.expenses)),
+      const _AskCard(),
       _WhereItWent(current: current),
       _PlanRings(current: current, expenses: data.expenses),
+      SpendTrendCard(report: current, today: todayIst(), upFrontPaise: oneOffs(current, data.expenses)),
       _SavingChancesCard(chances: savingChances(current, data.recurring, data.expenses)),
       _TopExpensesCard(data: data),
       if (weekly != null) _WeekdaysCard(weekly: weekly),
@@ -1490,5 +1494,52 @@ class _SavingsNow extends ConsumerWidget {
           ),
         ),
     ]);
+  }
+}
+
+/// Ask Fifty30 from Reports: the same sheet as on Expenses; "Show these expenses" opens the list.
+class _AskCard extends StatelessWidget {
+  const _AskCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
+      child: Row(
+        children: [
+          Icon(Icons.auto_awesome, color: p.muted),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Ask Fifty30', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                Text('"Where did my money go last month?"', style: TextStyle(color: p.muted, fontSize: 13)),
+              ],
+            ),
+          ),
+          FilledButton.tonal(
+            onPressed: () async {
+              final filter = await showModalBottomSheet<ExpenseFilter>(
+                context: context,
+                isScrollControlled: true,
+                showDragHandle: true,
+                builder: (context) => const AskSheet(),
+              );
+              if (filter == null || !context.mounted) return;
+              context.go(Uri(path: '/expenses', queryParameters: {
+                if (filter.from != null) 'from': filter.from!,
+                if (filter.to != null) 'to': filter.to!,
+                if (filter.categoryId != null) 'categoryId': filter.categoryId!,
+                if (filter.type != null) 'type': filter.type!.apiName,
+                if (filter.query.isNotEmpty) 'q': filter.query,
+              }).toString());
+            },
+            child: const Text('Ask'),
+          ),
+        ],
+      ),
+    );
   }
 }
