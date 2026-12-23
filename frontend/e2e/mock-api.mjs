@@ -105,7 +105,7 @@ const pctOf = (cycle) => [cycle.needsPct, cycle.wantsPct, cycle.savingsPct]
 
 let state
 
-function reset({ onboarded = true, salaryConfirmed = true } = {}) {
+function reset({ onboarded = true, salaryConfirmed = true, year = false } = {}) {
   let next = 0
   const id = (prefix) => `${prefix}${++next}`
   const start = addDays(today(), -10)
@@ -186,6 +186,39 @@ function reset({ onboarded = true, salaryConfirmed = true } = {}) {
     notificationSettings: { recurringDue: true, eveningReminder: true, budgetAlerts: true, cycleSummary: true },
     pushSubscriptions: [],
   }
+  if (year && onboarded) addYear(id, categoryId)
+}
+
+// {"year": true}: like the demo account, 11 finished cycles of history before this one, each with a
+// realistic month of spending (more shopping in the Diwali month, a trip in the last one).
+function addYear(id, categoryId) {
+  const earliest = state.cycles[0]
+  for (let k = 0; k < 10; k++) {
+    const end = addDays(state.cycles[0].periodStart, -1)
+    state.cycles.unshift({ ...earliest, periodStart: addDays(end, -30), periodEnd: end, salaryConfirmed: true })
+  }
+  let seed = 7
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const add = (date, rupees, description, name, type) =>
+    state.expenses.push({
+      id: id('e'),
+      categoryId: categoryId(name),
+      type,
+      amountPaise: rupees * 100,
+      expenseDate: date,
+      description,
+      createdOrder: state.expenses.length + 100,
+      createdAt: `${date}T06:30:00Z`,
+    })
+  state.cycles.slice(0, -1).forEach((c, k) => {
+    const day = (n) => addDays(c.periodStart, n)
+    add(day(0), 22_000, 'House rent', 'Rent', 'NEED')
+    add(day(1), 5_000, 'Index fund SIP', 'Investments', 'INVESTMENT')
+    for (let w = 0; w < 4; w++) add(day(2 + w * 7), Math.round(1_800 + random() * 1_400), 'BigBasket order', 'Groceries', 'NEED')
+    const dining = 4 + Math.floor(random() * 6) + (k === 9 || k === 10 ? 4 : 0)
+    for (let d = 0; d < dining; d++) add(day(3 + d * 3), Math.round(300 + random() * 700), 'Swiggy dinner', 'Dining', 'WANT')
+    add(day(15), Math.round(800 + random() * 2_000) + (k === 8 ? 10_000 : 0), k === 8 ? 'Diwali shopping' : 'Clothes', 'Shopping', 'WANT')
+  })
 }
 reset()
 

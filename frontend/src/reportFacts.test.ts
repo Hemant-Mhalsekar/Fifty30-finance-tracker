@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { CategorySpend, CycleReport, RecurringExpense, WeeklyData } from './api'
 import {
   byWeekday,
+  categoryChanges,
+  heatLevel,
   daysCovered,
   highlightLines,
   mondayOf,
@@ -135,5 +137,28 @@ describe('top expenses', () => {
       createdAt: null,
     })
     expect(topExpenses([e('a', 100, 'WANT'), e('b', 900, 'INVESTMENT'), e('c', 500, 'NEED')]).map((x) => x.id)).toEqual(['c', 'a'])
+  })
+})
+
+describe('the Cycles view', () => {
+  it('lists the categories that moved most between two months', () => {
+    const changes = categoryChanges(
+      [
+        { key: 'dining', name: 'Dining', perCycle: [100_000, 250_000] },
+        { key: 'rent', name: 'Rent', perCycle: [2_200_000, 2_200_000] },
+        { key: 'shopping', name: 'Shopping', perCycle: [400_000, 150_000] },
+        { key: 'health', name: 'Health', perCycle: [0, 65_000] },
+      ],
+      1,
+      0,
+    )
+    expect(changes.map((c) => [c.name, c.diffPaise, c.pct])).toEqual([
+      ['Shopping', -250_000, -62],
+      ['Dining', 150_000, 150],
+      ['Health', 65_000, null],
+    ])
+  })
+  it('shades heatmap cells against the row’s biggest month', () => {
+    expect([0, 1, 25, 26, 50, 100].map((v) => heatLevel(v, 100))).toEqual([0, 1, 1, 2, 2, 4])
   })
 })

@@ -18,6 +18,7 @@ import '../../widgets/column_chart.dart';
 import '../../widgets/cycle_summary_card.dart';
 import '../../widgets/ask_sheet.dart';
 import '../../widgets/donut.dart';
+import '../../widgets/month_line_chart.dart';
 import '../../widgets/spend_trend.dart';
 
 enum ReportView { cycle, trends, savings }
@@ -1011,6 +1012,8 @@ class _CycleReports extends ConsumerWidget {
     );
   }
 
+  // Month by month: tiles, a line of spending against the plan, saved each month, a category heatmap,
+  // what changed, and every month in a list. Same as the website.
   Widget _monthly(BuildContext context, List<CycleTotals> items) {
     final p = Palette.of(context);
     final today = todayIst();
@@ -1019,10 +1022,16 @@ class _CycleReports extends ConsumerWidget {
     final start = all.indexWhere((r) => r.current || r.item.expenseCount > 0);
     final rows = start > 0 ? all.sublist(start) : all;
     final current = rows.where((r) => r.current).firstOrNull;
-    final last = rows.reversed.where((r) => r.counted).firstOrNull;
-    final counted = [for (final r in rows) if (r.counted) r];
-    final averageSaved = counted.length > 1 ? counted.fold<int>(0, (t, r) => t + r.item.savedPaise) / counted.length : null;
+    final finished = [for (final r in rows) if (r.counted) r];
+    final last = finished.isEmpty ? null : finished.last;
+    final beforeLast = finished.length < 2 ? null : finished[finished.length - 2];
+    final averageSpent =
+        finished.length > 1 ? finished.fold<int>(0, (t, r) => t + r.spentPaise) / finished.length : null;
+    final averageSaved =
+        finished.length > 1 ? finished.fold<int>(0, (t, r) => t + r.item.savedPaise) / finished.length : null;
     int? rate(MonthRow r) => r.counted ? savingsRate(r.item.savedPaise, r.incomePaise) : null;
+    String short(MonthRow r) => r.month.split(' ').first;
+    final lastChange = last != null && beforeLast != null ? changePct(last.spentPaise, beforeLast.spentPaise) : null;
     return _gap([
       const CycleSummaryCard(),
       Insights(cycleInsights(items, today)),
@@ -1036,56 +1045,137 @@ class _CycleReports extends ConsumerWidget {
           ),
         if (last != null)
           StatTile(
+            label: 'Spent in ${last.month}',
+            value: formatPaiseShort(last.spentPaise),
+            note: beforeLast != null && lastChange != null
+                ? '${lastChange == 0 ? '' : lastChange > 0 ? '▲ ' : '▼ '}${lastChange.abs()}% '
+                    '${lastChange >= 0 ? 'more' : 'less'} than ${beforeLast.month}'
+                : 'Of ${formatPaiseShort(last.planPaise)} planned',
+          ),
+        if (last != null)
+          StatTile(
             label: 'Saved in ${last.month}',
             value: formatPaiseShort(last.item.savedPaise),
             note: '${percent(rate(last))} of income · target ${formatPaiseShort(last.item.cycle.savingsPaise)}',
             negative: last.item.savedPaise < 0,
           ),
-        if (averageSaved != null)
+        if (averageSpent != null && averageSaved != null)
           StatTile(
-            label: 'Average saved over ${counted.length} cycles',
-            value: _rupeesRounded(averageSaved),
-            negative: averageSaved < 0,
+            label: 'Average of ${finished.length} months',
+            value: _rupeesRounded(averageSpent),
+            note: 'Spent a month; saved ${_rupeesRounded(averageSaved)}',
           ),
       ]),
-      ColumnChart(
-        title: 'By pay cycle',
-        subtitle: 'Last ${rows.length} ${rows.length == 1 ? 'cycle' : 'cycles'}, named after the month most of each falls in',
-        legend: [
-          LegendItem('Needs', p.need),
-          LegendItem('Wants', p.want),
-          LegendItem('Needs + wants plan', p.text, marker: true),
-        ],
-        columns: [
+      MonthLineChart(
+        note: rows.length < 2 ? 'This is your first month. Each new one adds a point.' : null,
+        points: [
           for (final r in rows)
+            MonthPoint(
+              label: short(r),
+              spentPaise: r.spentPaise,
+              planPaise: r.planPaise,
+              current: r.current,
+              detail: '${r.month}${r.current ? ' so far' : ''}: spent ${formatPaiseShort(r.spentPaise)} of '
+                  '${formatPaiseShort(r.planPaise)} (needs ${formatPaiseShort(r.item.needsSpentPaise)}, '
+                  'wants ${formatPaiseShort(r.item.wantsSpentPaise)})'
+                  '${r.counted ? '. Saved ${formatPaiseShort(r.item.savedPaise)} (${percent(rate(r))}).' : '.'}',
+            ),
+        ],
+      ),
+      ColumnChart(
+        title: 'Saved each month',
+        subtitle: 'Finished months; red is a deficit',
+        emptyText: 'Shows once a month with expenses has ended.',
+        legend: [LegendItem('Saved', p.save), LegendItem('Deficit', p.danger)],
+        columns: [
+          for (final r in finished)
             ChartColumn(
-              label: r.month.split(' ').first,
-              strong: r.current,
-              segments: [
-                ChartSegment(r.item.needsSpentPaise, p.need),
-                ChartSegment(r.item.wantsSpentPaise, p.want),
-              ],
-              plan: r.planPaise,
-              topLabel: formatPaiseCompact(r.spentPaise),
-              topNegative: r.spentPaise > r.planPaise,
+              label: short(r),
+              segments: [ChartSegment(r.item.savedPaise, r.item.savedPaise < 0 ? p.danger : p.save)],
+              topLabel: percent(rate(r)),
+              topNegative: r.item.savedPaise < 0,
               detailTitle: '${r.month} · ${formatRange(r.item.cycle.periodStart, r.item.cycle.periodEnd)}',
               detailLines: [
-                'Income ${formatPaiseShort(r.incomePaise)}',
-                'Needs ${formatPaiseShort(r.item.needsSpentPaise)} of ${formatPaiseShort(r.item.cycle.needsPaise)}',
-                'Wants ${formatPaiseShort(r.item.wantsSpentPaise)} of ${formatPaiseShort(r.item.cycle.wantsPaise)}',
-                r.counted
-                    ? 'Saved ${formatPaiseShort(r.item.savedPaise)} (${percent(rate(r))} of income)'
-                    : r.current
-                        ? 'Saved: when the cycle ends'
-                        : 'Nothing logged',
+                '${r.item.savedPaise < 0 ? 'Deficit' : 'Saved'} ${formatPaiseShort(r.item.savedPaise.abs())}',
+                '${percent(rate(r))} of ${formatPaiseShort(r.incomePaise)} income',
+                'Target ${formatPaiseShort(r.item.cycle.savingsPaise)}',
                 if (r.item.investedPaise > 0) 'Invested ${formatPaiseShort(r.item.investedPaise)}',
               ],
             ),
         ],
-        note: 'Saved shows once a cycle has ended and has expenses logged. '
-            'Investments are savings, so they are not counted as spending.',
+        note: "The percentage above each bar is how much of that month's income you kept.",
       ),
+      const _CategoryMonths(),
+      _monthList(context, rows, rate),
     ]);
+  }
+
+  Widget _monthList(BuildContext context, List<MonthRow> rows, int? Function(MonthRow) rate) {
+    final p = Palette.of(context);
+    final newest = rows.reversed.toList();
+    final head = TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Every month', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(flex: 4, child: Text('Month', style: head)),
+            Expanded(flex: 3, child: Text('Spent', textAlign: TextAlign.right, style: head)),
+            Expanded(flex: 3, child: Text('vs before', textAlign: TextAlign.right, style: head)),
+            Expanded(flex: 3, child: Text('Saved', textAlign: TextAlign.right, style: head)),
+          ]),
+          for (var k = 0; k < newest.length; k++)
+            () {
+              final r = newest[k];
+              final before = k + 1 < newest.length ? newest[k + 1] : null;
+              final change = before == null || r.current ? null : changePct(r.spentPaise, before.spentPaise);
+              return Container(
+                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                decoration: BoxDecoration(
+                  color: r.current ? p.surface2 : null,
+                  border: Border(bottom: BorderSide(color: p.border)),
+                ),
+                child: Row(children: [
+                  Expanded(
+                    flex: 4,
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(text: r.month, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      if (r.current) TextSpan(text: ' so far', style: TextStyle(color: p.muted, fontSize: 12)),
+                    ])),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(formatPaiseShort(r.spentPaise),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, color: r.spentPaise > r.planPaise ? p.danger : null)),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      change == null ? '–' : '${change == 0 ? '' : change > 0 ? '▲ ' : '▼ '}${change.abs()}%',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: change == null || change == 0 ? p.muted : (change > 0 ? p.danger : p.saveText)),
+                    ),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      r.counted ? '${formatPaiseCompact(r.item.savedPaise)} ${percent(rate(r))}' : '–',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 13, color: r.counted && r.item.savedPaise < 0 ? p.danger : null),
+                    ),
+                  ),
+                ]),
+              );
+            }(),
+        ],
+      ),
+    );
   }
 
   Widget _yearly(BuildContext context, List<CycleTotals> items) {
@@ -1541,5 +1631,164 @@ class _AskCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The category heatmap and what changed, from spending per category in each of the last 12 cycles.
+class _CategoryMonths extends ConsumerWidget {
+  const _CategoryMonths();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _Loader<CategoryTrendsData>(
+      load: () => ref.read(repositoryProvider).categoryTrends(count: _monthsShown),
+      builder: (context, data) => _body(context, categoryTrends(data, todayIst())),
+    );
+  }
+
+  Widget _body(BuildContext context, CategoryTrendSummary summary) {
+    final p = Palette.of(context);
+    final today = todayIst();
+    final cycles = summary.cycles;
+    final categories = summary.categories;
+    int spentIn(int i) => i >= 0 ? categories.fold<int>(0, (t, c) => t + c.perCycle[i]) : 0;
+    final first = [for (var i = 0; i < cycles.length; i++) i].where((i) => spentIn(i) > 0).firstOrNull;
+    if (first == null || categories.isEmpty) return const SizedBox.shrink();
+    final shown = [for (var i = first; i < cycles.length; i++) i];
+    String month(int i) => cycleMonth(cycles[i].periodStart, cycles[i].periodEnd);
+    final rows = categories.take(10).toList();
+    final last = summary.lastIndex;
+    final before = summary.beforeIndex;
+    final canCompare = last >= 0 && before >= 0 && spentIn(last) > 0 && spentIn(before) > 0;
+    final changes = canCompare ? categoryChanges(categories, last, before) : const <CategoryChange>[];
+    Color shade(int level) => switch (level) {
+          0 => p.surface2,
+          1 => Color.alphaBlend(p.want.withValues(alpha: 0.18), p.surface),
+          2 => Color.alphaBlend(p.want.withValues(alpha: 0.38), p.surface),
+          3 => Color.alphaBlend(p.want.withValues(alpha: 0.62), p.surface),
+          _ => p.want,
+        };
+    return _gap([
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Categories month by month', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Text("Darker is more, compared with that category's own biggest month. Tap one to see its expenses.",
+                style: TextStyle(color: p.muted, fontSize: 13)),
+            const SizedBox(height: 12),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const SizedBox(width: 96),
+                    for (final i in shown)
+                      SizedBox(
+                        width: 52,
+                        child: Text(month(i).split(' ').first,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: i == summary.currentIndex ? p.text : p.muted,
+                                fontWeight: i == summary.currentIndex ? FontWeight.w700 : FontWeight.w600)),
+                      ),
+                  ]),
+                  const SizedBox(height: 4),
+                  for (final c in rows)
+                    () {
+                      final max = shown.fold<int>(0, (m, i) => c.perCycle[i] > m ? c.perCycle[i] : m);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Row(children: [
+                          SizedBox(
+                            width: 96,
+                            child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                          ),
+                          for (final i in shown)
+                            () {
+                              final value = c.perCycle[i];
+                              final level = heatLevel(value, max);
+                              final end = cycles[i].periodEnd.compareTo(today) < 0 ? cycles[i].periodEnd : today;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                                child: Semantics(
+                                  label: '${c.name}, ${month(i)}: ${value > 0 ? formatPaiseShort(value) : 'nothing'}',
+                                  button: value > 0,
+                                  excludeSemantics: true,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: value <= 0
+                                        ? null
+                                        : () => context.go(categoryExpensesPath(
+                                              categoryId: c.categoryId,
+                                              type: c.type,
+                                              splitByType: c.splitByType,
+                                              from: cycles[i].periodStart,
+                                              to: end,
+                                            )),
+                                    child: Container(
+                                      width: 49,
+                                      height: 36,
+                                      alignment: Alignment.center,
+                                      decoration:
+                                          BoxDecoration(color: shade(level), borderRadius: BorderRadius.circular(6)),
+                                      child: Text(
+                                        value > 0 ? formatPaiseCompact(value) : '·',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: level == 4 ? FontWeight.w700 : FontWeight.w500,
+                                          color: level == 4 ? Colors.white : (level == 0 ? p.muted : p.text),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }(),
+                        ]),
+                      );
+                    }(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('What changed', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Text(canCompare ? '${month(last)} against ${month(before)}' : 'Shows once two months have ended',
+                style: TextStyle(color: p.muted, fontSize: 13)),
+            const SizedBox(height: 10),
+            if (canCompare && changes.isEmpty) Text('Every category spent the same.', style: TextStyle(color: p.muted)),
+            for (final c in changes)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(child: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600))),
+                      Text(
+                        '${c.diffPaise > 0 ? '▲' : '▼'} ${formatPaiseShort(c.diffPaise.abs())}'
+                        '${c.pct == null ? '' : ' (${c.pct! > 0 ? '+' : ''}${c.pct}%)'}',
+                        style: TextStyle(fontWeight: FontWeight.w700, color: c.diffPaise > 0 ? p.danger : p.saveText),
+                      ),
+                    ]),
+                    Text('${formatPaiseShort(c.beforePaise)} → ${formatPaiseShort(c.nowPaise)}',
+                        style: TextStyle(color: p.muted, fontSize: 12)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ]);
   }
 }

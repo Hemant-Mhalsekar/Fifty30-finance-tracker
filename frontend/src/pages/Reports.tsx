@@ -26,10 +26,11 @@ import { SparkIcon } from '../components/icons'
 import CategoryBars from '../components/CategoryBars'
 import ChartTable from '../components/ChartTable'
 import ColumnChart from '../components/ColumnChart'
+import LineChart from '../components/LineChart'
 import CycleSpendChart from '../components/CycleSpendChart'
 import Donut from '../components/Donut'
 import { SLICE_COLORS } from '../display'
-import { byWeekday, daysCovered, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
+import { byWeekday, categoryChanges, daysCovered, heatLevel, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
 import { addDays, formatDate, formatRange, todayIst } from '../dates'
 import { formatPaiseCompact, formatPaiseShort } from '../money'
 import {
@@ -333,22 +334,32 @@ function CycleReports({ view, openingPaise }: { view: 'monthly' | 'yearly' | 'sa
 const MONTHS_SHOWN = 12
 
 // One pay cycle is the app's month: it runs from one pay day to the day before the next.
+const loadYearOfCategories = () => getCategoryTrends(MONTHS_SHOWN)
+
+const arrow = (pct: number | null) => (pct === null || pct === 0 ? '' : pct > 0 ? '▲' : '▼')
+
+// Month by month: tiles, a line of spending against the plan, saved each month, a category heatmap,
+// what changed, and a plain list of every month.
 function MonthlyReport({ items }: { items: CycleHistoryItem[] }) {
+  const today = todayIst()
   // Cycles before the first one with expenses are from before you started logging: leave them out.
-  const all = monthRows(items, todayIst(), MONTHS_SHOWN)
+  const all = monthRows(items, today, MONTHS_SHOWN)
   const start = all.findIndex((r) => r.current || r.item.expenseCount > 0)
   const rows = start > 0 ? all.slice(start) : all
   const current = rows.find((r) => r.current)
-  const last = [...rows].reverse().find((r) => r.counted)
-  const counted = rows.filter((r) => r.counted)
-  const averageSaved = counted.length > 1 ? counted.reduce((t, r) => t + r.item.savedPaise, 0) / counted.length : null
-  const saved = (r: MonthRow) => (r.counted ? r.item.savedPaise : null)
+  const finished = rows.filter((r) => r.counted)
+  const last = finished.at(-1)
+  const beforeLast = finished.at(-2)
+  const averageSpent = finished.length > 1 ? finished.reduce((t, r) => t + r.spentPaise, 0) / finished.length : null
+  const averageSaved = finished.length > 1 ? finished.reduce((t, r) => t + r.item.savedPaise, 0) / finished.length : null
   const rate = (r: MonthRow) => (r.counted ? savingsRate(r.item.savedPaise, r.incomePaise) : null)
+  const short = (r: MonthRow) => r.month.split(' ')[0]
+  const lastChange = last && beforeLast ? changePct(last.spentPaise, beforeLast.spentPaise) : null
 
   return (
     <>
       <CycleSummaryCard />
-      <Insights lines={cycleInsights(items, todayIst())} />
+      <Insights lines={cycleInsights(items, today)} />
       <div className="stat-tiles">
         {current && (
           <Tile
@@ -360,85 +371,292 @@ function MonthlyReport({ items }: { items: CycleHistoryItem[] }) {
         )}
         {last && (
           <Tile
+            label={`Spent in ${last.month}`}
+            value={formatPaiseShort(last.spentPaise)}
+            note={
+              beforeLast && lastChange !== null
+                ? `${arrow(lastChange)} ${Math.abs(lastChange)}% ${lastChange >= 0 ? 'more' : 'less'} than ${beforeLast.month}`
+                : `Of ${formatPaiseShort(last.planPaise)} planned`
+            }
+          />
+        )}
+        {last && (
+          <Tile
             label={`Saved in ${last.month}`}
             value={formatPaiseShort(last.item.savedPaise)}
             note={`${percent(rate(last))} of income · target ${formatPaiseShort(last.item.cycle.savingsPaise)}`}
             negative={last.item.savedPaise < 0}
           />
         )}
-        {averageSaved !== null && (
+        {averageSpent !== null && averageSaved !== null && (
           <Tile
-            label={`Average saved over ${counted.length} cycles`}
-            value={formatPaiseShort(Math.round(averageSaved / 100) * 100)}
-            negative={averageSaved < 0}
+            label={`Average of ${finished.length} months`}
+            value={formatPaiseShort(Math.round(averageSpent / 100) * 100)}
+            note={`Spent a month; saved ${formatPaiseShort(Math.round(averageSaved / 100) * 100)}`}
           />
         )}
       </div>
-      <ColumnChart
-        title="By pay cycle"
-        subtitle={`Last ${rows.length} ${rows.length === 1 ? 'cycle' : 'cycles'}, named after the month most of each falls in`}
-        legend={[
-          { name: 'Needs', color: 'var(--need)' },
-          { name: 'Wants', color: 'var(--want)' },
-          { name: 'Needs + wants plan', color: 'var(--text)', marker: true },
+
+      <LineChart
+        title="Spending month by month"
+        subtitle="Needs and wants against your plan"
+        series={[
+          // Finished months as a line; the month under way only joins it dotted, since it isn't over yet.
+          { name: 'Spent', color: 'var(--want)', values: rows.map((r) => (r.current ? null : r.spentPaise)) },
+          ...(current && rows.length > 1
+            ? [
+                {
+                  name: `${current.month.split(' ')[0]} so far`,
+                  color: 'var(--want)',
+                  dashed: true,
+                  dots: true,
+                  values: rows.map((r, i) => (r.current || rows[i + 1]?.current ? r.spentPaise : null)),
+                },
+              ]
+            : []),
+          { name: 'Needs + wants plan', color: 'var(--muted)', values: rows.map((r) => r.planPaise), dashed: true },
         ]}
-        columns={rows.map((r) => {
-          const s = saved(r)
-          return {
-            key: r.item.cycle.periodStart,
-            label: r.month.split(' ')[0],
-            strong: r.current,
-            segments: [
-              { key: 'needs', value: r.item.needsSpentPaise, color: 'var(--need)' },
-              { key: 'wants', value: r.item.wantsSpentPaise, color: 'var(--want)' },
+        points={rows.map((r) => ({
+          key: r.item.cycle.periodStart,
+          label: short(r),
+          strong: r.current,
+          open: r.current,
+          ariaLabel: `${r.month}${r.current ? ' (so far)' : ''}: spent ${formatPaiseShort(r.spentPaise)} of ${formatPaiseShort(r.planPaise)} planned`,
+          tooltip: {
+            title: `${r.month}${r.current ? ' so far' : ''} · ${formatRange(r.item.cycle.periodStart, r.item.cycle.periodEnd)}`,
+            lines: [
+              `Spent ${formatPaiseShort(r.spentPaise)} of ${formatPaiseShort(r.planPaise)}`,
+              `Needs ${formatPaiseShort(r.item.needsSpentPaise)} · wants ${formatPaiseShort(r.item.wantsSpentPaise)}`,
+              ...(r.counted ? [`Saved ${formatPaiseShort(r.item.savedPaise)} (${percent(rate(r))})`] : []),
             ],
-            plan: r.planPaise,
-            topLabel: formatPaiseCompact(r.spentPaise),
-            topNegative: r.spentPaise > r.planPaise,
-            ariaLabel: `${r.month}, ${formatRange(r.item.cycle.periodStart, r.item.cycle.periodEnd)}${r.current ? ' (current cycle)' : ''}: needs ${formatPaiseShort(r.item.needsSpentPaise)}, wants ${formatPaiseShort(r.item.wantsSpentPaise)}, plan ${formatPaiseShort(r.planPaise)}${s !== null ? `, saved ${formatPaiseShort(s)}` : ''}`,
-            tooltip: {
-              title: `${r.month} · ${formatRange(r.item.cycle.periodStart, r.item.cycle.periodEnd)}`,
-              lines: [
-                `Income ${formatPaiseShort(r.incomePaise)}`,
-                `Needs ${formatPaiseShort(r.item.needsSpentPaise)} of ${formatPaiseShort(r.item.cycle.needsPaise)}`,
-                `Wants ${formatPaiseShort(r.item.wantsSpentPaise)} of ${formatPaiseShort(r.item.cycle.wantsPaise)}`,
-                s !== null
-                  ? `Saved ${formatPaiseShort(s)} (${percent(rate(r))} of income)`
-                  : r.current
-                    ? 'Saved: when the cycle ends'
-                    : 'Nothing logged',
-                ...(r.item.investedPaise > 0 ? [`Invested ${formatPaiseShort(r.item.investedPaise)}`] : []),
-              ],
-            },
-          }
-        })}
-        table={{
-          columns: ['Cycle', 'Income', 'Needs', 'Wants', 'Saved', 'Saved %', 'Invested'],
-          rows: rows.map((r) => {
-            const s = saved(r)
-            return [
-              `${r.month} (${formatRange(r.item.cycle.periodStart, r.item.cycle.periodEnd)})`,
-              formatPaiseShort(r.incomePaise),
-              `${formatPaiseShort(r.item.needsSpentPaise)} of ${formatPaiseShort(r.item.cycle.needsPaise)}`,
-              `${formatPaiseShort(r.item.wantsSpentPaise)} of ${formatPaiseShort(r.item.cycle.wantsPaise)}`,
-              s !== null ? formatPaiseShort(s) : '–',
-              percent(rate(r)),
-              formatPaiseShort(r.item.investedPaise),
-            ]
-          }),
-        }}
+          },
+        }))}
       >
         {rows.length < 2 && (
           <p className="hint chart-note">
-            This is your first cycle. Each new cycle adds a column, so you can see how your spending changes.
+            This is your first month. Each new one adds a point, so you can see how your spending changes.
           </p>
         )}
+      </LineChart>
+
+      <ColumnChart
+        title="Saved each month"
+        subtitle="Finished months; red is a deficit"
+        emptyText="Shows once a month with expenses has ended."
+        legend={[
+          { name: 'Saved', color: 'var(--save)' },
+          { name: 'Deficit', color: 'var(--danger)' },
+        ]}
+        columns={finished.map((r) => ({
+          key: r.item.cycle.periodStart,
+          label: short(r),
+          segments: [
+            { key: 'saved', value: r.item.savedPaise, color: r.item.savedPaise < 0 ? 'var(--danger)' : 'var(--save)' },
+          ],
+          topLabel: `${percent(rate(r))}`,
+          topNegative: r.item.savedPaise < 0,
+          ariaLabel: `${r.month}: ${r.item.savedPaise < 0 ? 'deficit' : 'saved'} ${formatPaiseShort(Math.abs(r.item.savedPaise))}, ${percent(rate(r))} of income`,
+          tooltip: {
+            title: `${r.month} · ${formatRange(r.item.cycle.periodStart, r.item.cycle.periodEnd)}`,
+            lines: [
+              `${r.item.savedPaise < 0 ? 'Deficit' : 'Saved'} ${formatPaiseShort(Math.abs(r.item.savedPaise))}`,
+              `${percent(rate(r))} of ${formatPaiseShort(r.incomePaise)} income`,
+              `Target ${formatPaiseShort(r.item.cycle.savingsPaise)}`,
+              ...(r.item.investedPaise > 0 ? [`Invested ${formatPaiseShort(r.item.investedPaise)}`] : []),
+            ],
+          },
+        }))}
+        table={{
+          columns: ['Month', 'Saved', 'Saved %', 'Target'],
+          rows: finished.map((r) => [
+            r.month,
+            formatPaiseShort(r.item.savedPaise),
+            percent(rate(r)),
+            formatPaiseShort(r.item.cycle.savingsPaise),
+          ]),
+        }}
+      >
         <p className="hint chart-note">
-          Saved shows once a cycle has ended and has expenses logged. Investments are savings, so they are not counted
-          as spending.
+          The percentage above each bar is how much of that month&apos;s income you kept.
         </p>
       </ColumnChart>
+
+      <CategoryMonths />
+
+      <MonthList rows={rows} rate={rate} />
     </>
+  )
+}
+
+// The category heatmap and what changed, from spending per category in each of the last 12 cycles.
+function CategoryMonths() {
+  const { data, error } = useLoad<CategoryTrends>(loadYearOfCategories)
+  if (!data) return <Status error={error} />
+  const today = todayIst()
+  const summary = categoryTrends(data, today)
+  const { cycles, categories, lastIndex, beforeIndex } = summary
+  const spentIn = (i: number) => categories.reduce((t, c) => t + c.perCycle[i], 0)
+  // From the first month with spending.
+  const first = cycles.findIndex((_, i) => spentIn(i) > 0)
+  if (first < 0 || categories.length === 0) return null
+  const shown = cycles.map((_, i) => i).filter((i) => i >= first)
+  const month = (i: number) => cycleMonth(cycles[i].periodStart, cycles[i].periodEnd)
+  const rows = categories.slice(0, 10)
+  const canCompare = lastIndex >= 0 && beforeIndex >= 0 && spentIn(lastIndex) > 0 && spentIn(beforeIndex) > 0
+  const changes = canCompare ? categoryChanges(categories, lastIndex, beforeIndex) : []
+
+  return (
+    <>
+      <article className="card heatmap-card" aria-labelledby="heat-title">
+        <div className="chart-head">
+          <h2 id="heat-title">Categories month by month</h2>
+          <span className="muted">Darker is more, compared with that category&apos;s own biggest month</span>
+        </div>
+        <div className="heatmap-scroll">
+          <table className="heatmap">
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="visually-hidden">Category</span>
+                </th>
+                {shown.map((i) => (
+                  <th key={cycles[i].periodStart} scope="col" className={i === summary.currentIndex ? 'now' : undefined}>
+                    {month(i).split(' ')[0]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => {
+                const max = Math.max(...shown.map((i) => c.perCycle[i]))
+                return (
+                  <tr key={c.key}>
+                    <th scope="row">{c.name}</th>
+                    {shown.map((i) => {
+                      const value = c.perCycle[i]
+                      const end = cycles[i].periodEnd < today ? cycles[i].periodEnd : today
+                      return (
+                        <td key={cycles[i].periodStart} className={`heat-${heatLevel(value, max)}`}>
+                          {value > 0 ? (
+                            <Link
+                              to={categoryExpensesLink(c, cycles[i].periodStart, end)}
+                              aria-label={`${c.name}, ${month(i)}: ${formatPaiseShort(value)}`}
+                              title={`${c.name}, ${month(i)}: ${formatPaiseShort(value)}`}
+                            >
+                              {formatPaiseCompact(value)}
+                            </Link>
+                          ) : (
+                            <span aria-label={`${c.name}, ${month(i)}: nothing`}>·</span>
+                          )}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {categories.length > rows.length && (
+          <p className="hint chart-note">
+            Your {rows.length} biggest categories. Tap a month to see its expenses.
+          </p>
+        )}
+      </article>
+
+      <article className="card" aria-labelledby="changed-title">
+        <div className="card-head">
+          <div>
+            <h2 id="changed-title">What changed</h2>
+            <p className="muted">
+              {canCompare ? `${month(lastIndex)} against ${month(beforeIndex)}` : 'Shows once two months have ended'}
+            </p>
+          </div>
+        </div>
+        {canCompare && changes.length === 0 && <p className="muted">Every category spent the same.</p>}
+        {changes.length > 0 && (
+          <ul className="changes" aria-label="Biggest changes by category">
+            {changes.map((c) => (
+              <li key={c.key} className={c.diffPaise > 0 ? 'up' : 'down'}>
+                <span className="name">{c.name}</span>
+                <span className="move">
+                  {c.diffPaise > 0 ? '▲' : '▼'} {formatPaiseShort(Math.abs(c.diffPaise))}
+                  {c.pct !== null && ` (${c.pct > 0 ? '+' : ''}${c.pct}%)`}
+                </span>
+                <span className="muted small">
+                  {formatPaiseShort(c.beforePaise)} → {formatPaiseShort(c.nowPaise)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </article>
+    </>
+  )
+}
+
+// Every month as a row: spent against plan, the change from the month before, and what it saved.
+function MonthList({ rows, rate }: { rows: MonthRow[]; rate: (r: MonthRow) => number | null }) {
+  const newest = [...rows].reverse()
+  return (
+    <article className="card" aria-labelledby="months-title">
+      <div className="card-head">
+        <h2 id="months-title">Every month</h2>
+      </div>
+      <div className="heatmap-scroll">
+        <table className="month-list">
+          <thead>
+            <tr>
+              <th scope="col">Month</th>
+              <th scope="col" className="num">
+                Spent
+              </th>
+              <th scope="col" className="num">
+                vs before
+              </th>
+              <th scope="col" className="num">
+                Saved
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {newest.map((r, k) => {
+              const before = newest[k + 1]
+              const change = before ? changePct(r.spentPaise, before.spentPaise) : null
+              return (
+                <tr key={r.item.cycle.periodStart} className={r.current ? 'now' : undefined}>
+                  <th scope="row">
+                    {r.month}
+                    {r.current && <span className="muted small"> so far</span>}
+                  </th>
+                  <td className="num">
+                    <strong className={r.spentPaise > r.planPaise ? 'negative' : undefined}>
+                      {formatPaiseShort(r.spentPaise)}
+                    </strong>
+                    <span className="muted small of-plan"> of {formatPaiseCompact(r.planPaise)}</span>
+                  </td>
+                  <td className={`num ${change !== null && !r.current ? (change > 0 ? 'up' : 'down') : ''}`}>
+                    {change === null || r.current ? '–' : `${arrow(change)} ${Math.abs(change)}%`}
+                  </td>
+                  <td className="num">
+                    {r.counted ? (
+                      <>
+                        <span className={r.item.savedPaise < 0 ? 'negative' : undefined}>
+                          {formatPaiseCompact(r.item.savedPaise)}
+                        </span>
+                        <span className="muted small"> {percent(rate(r))}</span>
+                      </>
+                    ) : (
+                      '–'
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </article>
   )
 }
 

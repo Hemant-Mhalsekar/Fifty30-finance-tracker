@@ -1,4 +1,5 @@
 import 'package:fifty30/core/report_facts.dart';
+import 'package:fifty30/core/reports.dart';
 import 'package:fifty30/data/models.dart';
 import 'package:fifty30/widgets/spend_trend.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,5 +142,23 @@ void main() {
     expect(days.map((d) => d.runningPaise), [1200000, 1200000, 1210000]);
     // ₹12,000 up front, then ₹8,000 spread over 31 days: about ₹258 a day.
     expect(days.map((d) => d.pacePaise), [1225800, 1251600, 1277400]);
+  });
+
+  test('the Cycles view: what changed most, and heatmap shades', () {
+    CategoryTrend trend(String name, List<int> perCycle) => CategoryTrend(
+        key: name, categoryId: name, splitByType: false, name: name, type: BudgetType.want, archived: false,
+        perCycle: perCycle);
+    final changes = categoryChanges([
+      trend('Dining', [100000, 250000]),
+      trend('Rent', [2200000, 2200000]),
+      trend('Shopping', [400000, 150000]),
+      trend('Health', [0, 65000]),
+    ], 1, 0);
+    expect(changes.map((c) => [c.name, c.diffPaise, c.pct]), [
+      ['Shopping', -250000, -62],
+      ['Dining', 150000, 150],
+      ['Health', 65000, null],
+    ]);
+    expect([0, 1, 25, 26, 50, 100].map((v) => heatLevel(v, 100)), [0, 1, 1, 2, 2, 4]);
   });
 }
