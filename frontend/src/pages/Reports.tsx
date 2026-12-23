@@ -1306,41 +1306,57 @@ function ThisCycle() {
           navigate(`/expenses?${q}`)
         }}
       />
-      <div className="report-pair">
-        <WhereItWent current={current} month={month} />
-        <SplitRings current={current} expenses={data.expenses} />
+      {/* Two independent columns on wide screens, so a short card never leaves a gap beside a tall one.
+          On phones one column, in the order set in index.css. */}
+      <div className="report-columns">
+        <div className="report-col">
+          <div className="o-where">
+            <WhereItWent current={current} month={month} />
+          </div>
+          <div className="o-save">
+            <SavingChances data={data} />
+          </div>
+          {weekly && (
+            <div className="o-days">
+              <Weekdays weekly={weekly} />
+            </div>
+          )}
+        </div>
+        <div className="report-col">
+          <div className="o-plan">
+            <SplitRings current={current} expenses={data.expenses} />
+          </div>
+          <div className="o-top">
+            <TopExpenses data={data} />
+          </div>
+          {previous && previousMonth && shares.length > 0 && previous.needs.spentPaise + previous.wants.spentPaise > 0 && (
+            <div className="o-compare">
+              <article className="card" aria-labelledby="compare-title">
+                <div className="card-head">
+                  <div>
+                    <h2 id="compare-title">Compared with {previousMonth}</h2>
+                    <p className="muted">This cycle so far against all of {previousMonth}</p>
+                  </div>
+                </div>
+                <CategoryBars
+                  title={`Change by category vs ${previousMonth}`}
+                  compareLabel={`vs ${previousMonth}`}
+                  compareAs="amount"
+                  rows={shares.map((s) => ({
+                    key: s.key,
+                    name: s.name,
+                    type: s.type,
+                    amountPaise: s.spentPaise,
+                    comparePaise: s.lastCyclePaise,
+                    href: categoryExpensesLink(s, current.cycle.periodStart, to),
+                  }))}
+                />
+              </article>
+            </div>
+          )}
+        </div>
       </div>
       <CycleSpendChart report={current} isCurrent upFrontPaise={oneOffs(current, data.expenses)} />
-      <div className="report-pair">
-        <SavingChances data={data} />
-        <TopExpenses data={data} />
-      </div>
-      <div className="report-pair">
-        {weekly && <Weekdays weekly={weekly} />}
-        {previous && previousMonth && shares.length > 0 && previous.needs.spentPaise + previous.wants.spentPaise > 0 && (
-          <article className="card" aria-labelledby="compare-title">
-            <div className="card-head">
-              <div>
-                <h2 id="compare-title">Compared with {previousMonth}</h2>
-                <p className="muted">This cycle so far against all of {previousMonth}</p>
-              </div>
-            </div>
-            <CategoryBars
-              title={`Change by category vs ${previousMonth}`}
-              compareLabel={`vs ${previousMonth}`}
-              compareAs="amount"
-              rows={shares.map((s) => ({
-                key: s.key,
-                name: s.name,
-                type: s.type,
-                amountPaise: s.spentPaise,
-                comparePaise: s.lastCyclePaise,
-                href: categoryExpensesLink(s, current.cycle.periodStart, to),
-              }))}
-            />
-          </article>
-        )}
-      </div>
       <Statement current={current} previous={previous} />
     </div>
   )

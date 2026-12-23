@@ -49,8 +49,32 @@ class DemoIntegrationTest extends AbstractIntegrationTest {
         // Pay day's sample is always there; later ones only up to today.
         long filled = totalExpenses(token);
         assertTrue(filled >= 1, "The empty cycle gets sample expenses");
+        // A year of history: the current cycle and the 11 before it, each with expenses, one with a Diwali bonus.
+        JsonNode history = json(mockMvc.perform(get("/api/reports/cycles").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals(12, history.size());
+        for (JsonNode cycle : history) {
+            assertTrue(cycle.get("expenseCount").asLong() > 0, "Every cycle has expenses: " + cycle);
+        }
+        assertTrue(filled > 12 * 15, "Realistic months, not a handful of expenses: " + filled);
+        long bonuses = 0;
+        for (JsonNode cycle : history) {
+            if (cycle.get("cycle").get("bonusPaise").asLong() > 0) {
+                bonuses++;
+            }
+        }
+        assertEquals(1, bonuses, "One Diwali bonus in the year");
+        // Goals and recurring payments, so those pages show something too.
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$.goals.length()").value(3));
+        mockMvc.perform(get("/api/recurring-expenses").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[?(@.due == true)]").isEmpty());
+
         mockMvc.perform(post("/api/auth/demo")).andExpect(status().isOk());
         assertEquals(filled, totalExpenses(token), "A second visit adds nothing");
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$.goals.length()").value(3));
 
         // No changes, whatever the token came from: the demo button or the account's password.
         UUID dining = findCategoryIdByName(token, "Dining");
