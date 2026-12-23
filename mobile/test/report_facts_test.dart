@@ -1,0 +1,120 @@
+import 'package:fifty30/core/report_facts.dart';
+import 'package:fifty30/data/models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// The same cases as the website's reportFacts.test.ts, so the two stay in step.
+
+CategorySpend cat(String name, BudgetType type, int spent, int count) => CategorySpend(
+      categoryId: name.toLowerCase(),
+      name: name,
+      archived: false,
+      type: type,
+      spentPaise: spent,
+      expenseCount: count,
+    );
+
+CycleReport report(int elapsed, int total, int needs, int wants, List<CategorySpend> categories) => CycleReport(
+      cycle: const Cycle(
+        periodStart: '2026-12-01',
+        periodEnd: '2026-12-31',
+        salaryPaise: 2500000,
+        bonusPaise: 0,
+        needsPaise: 1500000,
+        wantsPaise: 500000,
+        savingsPaise: 500000,
+        needsPct: 60,
+        wantsPct: 20,
+        savingsPct: 20,
+        salaryConfirmed: true,
+      ),
+      daysTotal: total,
+      daysElapsed: elapsed,
+      daysRemaining: total - elapsed,
+      needs: BudgetLine(allocatedPaise: 1500000, spentPaise: needs, remainingPaise: 1500000 - needs, overspent: false),
+      wants: BudgetLine(
+          allocatedPaise: 500000, spentPaise: wants, remainingPaise: 500000 - wants, overspent: wants > 500000),
+      plannedSavingsPaise: 500000,
+      savedPaise: 2500000 - needs - wants,
+      investedPaise: 0,
+      expenseCount: 0,
+      categories: categories,
+    );
+
+Expense expense(String id, int amount, BudgetType type) =>
+    Expense(id: id, categoryId: 'c', type: type, amountPaise: amount, expenseDate: '2026-12-01', description: id);
+
+WeeklyData weekly(String to, List<DailySpend> daily) =>
+    WeeklyData(from: '2026-11-02', to: to, cycles: const [], daily: daily);
+
+void main() {
+  test('projection scales spending so far to the whole cycle, to the nearest ₹100', () {
+    final p = projection(report(10, 30, 100000, 200000, []));
+    expect(p.projectedPaise, 900000);
+    expect(p.projectedSavedPaise, 1600000);
+    expect(projection(report(2, 30, 100000, 0, [])).projectedPaise, isNull);
+  });
+
+  test('a big one-off payment like rent counts once', () {
+    final rent = expense('rent', 1200000, BudgetType.need);
+    expect(projection(report(11, 31, 1250000, 60000, []), [rent]).projectedPaise, 1510000);
+  });
+
+  test('weeks: Monday, this week against the same days last week, and weekday averages', () {
+    expect(mondayOf('2026-12-23'), '2026-12-21');
+    expect(mondayOf('2026-12-27'), '2026-12-21');
+    final w = weekComparison(weekly('2026-12-23', const [
+      DailySpend(date: '2026-12-15', type: BudgetType.want, spentPaise: 100000),
+      DailySpend(date: '2026-12-19', type: BudgetType.want, spentPaise: 900000),
+      DailySpend(date: '2026-12-22', type: BudgetType.need, spentPaise: 150000),
+      DailySpend(date: '2026-12-22', type: BudgetType.investment, spentPaise: 500000),
+    ]))!;
+    expect([w.thisWeekPaise, w.sameDaysLastWeekPaise, w.lastWeekPaise, w.pct], [150000, 100000, 1000000, 50]);
+    expect(
+        weekComparison(weekly('2026-12-23', const [DailySpend(date: '2026-12-21', type: BudgetType.want, spentPaise: 1)])),
+        isNull);
+    final data = weekly('2026-12-27', const [
+      DailySpend(date: '2026-12-21', type: BudgetType.want, spentPaise: 10000),
+      DailySpend(date: '2026-12-26', type: BudgetType.want, spentPaise: 50000),
+    ]);
+    final rows = byWeekday(data);
+    expect([rows[0].day, rows[0].totalPaise, rows[0].count], ['Mon', 10000, 1]);
+    expect([rows[5].day, rows[5].averagePaise], ['Sat', 50000]);
+    expect(daysCovered(data), 7);
+  });
+
+  test('saving chances: wants heading over plan, wants bought often, recurring wants', () {
+    final r = report(10, 30, 0, 300000, [cat('Dining', BudgetType.want, 132000, 8), cat('Rent', BudgetType.need, 0, 0)]);
+    final recurring = [
+      const RecurringExpense(
+          id: '1', categoryId: 'x', type: BudgetType.want, amountPaise: 19900, description: 'Netflix',
+          nextDueDate: '2027-01-01', paused: false, due: false),
+      const RecurringExpense(
+          id: '2', categoryId: 'x', type: BudgetType.want, amountPaise: 120000, description: 'Prime',
+          nextDueDate: '2027-01-01', paused: false, due: false,
+          schedule: Schedule(frequency: Frequency.yearly, dayOfMonth: 1, monthOfYear: 1)),
+    ];
+    final chances = savingChances(r, recurring);
+    expect(chances.map((c) => c.key), ['wants-pace', 'often-dining', 'recurring-wants']);
+    expect(chances[0].detail, contains('₹9,000'));
+    expect(chances[1].title, 'Dining: 8 times this cycle');
+    expect(chances[1].savesPaise, 66000);
+    expect(chances[2].title, '2 recurring wants: ₹299 a cycle');
+  });
+
+  test('highlights lead with the biggest category and the pace', () {
+    final r = report(23, 31, 25000, 191900,
+        [cat('Dining', BudgetType.want, 132000, 8), cat('Groceries', BudgetType.need, 25000, 1)]);
+    final lines = highlightLines(r, null, byWeekday(weekly('2026-12-23', const [])), 0);
+    expect(lines[0], 'Dining is 84% of your spending: ₹1,320 across 8 expenses.');
+    expect(lines[1], "At this pace you'll spend about ₹2,900 this cycle, within your ₹20,000 plan.");
+  });
+
+  test('top expenses keep the biggest needs and wants', () {
+    final top = topExpenses([
+      expense('a', 100, BudgetType.want),
+      expense('b', 900, BudgetType.investment),
+      expense('c', 500, BudgetType.need),
+    ]);
+    expect(top.map((e) => e.id), ['c', 'a']);
+  });
+}

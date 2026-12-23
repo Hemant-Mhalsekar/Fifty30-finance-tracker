@@ -26,6 +26,8 @@ export function cycleDays(
   end: string,
   today: string,
   budgetPaise: number,
+  // Big one-off payments (like rent) counted up front, so the pace spreads only the rest evenly.
+  upFrontPaise = 0,
 ): { days: CycleDay[]; totalDays: number } {
   const byDate = new Map<string, { NEED: number; WANT: number; INVESTMENT: number }>()
   for (const row of daily) {
@@ -38,6 +40,7 @@ export function cycleDays(
   for (let d = start; d <= end; d = addDays(d, 1)) totalDays++
 
   const last = today < end ? today : end
+  const upFront = Math.min(Math.max(0, upFrontPaise), budgetPaise)
   const days: CycleDay[] = []
   let running = 0
   let index = 0
@@ -54,7 +57,7 @@ export function cycleDays(
       spentPaise: spent,
       runningPaise: running,
       // Whole rupees: a pace of ₹14,193.55 reads as false precision.
-      pacePaise: Math.round((budgetPaise * index) / totalDays / 100) * 100,
+      pacePaise: Math.round((upFront + ((budgetPaise - upFront) * index) / totalDays) / 100) * 100,
     })
   }
   return { days, totalDays }

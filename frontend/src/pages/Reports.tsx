@@ -1310,7 +1310,7 @@ function ThisCycle() {
         <WhereItWent current={current} month={month} />
         <SplitRings current={current} expenses={data.expenses} />
       </div>
-      <CycleSpendChart report={current} isCurrent />
+      <CycleSpendChart report={current} isCurrent upFrontPaise={oneOffs(current, data.expenses)} />
       <div className="report-pair">
         <SavingChances data={data} />
         <TopExpenses data={data} />

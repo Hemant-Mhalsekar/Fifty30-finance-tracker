@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
+import '../../core/report_facts.dart';
 import '../../core/reports.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
@@ -10,9 +12,11 @@ import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/appear.dart';
 import '../../widgets/category_bars.dart';
 import '../../widgets/column_chart.dart';
 import '../../widgets/cycle_summary_card.dart';
+import '../../widgets/donut.dart';
 
 enum ReportView { cycle, trends, savings }
 
@@ -21,7 +25,6 @@ enum TrendBy { weeks, cycles, categories, years }
 const _weeks = 8;
 const _trendCycles = 6;
 const _monthsShown = 12;
-const _topCategories = 4;
 
 /// Reports, like the website: this cycle as a statement, trends by week, cycle, category or year,
 /// and savings over time. [view] and [by] come from a link (the weekly reminder opens weeks).
@@ -179,7 +182,7 @@ class _ThisCycle extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final repo = ref.read(repositoryProvider);
-    return _Loader<({CycleReport current, CycleReport? previous})>(
+    return _Loader<_Overview>(
       load: () async {
         final current = await repo.currentReport();
         CycleReport? previous;
@@ -189,13 +192,50 @@ class _ThisCycle extends ConsumerWidget {
           // A brand-new account has no earlier cycle; that only removes the comparisons.
           if (e.status != 404) rethrow;
         }
-        return (current: current, previous: previous);
+        // The rest only adds detail: a failure there leaves it out instead of failing the page.
+        final today = todayIst();
+        final to = current.cycle.periodEnd.compareTo(today) < 0 ? current.cycle.periodEnd : today;
+        final results = await Future.wait<Object?>([
+          repo.weekly(weeks: _weeks).then<Object?>((w) => w, onError: (_) => null),
+          repo.recurring().then<Object?>((r) => r, onError: (_) => <RecurringExpense>[]),
+          repo.allExpenses(current.cycle.periodStart, to).then<Object?>((e) => e, onError: (_) => <Expense>[]),
+        ]);
+        return _Overview(
+          current: current,
+          previous: previous,
+          weekly: results[0] as WeeklyData?,
+          recurring: results[1] as List<RecurringExpense>,
+          expenses: results[2] as List<Expense>,
+        );
       },
-      builder: (context, data) => _statement(context, data.current, data.previous),
+      builder: (context, data) => _page(context, data),
     );
   }
 
-  Widget _statement(BuildContext context, CycleReport current, CycleReport? previous) {
+  Widget _page(BuildContext context, _Overview data) {
+    final current = data.current;
+    final weekly = data.weekly;
+    final lines = highlightLines(
+      current,
+      weekly == null ? null : weekComparison(weekly),
+      weekly == null ? const [] : byWeekday(weekly),
+      weekly == null ? 0 : daysCovered(weekly),
+      data.expenses,
+    );
+    final statement = _statement(context, current, data.previous);
+    return _gap([
+      _Headline(data: data),
+      _Highlights(lines: lines, chances: savingChances(current, data.recurring, data.expenses)),
+      _WhereItWent(current: current),
+      _PlanRings(current: current, expenses: data.expenses),
+      _SavingChancesCard(chances: savingChances(current, data.recurring, data.expenses)),
+      _TopExpensesCard(data: data),
+      if (weekly != null) _WeekdaysCard(weekly: weekly),
+      ...statement,
+    ]);
+  }
+
+  List<Widget> _statement(BuildContext context, CycleReport current, CycleReport? previous) {
     final p = Palette.of(context);
     final cycle = current.cycle;
     final income = incomeOf(cycle);
@@ -211,7 +251,8 @@ class _ThisCycle extends ConsumerWidget {
     final to = cycle.periodEnd.compareTo(today) < 0 ? cycle.periodEnd : today;
     final saved = current.savedPaise;
 
-    return _gap([
+    final compare = previous != null && previous.needs.spentPaise + previous.wants.spentPaise > 0 && shares.isNotEmpty;
+    return [
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,16 +305,15 @@ class _ThisCycle extends ConsumerWidget {
           ],
         ),
       ),
+      if (compare)
       AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Where it went', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            Text('Needs and wants by category. Tap one to see its expenses.', style: TextStyle(color: p.muted, fontSize: 13)),
+            Text('Compared with $previousMonth', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Text('This cycle so far against all of $previousMonth. Tap one to see its expenses.',
+                style: TextStyle(color: p.muted, fontSize: 13)),
             const SizedBox(height: 8),
-            if (shares.isEmpty)
-              Text('Nothing spent on needs or wants yet this cycle.', style: TextStyle(color: p.muted))
-            else
               CategoryBars(
                 compareLabel: previousMonth == null ? '' : 'vs $previousMonth',
                 compareAsAmount: true,
@@ -297,7 +337,522 @@ class _ThisCycle extends ConsumerWidget {
           ],
         ),
       ),
-    ]);
+    ];
+  }
+}
+
+class _Overview {
+  const _Overview({
+    required this.current,
+    required this.previous,
+    required this.weekly,
+    required this.recurring,
+    required this.expenses,
+  });
+
+  final CycleReport current;
+  final CycleReport? previous;
+  final WeeklyData? weekly;
+  final List<RecurringExpense> recurring;
+  final List<Expense> expenses;
+}
+
+TextStyle get _cardTitle => const TextStyle(fontWeight: FontWeight.w700, fontSize: 16);
+
+Widget _smallLabel(Palette p, String text) => Text(text.toUpperCase(),
+    style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5));
+
+class _Headline extends StatelessWidget {
+  const _Headline({required this.data});
+
+  final _Overview data;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final current = data.current;
+    final pr = projection(current, data.expenses);
+    final weekly = data.weekly;
+    final week = weekly == null ? null : weekComparison(weekly);
+    final pace = samePointLastCycle(current, data.previous, Spending.both);
+    final projected = pr.projectedPaise;
+    final over = projected != null && projected > pr.planPaise;
+    final month = cycleMonth(current.cycle.periodStart, current.cycle.periodEnd);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _smallLabel(p, '$month cycle · day ${pr.day} of ${pr.totalDays}'),
+          const SizedBox(height: 4),
+          Text.rich(TextSpan(children: [
+            TextSpan(
+                text: formatPaiseShort(pr.spentPaise), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+            TextSpan(text: '  spent on needs and wants', style: TextStyle(color: p.muted)),
+          ])),
+          if (projected != null && pr.day < pr.totalDays) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: over ? p.dangerSoft : p.saveSoft, borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                'At this pace about ${formatPaiseShort(projected)} by ${formatDate(current.cycle.periodEnd)}'
+                '${over ? ', ${formatPaiseShort(projected - pr.planPaise)} over your ${formatPaiseShort(pr.planPaise)} plan.' : ', within your ${formatPaiseShort(pr.planPaise)} plan.'}'
+                '${oneOffs(current, data.expenses) > 0 ? ' Big one-off payments, like rent, are counted once.' : ''}',
+                style: TextStyle(color: over ? p.danger : p.saveText),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (week != null)
+                _change(p, 'This week', week.thisWeekPaise, week.sameDaysLastWeekPaise, week.pct, 'the same days last week'),
+              if (pace != null && pace.thenPaise > 0)
+                _change(p, 'This cycle', pace.nowPaise, pace.thenPaise, pace.pct, 'day ${pace.day} last cycle'),
+              if (week != null) _change(p, 'Last week', week.lastWeekPaise, null, null, null),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _change(Palette p, String label, int now, int? then, int? pct, String? against) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 140),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _smallLabel(p, label),
+          Text(formatPaiseShort(now), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+          if (then != null)
+            Text(
+              pct == null
+                  ? 'Nothing by $against'
+                  : pct == 0
+                      ? 'Same as $against'
+                      : '${pct > 0 ? '▲' : '▼'} ${pct.abs()}% vs $against',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: pct == null || pct == 0 ? p.muted : (pct > 0 ? p.wantText : p.saveText)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fifty30's own sentences straight away; the AI's friendlier wording replaces them when it comes back
+/// (it only rewords: an answer with a number that isn't in these sentences is thrown away).
+class _Highlights extends ConsumerStatefulWidget {
+  const _Highlights({required this.lines, required this.chances});
+
+  final List<String> lines;
+  final List<SavingChance> chances;
+
+  @override
+  ConsumerState<_Highlights> createState() => _HighlightsState();
+}
+
+class _HighlightsState extends ConsumerState<_Highlights> {
+  List<String>? _worded;
+
+  @override
+  void initState() {
+    super.initState();
+    final facts = [...widget.lines, for (final c in widget.chances) '${c.title}. ${c.detail}'].take(10).toList();
+    if (facts.isEmpty) return;
+    ref.read(repositoryProvider).reportInsights(facts).then((r) {
+      if (mounted && r.usedAi && r.lines.isNotEmpty) setState(() => _worded = r.lines);
+    }, onError: (_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final shown = _worded ?? widget.lines;
+    if (shown.isEmpty) return const SizedBox.shrink();
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_worded != null) ...[
+            Row(children: [
+              Icon(Icons.auto_awesome, size: 16, color: p.muted),
+              const SizedBox(width: 6),
+              Text("Worded by AI from Fifty30's own figures",
+                  style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+            ]),
+            const SizedBox(height: 8),
+          ],
+          for (final line in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('•  '),
+                  Expanded(child: Text(line)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WhereItWent extends StatefulWidget {
+  const _WhereItWent({required this.current});
+
+  final CycleReport current;
+
+  @override
+  State<_WhereItWent> createState() => _WhereItWentState();
+}
+
+class _WhereItWentState extends State<_WhereItWent> {
+  // null: all spending.
+  BudgetType? _kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final current = widget.current;
+    final shares = categoryShares(current, null);
+    final colors = sliceColors(context);
+    // Colours follow the category's rank in all spending, so it keeps its colour whichever group is shown.
+    Color colorOf(int rank) => rank < 5 ? colors[rank] : colors.last;
+    final all = shares.fold<int>(0, (t, s) => t + s.spentPaise);
+    final shown = [
+      for (var i = 0; i < shares.length; i++)
+        if (_kind == null || shares[i].type == _kind) (share: shares[i], color: colorOf(i)),
+    ];
+    final total = shown.fold<int>(0, (t, s) => t + s.share.spentPaise);
+    final today = todayIst();
+    final to = current.cycle.periodEnd.compareTo(today) < 0 ? current.cycle.periodEnd : today;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Where it went', style: _cardTitle),
+          Text('Tap a category to see its expenses.', style: TextStyle(color: p.muted, fontSize: 13)),
+          const SizedBox(height: 10),
+          SegmentedButton<BudgetType?>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: null, label: Text('All')),
+              ButtonSegment(value: BudgetType.need, label: Text('Needs')),
+              ButtonSegment(value: BudgetType.want, label: Text('Wants')),
+            ],
+            selected: {_kind},
+            onSelectionChanged: (v) => setState(() => _kind = v.first),
+          ),
+          const SizedBox(height: 14),
+          if (shown.isEmpty)
+            Text(
+              all == 0
+                  ? 'Nothing spent on needs or wants yet this cycle.'
+                  : 'No ${_kind == BudgetType.need ? 'needs' : 'wants'} yet this cycle.',
+              style: TextStyle(color: p.muted),
+            )
+          else ...[
+            Center(
+              child: Donut(
+                key: ValueKey(_kind),
+                slices: [for (final s in shown) (value: s.share.spentPaise, color: s.color)],
+                center: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_kind == null ? 'Spent' : _kind!.label, style: TextStyle(color: p.muted, fontSize: 12)),
+                    Text(formatPaiseCompact(total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (final s in shown)
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => context.go(categoryExpensesPath(
+                  categoryId: s.share.categoryId,
+                  type: s.share.type,
+                  splitByType: s.share.splitByType,
+                  from: current.cycle.periodStart,
+                  to: to,
+                )),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                  child: Row(
+                    children: [
+                      Container(
+                          width: 10, height: 10, decoration: BoxDecoration(color: s.color, shape: BoxShape.circle)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.share.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text('${all > 0 ? (s.share.spentPaise * 100 / all).round() : 0}% of the total',
+                                style: TextStyle(color: p.muted, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      Text(formatPaiseShort(s.share.spentPaise), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanRings extends StatelessWidget {
+  const _PlanRings({required this.current, required this.expenses});
+
+  final CycleReport current;
+  final List<Expense> expenses;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final pr = projection(current, expenses);
+    final saving = pr.projectedSavedPaise ?? current.savedPaise;
+    final needs = current.needs;
+    final wants = current.wants;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Your plan so far', style: _cardTitle),
+          Text('Day ${pr.day} of ${pr.totalDays}: ${(pr.day * 100 / pr.totalDays).round()}% of the cycle has gone.',
+              style: TextStyle(color: p.muted, fontSize: 13)),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ring(p, 'Needs', needs.spentPaise, needs.allocatedPaise,
+                  '${formatPaiseShort(needs.spentPaise)} of ${formatPaiseShort(needs.allocatedPaise)}', p.need, needs.overspent),
+              _ring(p, 'Wants', wants.spentPaise, wants.allocatedPaise,
+                  '${formatPaiseShort(wants.spentPaise)} of ${formatPaiseShort(wants.allocatedPaise)}', p.want, wants.overspent),
+              _ring(
+                  p,
+                  pr.projectedSavedPaise != null ? 'Savings, likely' : 'Savings',
+                  saving < 0 ? 0 : saving,
+                  current.plannedSavingsPaise,
+                  '${formatPaiseShort(saving)} of ${formatPaiseShort(current.plannedSavingsPaise)} target',
+                  p.save,
+                  saving < 0),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ring(Palette p, String label, int used, int of, String note, Color color, bool over) {
+    final pct = of > 0 ? (used * 100 / of).round() : 0;
+    return Expanded(
+      child: Semantics(
+        label: '$label: $pct% $note',
+        excludeSemantics: true,
+        child: Column(
+          children: [
+            SizedBox(
+              width: 72,
+              height: 72,
+              child: FillIn(
+                builder: (context, t) => Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox.expand(
+                      child: CircularProgressIndicator(
+                        value: (pct.clamp(0, 100) / 100) * t,
+                        strokeWidth: 7,
+                        backgroundColor: p.track,
+                        color: over ? p.danger : color,
+                        strokeCap: StrokeCap.round,
+                      ),
+                    ),
+                    Text('$pct%', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(note, textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 11)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SavingChancesCard extends StatelessWidget {
+  const _SavingChancesCard({required this.chances});
+
+  final List<SavingChance> chances;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Where you can save', style: _cardTitle),
+          const SizedBox(height: 10),
+          if (chances.isEmpty)
+            Text('Nothing stands out: your wants are on plan and none are bought very often.',
+                style: TextStyle(color: p.muted))
+          else
+            for (final c in chances)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: Text(c.title, style: const TextStyle(fontWeight: FontWeight.w700))),
+                        const SizedBox(width: 8),
+                        Text('keep ~${formatPaiseShort(c.savesPaise)}',
+                            style: TextStyle(color: p.saveText, fontWeight: FontWeight.w700, fontSize: 13)),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(c.detail, style: TextStyle(color: p.muted, fontSize: 13)),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TopExpensesCard extends StatelessWidget {
+  const _TopExpensesCard({required this.data});
+
+  final _Overview data;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final top = topExpenses(data.expenses);
+    final names = {for (final c in data.current.categories) c.categoryId: c.name};
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Biggest expenses', style: _cardTitle),
+          const SizedBox(height: 10),
+          if (top.isEmpty)
+            Text('None yet this cycle.', style: TextStyle(color: p.muted))
+          else
+            for (final e in top)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.description.isEmpty ? (names[e.categoryId] ?? 'Expense') : e.description,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text('${names[e.categoryId] ?? ''} · ${shortDate(e.expenseDate)}',
+                              style: TextStyle(color: p.muted, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    Text(formatPaiseShort(e.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeekdaysCard extends StatelessWidget {
+  const _WeekdaysCard({required this.weekly});
+
+  final WeeklyData weekly;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final rows = byWeekday(weekly);
+    final covered = daysCovered(weekly);
+    final max = rows.fold<int>(1, (m, r) => r.averagePaise > m ? r.averagePaise : m);
+    final top = rows.reduce((a, b) => b.averagePaise > a.averagePaise ? b : a);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('By day of the week', style: _cardTitle),
+          Text('Average needs and wants a day, last $covered ${covered == 1 ? 'day' : 'days'}',
+              style: TextStyle(color: p.muted, fontSize: 13)),
+          const SizedBox(height: 12),
+          if (covered < 7)
+            Text('Shows once you have logged for a week.', style: TextStyle(color: p.muted))
+          else
+            Semantics(
+              label: [for (final r in rows) '${r.day} about ${formatPaiseShort(r.averagePaise)}'].join(', '),
+              excludeSemantics: true,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final r in rows)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Column(
+                          children: [
+                            Container(
+                              height: 110,
+                              alignment: Alignment.bottomCenter,
+                              decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(8)),
+                              child: FillIn(
+                                builder: (context, t) => FractionallySizedBox(
+                                  heightFactor: r.averagePaise / max * t,
+                                  widthFactor: 1,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: r == top && r.averagePaise > 0 ? p.want : p.want.withValues(alpha: 0.5),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(r.day, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                            Text(formatPaiseCompact(r.averagePaise), style: TextStyle(color: p.muted, fontSize: 10)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -373,7 +928,12 @@ class _WeeklyReport extends ConsumerWidget {
     return _Loader<WeeklyData>(
       load: () => ref.read(repositoryProvider).weekly(weeks: _weeks),
       builder: (context, data) {
-        final rows = weekRows(data);
+        // Weeks before the first expense was logged say nothing, and would show as ₹0.
+        final first = firstLogged(data);
+        final rows = [
+          for (final r in weekRows(data))
+            if (r.current || (first != null && r.end.compareTo(first) >= 0)) r,
+        ];
         final thisWeek = rows.where((r) => r.current).firstOrNull;
         // Weeks before the first cycle have no plan and would drag the average down with zeros.
         final past = [for (final r in rows) if (!r.current && r.planPaise > 0) r];
@@ -441,7 +1001,7 @@ class _CycleReports extends ConsumerWidget {
       load: () => ref.read(repositoryProvider).allCycles(),
       builder: (context, items) => switch (kind) {
         _Kind.monthly => _monthly(context, items),
-        _Kind.savings => _savings(context, items),
+        _Kind.savings => _gap([const _SavingsNow(), _savings(context, items)]),
         _Kind.yearly => _gap([_yearly(context, items), _YearInReview(items: items)]),
       },
     );
@@ -450,7 +1010,10 @@ class _CycleReports extends ConsumerWidget {
   Widget _monthly(BuildContext context, List<CycleTotals> items) {
     final p = Palette.of(context);
     final today = todayIst();
-    final rows = monthRows(items, today, limit: _monthsShown);
+    // Cycles before the first one with expenses are from before you started logging: leave them out.
+    final all = monthRows(items, today, limit: _monthsShown);
+    final start = all.indexWhere((r) => r.current || r.item.expenseCount > 0);
+    final rows = start > 0 ? all.sublist(start) : all;
     final current = rows.where((r) => r.current).firstOrNull;
     final last = rows.reversed.where((r) => r.counted).firstOrNull;
     final counted = [for (final r in rows) if (r.counted) r];
@@ -487,7 +1050,6 @@ class _CycleReports extends ConsumerWidget {
         legend: [
           LegendItem('Needs', p.need),
           LegendItem('Wants', p.want),
-          LegendItem('Saved', p.save),
           LegendItem('Needs + wants plan', p.text, marker: true),
         ],
         columns: [
@@ -498,7 +1060,6 @@ class _CycleReports extends ConsumerWidget {
               segments: [
                 ChartSegment(r.item.needsSpentPaise, p.need),
                 ChartSegment(r.item.wantsSpentPaise, p.want),
-                ChartSegment(r.counted && r.item.savedPaise > 0 ? r.item.savedPaise : 0, p.save),
               ],
               plan: r.planPaise,
               topLabel: formatPaiseCompact(r.spentPaise),
@@ -543,8 +1104,8 @@ class _CycleReports extends ConsumerWidget {
       ]),
       ColumnChart(
         title: 'By year',
-        subtitle: 'Cycles count in the year they start; saved counts finished cycles with expenses',
-        legend: [LegendItem('Needs', p.need), LegendItem('Wants', p.want), LegendItem('Saved', p.save)],
+        subtitle: 'Needs and wants spent; cycles count in the year they start',
+        legend: [LegendItem('Needs', p.need), LegendItem('Wants', p.want)],
         columns: [
           for (final r in rows)
             ChartColumn(
@@ -553,10 +1114,9 @@ class _CycleReports extends ConsumerWidget {
               segments: [
                 ChartSegment(r.needsPaise, p.need),
                 ChartSegment(r.wantsPaise, p.want),
-                ChartSegment(r.savedPaise > 0 ? r.savedPaise : 0, p.save),
               ],
-              topLabel: formatPaiseCompact(r.savedPaise),
-              topNegative: r.savedPaise < 0,
+              // Spent, like the bar under it; saved is in the tile and the details.
+              topLabel: formatPaiseCompact(r.needsPaise + r.wantsPaise),
               detailTitle: '${r.year} · ${r.cycles} ${r.cycles == 1 ? 'cycle' : 'cycles'}',
               detailLines: [
                 'Income ${formatPaiseShort(r.incomePaise)}',
@@ -576,7 +1136,6 @@ class _CycleReports extends ConsumerWidget {
     final today = todayIst();
     final summary = savingsSummary(items, today, openingPaise: openingPaise);
     final rows = summary.rows;
-    final current = summary.current;
     final average = rows.isEmpty ? null : summary.totalSavedPaise / rows.length;
     final totalIncome = rows.fold<int>(0, (t, r) => t + incomeOf(r.item.cycle));
     final skipped = summary.skipped;
@@ -590,6 +1149,7 @@ class _CycleReports extends ConsumerWidget {
             note: 'Your opening balance of ${formatPaiseShort(openingPaise)} plus what finished cycles saved',
             negative: summary.totalWithOpeningPaise < 0,
           ),
+        if (rows.isNotEmpty)
         StatTile(
           label: 'Saved in finished cycles',
           value: formatPaiseShort(summary.totalSavedPaise),
@@ -600,14 +1160,7 @@ class _CycleReports extends ConsumerWidget {
           negative: summary.totalSavedPaise < 0,
         ),
         if (average != null) StatTile(label: 'Average per cycle', value: _rupeesRounded(average), negative: average < 0),
-        StatTile(label: 'Of which invested', value: formatPaiseShort(summary.totalInvestedPaise)),
-        if (current != null)
-          StatTile(
-            label: 'This cycle so far',
-            value: formatPaiseShort(current.savedPaise),
-            note: 'If you stop spending now; not in the total yet',
-            negative: current.savedPaise < 0,
-          ),
+        if (rows.isNotEmpty) StatTile(label: 'Of which invested', value: formatPaiseShort(summary.totalInvestedPaise)),
       ]),
       ColumnChart(
         title: 'Saved per cycle',
@@ -759,12 +1312,12 @@ class _CategoryReport extends ConsumerWidget {
         final cycles = summary.cycles;
         final categories = summary.categories;
         String month(int i) => cycleMonth(cycles[i].periodStart, cycles[i].periodEnd);
-        final top = categories.take(_topCategories).toList();
-        final rest = categories.skip(_topCategories).toList();
-        final colors = [p.need, p.want, const Color(0xFF8B5CF6), const Color(0xFFF59E0B)];
-        // One cycle as bars: the last finished one against the cycle before (or this one so far).
-        final shown = summary.lastIndex >= 0 ? summary.lastIndex : summary.currentIndex;
-        final compared = summary.lastIndex >= 0 ? summary.beforeIndex : -1;
+        int spentIn(int i) => i >= 0 ? categories.fold<int>(0, (t, c) => t + c.perCycle[i]) : 0;
+        // One cycle as bars, side by side with the cycle before: the last finished one (or this one so
+        // far, when the last finished one had nothing logged because it was before you started).
+        final last = summary.lastIndex;
+        final shown = last >= 0 && spentIn(last) > 0 ? last : summary.currentIndex;
+        final compared = shown == last && spentIn(summary.beforeIndex) > 0 ? summary.beforeIndex : -1;
         final finished = [for (var i = 0; i < cycles.length; i++) if (i != summary.currentIndex) i];
 
         return _gap([
@@ -817,43 +1370,125 @@ class _CategoryReport extends ConsumerWidget {
                 ],
               ),
             ),
-          ColumnChart(
-            title: 'Where the money goes',
-            subtitle: 'Needs and wants by category, last ${cycles.length} ${cycles.length == 1 ? 'cycle' : 'cycles'}',
-            emptyText: 'No spending logged in these cycles yet.',
-            legend: [
-              for (var k = 0; k < top.length; k++) LegendItem(top[k].name, colors[k]),
-              if (rest.isNotEmpty) LegendItem('${rest.length} more', p.muted),
-            ],
-            columns: categories.isEmpty
-                ? const []
-                : [
-                    for (var i = 0; i < cycles.length; i++)
-                      () {
-                        final restPaise = rest.fold<int>(0, (t, c) => t + c.perCycle[i]);
-                        final total = categories.fold<int>(0, (t, c) => t + c.perCycle[i]);
-                        return ChartColumn(
-                          label: month(i).split(' ').first,
-                          strong: i == summary.currentIndex,
-                          segments: [
-                            for (var k = 0; k < top.length; k++) ChartSegment(top[k].perCycle[i], colors[k]),
-                            ChartSegment(restPaise, p.muted),
-                          ],
-                          topLabel: formatPaiseCompact(total),
-                          detailTitle: '${month(i)}${i == summary.currentIndex ? ' so far' : ''}',
-                          detailLines: [
-                            for (final c in top)
-                              if (c.perCycle[i] > 0) '${c.name} ${formatPaiseShort(c.perCycle[i])}',
-                            if (restPaise > 0) 'Other categories ${formatPaiseShort(restPaise)}',
-                            'Total ${formatPaiseShort(total)}',
-                          ],
-                        );
-                      }(),
-                  ],
-            note: 'Each cycle is named after the month most of it falls in. Investments are savings, so they are left out.',
-          ),
         ]);
       },
     );
+  }
+}
+
+/// The cycle under way: what it is likely to save, what that adds up to over a year, how much of it is
+/// invested, and whether it covers the goals.
+class _SavingsNow extends ConsumerWidget {
+  const _SavingsNow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.read(repositoryProvider);
+    return _Loader<({CycleReport current, List<Expense> expenses, GoalsOverview? goals})>(
+      load: () async {
+        final current = await repo.currentReport();
+        final today = todayIst();
+        final to = current.cycle.periodEnd.compareTo(today) < 0 ? current.cycle.periodEnd : today;
+        final results = await Future.wait<Object?>([
+          repo.allExpenses(current.cycle.periodStart, to).then<Object?>((e) => e, onError: (_) => <Expense>[]),
+          repo.goals().then<Object?>((g) => g, onError: (_) => null),
+        ]);
+        return (current: current, expenses: results[0] as List<Expense>, goals: results[1] as GoalsOverview?);
+      },
+      builder: (context, data) => _body(context, data.current, data.expenses, data.goals),
+    );
+  }
+
+  Widget _body(BuildContext context, CycleReport current, List<Expense> expenses, GoalsOverview? goals) {
+    final p = Palette.of(context);
+    final pr = projection(current, expenses);
+    final target = current.plannedSavingsPaise;
+    final likely = pr.projectedSavedPaise;
+    final soFar = current.savedPaise;
+    final invested = current.investedPaise;
+    int rate(int paise) => pr.incomePaise > 0 ? (paise * 100 / pr.incomePaise).round() : 0;
+    final month = cycleMonth(current.cycle.periodStart, current.cycle.periodEnd);
+    final goalNeed =
+        goals != null && goals.goals.any((g) => g.status == GoalStatus.active) ? goals.perCyclePaise : null;
+    Widget tile(String label, String value, String note) => Container(
+          constraints: const BoxConstraints(minWidth: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _smallLabel(p, label),
+              Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+              Text(note, style: TextStyle(color: p.muted, fontSize: 12)),
+            ],
+          ),
+        );
+    return _gap([
+      AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _smallLabel(p, 'This cycle so far · $month'),
+            const SizedBox(height: 4),
+            Text.rich(TextSpan(children: [
+              TextSpan(
+                  text: formatPaiseShort(likely ?? soFar),
+                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+              TextSpan(
+                  text: likely != null
+                      ? '  likely saved by ${formatDate(current.cycle.periodEnd)}'
+                      : '  left if you stop spending now',
+                  style: TextStyle(color: p.muted)),
+            ])),
+            if (likely != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                    color: likely >= target ? p.saveSoft : p.dangerSoft, borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  '${rate(likely)}% of your income. '
+                  '${likely >= target ? 'That beats your ${formatPaiseShort(target)} target by ${formatPaiseShort(likely - target)}.' : '${formatPaiseShort(target - likely)} short of your ${formatPaiseShort(target)} target: spend about ${formatPaiseShort(((target - likely) / (current.daysRemaining + 1) / 100).ceil() * 100)} less a day to reach it.'}',
+                  style: TextStyle(color: likely >= target ? p.saveText : p.danger),
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                tile('If you stop spending now', formatPaiseShort(soFar), 'Not counted in the totals until the cycle ends'),
+                if (likely != null)
+                  tile('A year at this pace', formatPaiseShort((likely * 12 / 100000).round() * 100000),
+                      'If every cycle went like this one'),
+                tile(
+                  'Invested this cycle',
+                  formatPaiseShort(invested),
+                  invested > 0 && soFar > 0
+                      ? "${(invested * 100 / soFar).round()}% of what you've kept so far"
+                      : 'Log an investment to see it here',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      if (goalNeed != null)
+        AppCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Your goals need ${formatPaiseShort(goalNeed)} a cycle.'
+                  '${likely == null ? '' : likely >= goalNeed ? " This cycle's likely saving covers it, with ${formatPaiseShort(likely - goalNeed)} to spare." : " This cycle's likely saving covers ${(likely * 100 / goalNeed).round().clamp(0, 100)}% of it."}',
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(onPressed: () => context.push('/goals'), child: const Text('See goals')),
+            ],
+          ),
+        ),
+    ]);
   }
 }
