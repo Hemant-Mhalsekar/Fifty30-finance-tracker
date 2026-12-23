@@ -68,6 +68,39 @@ test('A goal too big for the income says so and offers a realistic date', async 
   await expect(page.getByRole('article', { name: 'Car' }).getByText('Fits in your savings plan.')).toBeVisible()
 })
 
+test('The form checks the goal as you type and offers a realistic date', async ({ page }) => {
+  await page.goto('/goals')
+  await page.getByLabel('What for?').fill('Phone')
+  // ₹1,00,000 next month on a ₹50,000 salary.
+  await page.getByLabel('Amount you need (₹)').fill('100000')
+  await page.getByLabel('Need it by').fill(monthsAhead(1))
+  const check = page.getByRole('region', { name: 'Is this goal realistic?' })
+  await expect(check).toContainText('Not realistic on your income.')
+  await expect(check).toContainText('Extend the deadline to')
+  await check.getByRole('button', { name: /^Use / }).click()
+  await expect(check).toContainText('Fits in your savings plan.')
+
+  await page.getByLabel('High').check()
+  await page.getByRole('button', { name: 'Save goal' }).click()
+  const goal = page.getByRole('article', { name: 'Phone' })
+  await expect(goal.getByText('High priority')).toBeVisible()
+  await expect(goal.getByText('Fits in your savings plan.')).toBeVisible()
+})
+
+test('A goal with a plan and no date gets its date from the plan', async ({ page }) => {
+  await page.goto('/goals')
+  await page.getByLabel('What for?').fill('Laptop')
+  await page.getByLabel('Amount you need (₹)').fill('60000')
+  await page.getByLabel('I can put aside each cycle (₹, optional)').fill('10000')
+  await expect(page.getByRole('region', { name: 'Is this goal realistic?' })).toContainText(
+    "At your ₹10,000 a cycle you'll have ₹60,000 by",
+  )
+  await page.getByRole('button', { name: 'Save goal' }).click()
+  const goal = page.getByRole('article', { name: 'Laptop' })
+  await expect(goal.getByText(/Your plan: ₹10,000 a cycle, so ₹60,000 by/)).toBeVisible()
+  await expect(goal.getByText('Short term')).toBeVisible()
+})
+
 test('Goals are one tap away from More', async ({ page }) => {
   await page.goto('/more')
   await page.getByRole('link', { name: 'Saving goals' }).click()

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
   addToGoal,
   createGoal,
@@ -6,7 +6,10 @@ import {
   getGoalCoach,
   listGoals,
   updateGoal,
+  previewGoal,
   type GoalCoach,
+  type GoalHorizon,
+  type GoalPriority,
   type GoalInput,
   type GoalView,
   type GoalsOverview,
@@ -228,7 +231,9 @@ function realisticLine(goal: GoalView): string {
       goal.realisticDate,
     )}): a long-term goal, or start with a smaller target.`
   }
-  return `At your savings plan it's realistic by ${formatDate(goal.realisticDate)}.`
+  return `Extend the deadline to ${formatDate(goal.realisticDate)}: at your savings plan it adds up to ${formatPaise(
+    goal.targetPaise,
+  )} by then.`
 }
 
 function planLine(goal: GoalView): string {
@@ -279,6 +284,12 @@ function GoalCard({
         <div>
           <h2>{goal.name}</h2>
           <p className="muted">by {formatDate(goal.targetDate)}</p>
+          <p className="goal-tags">
+            <span className={`goal-tag ${goal.priority.toLowerCase()}`}>
+              {goal.priority === 'HIGH' ? 'High' : goal.priority === 'LOW' ? 'Low' : 'Medium'} priority
+            </span>
+            <span className="goal-tag">{goal.horizon === 'LONG' ? 'Long term' : 'Short term'}</span>
+          </p>
         </div>
         <div className="goal-tools">
           <button type="button" className="icon-plain" aria-label={`Edit ${goal.name}`} onClick={onEdit} disabled={busy}>
@@ -324,7 +335,7 @@ function GoalCard({
             {goal.fit === 'STRETCH'
               ? `${formatPaise(goal.perCyclePaise - goal.fromSavingsPaise)} a cycle would come out of wants.`
               : crowded
-                ? 'Goals due sooner use your savings plan first.'
+                ? 'Goals with higher priority or sooner dates use your savings plan first.'
                 : `It needs ${goal.incomePercent}% of your income each cycle.`}{' '}
             {realisticLine(goal)}
           </p>
@@ -352,6 +363,12 @@ function GoalCard({
         </div>
       )}
       {goal.fit === 'FITS' && goal.status === 'ACTIVE' && <p className="goal-done">Fits in your savings plan.</p>}
+      {goal.plannedPaise && goal.plannedDate && goal.status !== 'DONE' && (
+        <p className="muted">
+          Your plan: {formatPaise(goal.plannedPaise)} a cycle, so {formatPaise(goal.targetPaise)} by{' '}
+          {formatDate(goal.plannedDate)}.
+        </p>
+      )}
       {confirmDelete ? (
         <div className="row-actions">
           <button
@@ -400,6 +417,12 @@ function GoalCard({
   )
 }
 
+const PRIORITIES: { value: GoalPriority; label: string }[] = [
+  { value: 'HIGH', label: 'High' },
+  { value: 'MEDIUM', label: 'Medium' },
+  { value: 'LOW', label: 'Low' },
+]
+
 function GoalForm({
   initial,
   submitLabel,
@@ -411,33 +434,81 @@ function GoalForm({
   onSubmit: (input: GoalInput) => Promise<void>
   onCancel?: () => void
 }) {
+  const id = useId()
   const [name, setName] = useState(initial?.name ?? '')
   const [target, setTarget] = useState(initial ? paiseToInput(initial.targetPaise) : '')
   const [saved, setSaved] = useState(initial ? paiseToInput(initial.savedPaise) : '')
   const [date, setDate] = useState(initial?.targetDate ?? '')
+  const [planned, setPlanned] = useState(initial?.plannedPaise ? paiseToInput(initial.plannedPaise) : '')
+  const [priority, setPriority] = useState<GoalPriority>(initial?.priority ?? 'MEDIUM')
+  // null: follow the date.
+  const [horizon, setHorizon] = useState<GoalHorizon | null>(initial?.horizonChosen ? initial.horizon : null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<GoalView | null>(null)
+
+  const targetPaise = parseRupeesToPaise(target)
+  const savedPaise = saved.trim() ? parseRupeesToPaise(saved) : 0
+  const plannedPaise = planned.trim() ? parseRupeesToPaise(planned) : null
+  const autoHorizon: GoalHorizon = date && date > addDays(todayIst(), 365) ? 'LONG' : 'SHORT'
+  const input: GoalInput | null =
+    targetPaise !== null && savedPaise !== null && (date || plannedPaise !== null) && (!planned.trim() || plannedPaise !== null)
+      ? {
+          name: name.trim(),
+          targetPaise,
+          savedPaise,
+          targetDate: date || null,
+          priority,
+          horizon,
+          plannedPaise,
+        }
+      : null
+  const key = input ? JSON.stringify(input) : ''
+
+  // The live check, a moment after typing stops.
+  useEffect(() => {
+    if (!input) {
+      setPreview(null)
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      previewGoal({ ...input, id: initial?.id })
+        .then((p) => {
+          if (!cancelled) setPreview(p)
+        })
+        .catch(() => {
+          if (!cancelled) setPreview(null)
+        })
+    }, 400)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+    // key stands for input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, initial?.id])
 
   async function submit() {
-    const targetPaise = parseRupeesToPaise(target)
-    const savedPaise = saved.trim() ? parseRupeesToPaise(saved) : 0
     const problem = !name.trim()
       ? 'Enter a name'
       : targetPaise === null
         ? 'Enter the amount you need'
         : savedPaise === null
           ? 'Enter what you have saved so far, or leave it empty'
-          : !date
-            ? 'Choose the date you need it by'
-            : null
-    if (problem || targetPaise === null || savedPaise === null) {
+          : planned.trim() && plannedPaise === null
+            ? 'Enter how much you can put aside each cycle, or leave it empty'
+            : !date && plannedPaise === null
+              ? 'Choose the date you need it by, or how much you can put aside each cycle'
+              : null
+    if (problem || !input) {
       setError(problem)
       return
     }
     setBusy(true)
     setError(null)
     try {
-      await onSubmit({ name: name.trim(), targetPaise, savedPaise, targetDate: date })
+      await onSubmit(input)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong')
       setBusy(false)
@@ -446,6 +517,7 @@ function GoalForm({
 
   return (
     <form
+      className="goal-form-fields"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -455,23 +527,75 @@ function GoalForm({
         <span>What for?</span>
         <input value={name} maxLength={60} placeholder="Goa trip" onChange={(e) => setName(e.target.value)} />
       </label>
-      <label className="field">
-        <span>Amount you need (₹)</span>
-        <input inputMode="decimal" value={target} placeholder="40000" onChange={(e) => setTarget(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Saved so far (₹)</span>
-        <input inputMode="decimal" value={saved} placeholder="0" onChange={(e) => setSaved(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Need it by</span>
-        <input
-          type="date"
-          value={date}
-          min={initial ? undefined : addDays(todayIst(), 1)}
-          onChange={(e) => setDate(e.target.value)}
-        />
-      </label>
+      <div className="goal-form-row">
+        <label className="field">
+          <span>Amount you need (₹)</span>
+          <input inputMode="decimal" value={target} placeholder="40000" onChange={(e) => setTarget(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Saved so far (₹)</span>
+          <input inputMode="decimal" value={saved} placeholder="0" onChange={(e) => setSaved(e.target.value)} />
+        </label>
+      </div>
+      <div className="goal-form-row">
+        <label className="field">
+          <span>Need it by</span>
+          <input
+            type="date"
+            value={date}
+            min={initial ? undefined : addDays(todayIst(), 1)}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>I can put aside each cycle (₹, optional)</span>
+          <input
+            inputMode="decimal"
+            value={planned}
+            placeholder="3000"
+            onChange={(e) => setPlanned(e.target.value)}
+          />
+        </label>
+      </div>
+      <p className="hint">Leave the date empty and give an amount: Fifty30 works out when you'll get there.</p>
+      <fieldset className="field">
+        <legend>Priority</legend>
+        <div className="segmented">
+          {PRIORITIES.map((p) => (
+            <label key={p.value}>
+              <input
+                type="radio"
+                name={`${id}-priority`}
+                value={p.value}
+                checked={priority === p.value}
+                onChange={() => setPriority(p.value)}
+              />
+              {p.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="field">
+        <legend>Term</legend>
+        <div className="segmented">
+          {(['SHORT', 'LONG'] as GoalHorizon[]).map((h) => (
+            <label key={h}>
+              <input
+                type="radio"
+                name={`${id}-horizon`}
+                value={h}
+                checked={(horizon ?? autoHorizon) === h}
+                onChange={() => setHorizon(h)}
+              />
+              {h === 'SHORT' ? 'Short term' : 'Long term'}
+            </label>
+          ))}
+        </div>
+        {horizon === null && <p className="hint">Set from the date: within a year is short term.</p>}
+      </fieldset>
+
+      {preview && <GoalCheck goal={preview} onUseDate={setDate} />}
+
       {error && (
         <p className="error" role="alert">
           {error}
@@ -488,5 +612,48 @@ function GoalForm({
         )}
       </div>
     </form>
+  )
+}
+
+/** The form's live check: what the goal needs, whether it's realistic, and a better date if not. */
+function GoalCheck({ goal, onUseDate }: { goal: GoalView; onUseDate: (date: string) => void }) {
+  const tone = goal.fit === 'FITS' ? 'fits' : goal.fit === 'STRETCH' ? 'stretch' : 'out'
+  return (
+    <section className={`goal-check ${tone}`} aria-label="Is this goal realistic?" aria-live="polite">
+      <p>
+        <strong>
+          {formatPaise(goal.perCyclePaise)} a cycle by {formatDate(goal.targetDate)}
+        </strong>{' '}
+        ({goal.incomePercent}% of your income).{' '}
+        {goal.fit === 'FITS'
+          ? 'Fits in your savings plan.'
+          : goal.fit === 'STRETCH'
+            ? `A stretch: ${formatPaise(goal.perCyclePaise - goal.fromSavingsPaise)} a cycle would come out of wants.`
+            : 'Not realistic on your income.'}
+      </p>
+      {goal.plannedPaise && goal.plannedDate && (
+        <p>
+          At your {formatPaise(goal.plannedPaise)} a cycle you'll have {formatPaise(goal.targetPaise)} by{' '}
+          {formatDate(goal.plannedDate)}.
+        </p>
+      )}
+      {goal.fit !== 'FITS' && goal.realisticDate && (
+        <>
+          <p>
+            Extend the deadline to <strong>{formatDate(goal.realisticDate)}</strong>: putting your savings plan into
+            your goals ({goal.priority === 'HIGH' ? 'this one first' : 'higher priority and sooner ones first'}), it
+            adds up to {formatPaise(goal.targetPaise)} by then.
+          </p>
+          {goal.realisticDate > goal.targetDate && (
+            <button type="button" className="outline" onClick={() => onUseDate(goal.realisticDate!)}>
+              Use {formatDate(goal.realisticDate)}
+            </button>
+          )}
+        </>
+      )}
+      {goal.fit !== 'FITS' && !goal.realisticDate && (
+        <p>At your savings plan it would take more than 50 years: try a smaller target.</p>
+      )}
+    </section>
   )
 }

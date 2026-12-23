@@ -94,12 +94,8 @@ export default function AddExpense() {
       )}
       {!loadError && !categories && <p className="muted">Loading categories…</p>}
       {categories && (
-        // Wide screens: Log again and Smart add on the left, the form on the right.
+        // Wide screens: the form on the left, Log again and Smart add on the right.
         <div className="add-layout">
-          <div className="add-side">
-            <QuickRepeats repeats={repeats} onLog={logAgain} />
-            <SmartAdd categories={categories} />
-          </div>
           <div className="card add-main">
             <ExpenseForm
               categories={categories}
@@ -110,6 +106,10 @@ export default function AddExpense() {
               onSubmit={save}
               onCancel={goBack}
             />
+          </div>
+          <div className="add-side">
+            <QuickRepeats repeats={repeats} onLog={logAgain} />
+            <SmartAdd categories={categories} />
           </div>
         </div>
       )}

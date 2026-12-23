@@ -94,15 +94,16 @@ class FinanceRepository {
   Future<GoalsOverview> goals() async =>
       GoalsOverview.fromJson(await _api.get('/api/goals') as Map<String, dynamic>);
 
-  Map<String, dynamic> _goalBody(String name, int targetPaise, int savedPaise, String targetDate) =>
-      {'name': name, 'targetPaise': targetPaise, 'savedPaise': savedPaise, 'targetDate': targetDate};
+  Future<Goal> createGoal(GoalInput input) async =>
+      Goal.fromJson(await _api.post('/api/goals', input.toJson()) as Map<String, dynamic>);
 
-  Future<Goal> createGoal(String name, int targetPaise, int savedPaise, String targetDate) async => Goal.fromJson(
-      await _api.post('/api/goals', _goalBody(name, targetPaise, savedPaise, targetDate)) as Map<String, dynamic>);
+  Future<Goal> updateGoal(String id, GoalInput input) async =>
+      Goal.fromJson(await _api.put('/api/goals/${Uri.encodeComponent(id)}', input.toJson()) as Map<String, dynamic>);
 
-  Future<Goal> updateGoal(String id, String name, int targetPaise, int savedPaise, String targetDate) async =>
-      Goal.fromJson(await _api.put('/api/goals/${Uri.encodeComponent(id)}',
-          _goalBody(name, targetPaise, savedPaise, targetDate)) as Map<String, dynamic>);
+  /// The form's live check: the goal as it would be, judged with the others ([id]: the one being
+  /// changed). Nothing is saved.
+  Future<Goal> previewGoal(GoalInput input, {String? id}) async => Goal.fromJson(
+      await _api.post('/api/goals/preview', {...input.toJson(), 'id': ?id}) as Map<String, dynamic>);
 
   /// "Put aside": adds to what's saved so far.
   Future<Goal> addToGoal(String id, int amountPaise) async => Goal.fromJson(

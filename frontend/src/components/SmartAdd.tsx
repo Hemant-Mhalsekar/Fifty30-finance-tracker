@@ -205,7 +205,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
       <div className="row-actions">
         {canSpeak && (
           <button type="button" className="secondary" aria-pressed={listening} onClick={toggleMic}>
-            <MicIcon /> {listening ? 'Listening… tap to stop' : 'Speak'}
+            {listening ? <span className="rec-dot" aria-hidden="true" /> : <MicIcon />} {listening ? 'Stop' : 'Speak'}
           </button>
         )}
         <label className={reading || listening ? 'button secondary disabled' : 'button secondary'}>

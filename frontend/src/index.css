@@ -1809,6 +1809,13 @@ a.button:active {
   align-content: start;
 }
 
+/* Phones and tablets: Log again and Smart add above the form. */
+@media (max-width: 1099px) {
+  .add-side {
+    order: -1;
+  }
+}
+
 /* Wide screens use the whole width: Log again and Smart add beside the form. */
 @media (min-width: 1100px) {
   .add-expense {
@@ -4567,4 +4574,107 @@ form.goal-add button {
   border-color: var(--danger);
   color: var(--danger);
   background: transparent;
+}
+
+/* While listening: a small pulsing red dot in the Stop button. */
+.rec-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex: none;
+  border-radius: 999px;
+  background: var(--danger);
+  animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-dot {
+    animation: none;
+  }
+}
+
+/* Goal form: two fields a row on wider screens, and its live check. */
+.goal-form-fields {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.goal-form-fields .hint {
+  margin: -0.4rem 0 0;
+}
+
+.goal-form-row {
+  display: grid;
+  gap: 0.9rem;
+}
+
+@media (min-width: 640px) {
+  .goal-form-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.goal-check {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  font-size: 0.9375rem;
+}
+
+.goal-check p {
+  margin: 0;
+}
+
+.goal-check.fits {
+  background: var(--save-soft);
+  color: var(--save-text);
+}
+
+.goal-check.stretch {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+}
+
+.goal-check.out {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.goal-check.out button {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: transparent;
+}
+
+.goal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0 !important;
+}
+
+.goal-tag {
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.goal-tag.high {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.goal-tag.low {
+  background: var(--need-soft);
+  color: var(--need-text, var(--text-2));
 }

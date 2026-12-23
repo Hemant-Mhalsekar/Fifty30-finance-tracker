@@ -24,7 +24,17 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @Tag(name = "Cycles")
 public class GoalController {
 
-    public record GoalRequest(String name, Long targetPaise, Long savedPaise, LocalDate targetDate) {
+    public record GoalRequest(String name, Long targetPaise, Long savedPaise, LocalDate targetDate, String priority,
+            String horizon, Long plannedPaise) {
+
+        GoalService.Fields fields() {
+            return new GoalService.Fields(name, targetPaise, savedPaise, targetDate, priority, horizon, plannedPaise);
+        }
+    }
+
+    /** The form's live check: the goal's fields, and the id of the goal being changed (if any). */
+    public record PreviewRequest(UUID id, String name, Long targetPaise, Long savedPaise, LocalDate targetDate,
+            String priority, String horizon, Long plannedPaise) {
     }
 
     public record AddRequest(Long amountPaise) {
@@ -45,18 +55,32 @@ public class GoalController {
         return goals.overview(userId(jwt));
     }
 
-    @Operation(summary = "Add a saving goal", description = "At most 10. The date must be in the next 30 years.")
+    @Operation(summary = "Add a saving goal",
+            description = "At most 10. The date must be in the next 30 years; without one, plannedPaise (what you"
+                    + " can put aside each cycle) sets it. priority HIGH, MEDIUM (default) or LOW decides which goals"
+                    + " get the savings plan first; horizon SHORT or LONG, or left out to follow the date.")
     @PostMapping
     public ResponseEntity<GoalService.GoalView> create(@AuthenticationPrincipal Jwt jwt, @RequestBody GoalRequest r) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(goals.create(userId(jwt), r.name(), r.targetPaise(), r.savedPaise(), r.targetDate()));
+                .body(goals.create(userId(jwt), r.fields()));
     }
 
     @Operation(summary = "Change a saving goal", description = "Full replace. A goal may keep a date that has passed.")
     @PutMapping("/{id}")
     public GoalService.GoalView update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
             @RequestBody GoalRequest r) {
-        return goals.update(userId(jwt), id, r.name(), r.targetPaise(), r.savedPaise(), r.targetDate());
+        return goals.update(userId(jwt), id, r.fields());
+    }
+
+    @Operation(summary = "Check a goal before saving it",
+            description = "The goal as it would be (what it needs a cycle, its share of income, whether it fits, a"
+                    + " realistic date), judged with the other goals (without id's, when changing one). Nothing is"
+                    + " saved. Same checks as POST /api/goals; a missing name is fine here.")
+    @PostMapping("/preview")
+    public GoalService.GoalView preview(@AuthenticationPrincipal Jwt jwt, @RequestBody PreviewRequest r) {
+        String name = r.name() == null || r.name().isBlank() ? "This goal" : r.name();
+        return goals.preview(userId(jwt), r.id(), new GoalService.Fields(name, r.targetPaise(), r.savedPaise(),
+                r.targetDate(), r.priority(), r.horizon(), r.plannedPaise()));
     }
 
     @Operation(summary = "Put money aside for a goal", description = "Adds amountPaise to what's saved so far.")
