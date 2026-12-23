@@ -586,6 +586,16 @@ export async function deleteGoal(id: string): Promise<void> {
   await requestJson<null>(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+export type ReportInsights = { lines: string[]; usedAi: boolean }
+
+/**
+ * The report's own sentences (1 to 10) reworded by the AI into 2 or 3 lines, ending with a way to save.
+ * No lines when AI is off or its answer had a number that isn't in the facts.
+ */
+export function getReportInsights(facts: string[]): Promise<ReportInsights> {
+  return sendJson<ReportInsights>('/api/reports/insights', 'POST', { facts })
+}
+
 /** A few lines on reaching the goals, from Fifty30's numbers (worded by the AI when it's on). */
 export function getGoalCoach(): Promise<GoalCoach> {
   return requestJson<GoalCoach>('/api/goals/coach')
