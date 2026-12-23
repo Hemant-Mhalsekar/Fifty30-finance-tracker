@@ -57,9 +57,15 @@ export function projection(report: CycleReport, expenses: Expense[] = []): Proje
 const spendOf = (daily: WeeklyData['daily'], from: string, to: string) =>
   daily.filter((r) => r.type !== 'INVESTMENT' && r.date >= from && r.date <= to).reduce((t, r) => t + r.spentPaise, 0)
 
-/** The first day anything was logged in the weekly data, or null. */
+/**
+ * The first day a need or want was logged in the weekly data, or null. Investments are savings, not
+ * spending, so one logged earlier doesn't start the weeks.
+ */
 export function firstLogged(data: WeeklyData): string | null {
-  return data.daily.reduce<string | null>((first, r) => (first === null || r.date < first ? r.date : first), null)
+  return data.daily.reduce<string | null>(
+    (first, r) => (r.type === 'INVESTMENT' || (first !== null && r.date >= first) ? first : r.date),
+    null,
+  )
 }
 
 export type WeekComparison = {

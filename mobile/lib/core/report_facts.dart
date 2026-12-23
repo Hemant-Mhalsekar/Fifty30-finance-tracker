@@ -68,10 +68,12 @@ int _spendOf(List<DailySpend> daily, String from, String to) => daily
     .where((r) => r.type != BudgetType.investment && r.date.compareTo(from) >= 0 && r.date.compareTo(to) <= 0)
     .fold(0, (t, r) => t + r.spentPaise);
 
-/// The first day anything was logged in the weekly data, or null.
+/// The first day a need or want was logged in the weekly data, or null. Investments are savings,
+/// not spending, so one logged earlier doesn't start the weeks.
 String? firstLogged(WeeklyData data) {
   String? first;
   for (final r in data.daily) {
+    if (r.type == BudgetType.investment) continue;
     if (first == null || r.date.compareTo(first) < 0) first = r.date;
   }
   return first;

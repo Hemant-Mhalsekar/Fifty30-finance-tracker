@@ -161,4 +161,13 @@ void main() {
     ]);
     expect([0, 1, 25, 26, 50, 100].map((v) => heatLevel(v, 100)), [0, 1, 1, 2, 2, 4]);
   });
+
+  test('only needs and wants start the weeks, not an investment', () {
+    final data = weekly('2026-12-23', const [
+      DailySpend(date: '2026-12-15', type: BudgetType.investment, spentPaise: 50000),
+      DailySpend(date: '2026-12-22', type: BudgetType.want, spentPaise: 10000),
+    ]);
+    expect(firstLogged(data), '2026-12-22');
+    expect(weekComparison(data), isNull);
+  });
 }

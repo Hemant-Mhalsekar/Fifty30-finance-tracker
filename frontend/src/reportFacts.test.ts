@@ -5,6 +5,7 @@ import {
   categoryChanges,
   heatLevel,
   daysCovered,
+  firstLogged,
   highlightLines,
   mondayOf,
   projection,
@@ -85,6 +86,14 @@ describe('weeks', () => {
       ]),
     )
     expect(w).toEqual({ thisWeekPaise: 150_000, sameDaysLastWeekPaise: 100_000, lastWeekPaise: 1_000_000, pct: 50 })
+  })
+  it('lets only needs and wants start the weeks, not an investment', () => {
+    const data = weekly('2026-12-23', [
+      { date: '2026-12-15', type: 'INVESTMENT', spentPaise: 50_000 },
+      { date: '2026-12-22', type: 'WANT', spentPaise: 10_000 },
+    ])
+    expect(firstLogged(data)).toBe('2026-12-22')
+    expect(weekComparison(data)).toBeNull()
   })
   it('has nothing to compare when logging started this week', () => {
     expect(weekComparison(weekly('2026-12-23', [{ date: '2026-12-21', type: 'WANT', spentPaise: 100 }]))).toBeNull()

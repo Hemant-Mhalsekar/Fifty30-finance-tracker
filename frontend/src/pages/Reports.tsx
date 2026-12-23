@@ -397,6 +397,13 @@ function MonthlyReport({ items }: { items: CycleHistoryItem[] }) {
         )}
       </div>
 
+      {rows.length < 2 ? (
+        <NotYet title="Spending month by month">
+          Shows once you have two months of spending.
+          {current &&
+            ` ${current.month} so far: ${formatPaiseShort(current.spentPaise)} of ${formatPaiseShort(current.planPaise)} planned.`}
+        </NotYet>
+      ) : (
       <LineChart
         title="Spending month by month"
         subtitle="Needs and wants against your plan"
@@ -432,12 +439,8 @@ function MonthlyReport({ items }: { items: CycleHistoryItem[] }) {
           },
         }))}
       >
-        {rows.length < 2 && (
-          <p className="hint chart-note">
-            This is your first month. Each new one adds a point, so you can see how your spending changes.
-          </p>
-        )}
       </LineChart>
+      )}
 
       <ColumnChart
         title="Saved each month"
@@ -488,6 +491,18 @@ function MonthlyReport({ items }: { items: CycleHistoryItem[] }) {
   )
 }
 
+// A chart's card before there is enough to draw: its title and what it needs.
+function NotYet({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <article className="card" aria-label={title}>
+      <div className="card-head">
+        <h2>{title}</h2>
+      </div>
+      <p className="muted">{children}</p>
+    </article>
+  )
+}
+
 // The category heatmap and what changed, from spending per category in each of the last 12 cycles.
 function CategoryMonths() {
   const { data, error } = useLoad<CategoryTrends>(loadYearOfCategories)
@@ -500,6 +515,14 @@ function CategoryMonths() {
   const first = cycles.findIndex((_, i) => spentIn(i) > 0)
   if (first < 0 || categories.length === 0) return null
   const shown = cycles.map((_, i) => i).filter((i) => i >= first)
+  // One month has nothing to compare with: every cell would be its own darkest.
+  if (shown.length < 2) {
+    return (
+      <NotYet title="Categories month by month">
+        Shows once you have two months of spending, so you can see which categories go up and down.
+      </NotYet>
+    )
+  }
   const month = (i: number) => cycleMonth(cycles[i].periodStart, cycles[i].periodEnd)
   const rows = categories.slice(0, 10)
   const canCompare = lastIndex >= 0 && beforeIndex >= 0 && spentIn(lastIndex) > 0 && spentIn(beforeIndex) > 0

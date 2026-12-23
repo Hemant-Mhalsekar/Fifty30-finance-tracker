@@ -1066,8 +1066,17 @@ class _CycleReports extends ConsumerWidget {
             note: 'Spent a month; saved ${_rupeesRounded(averageSaved)}',
           ),
       ]),
+      if (rows.length < 2)
+        _notYet(
+          context,
+          'Spending month by month',
+          current == null
+              ? 'Shows once you have two months of spending.'
+              : 'Shows once you have two months of spending. ${current.month} so far: '
+                  '${formatPaiseShort(current.spentPaise)} of ${formatPaiseShort(current.planPaise)} planned.',
+        )
+      else
       MonthLineChart(
-        note: rows.length < 2 ? 'This is your first month. Each new one adds a point.' : null,
         points: [
           for (final r in rows)
             MonthPoint(
@@ -1634,6 +1643,18 @@ class _AskCard extends StatelessWidget {
   }
 }
 
+/// A chart's card before there is enough to draw: its title and what it needs.
+Widget _notYet(BuildContext context, String title, String text) => AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text(text, style: TextStyle(color: Palette.of(context).muted)),
+        ],
+      ),
+    );
+
 /// The category heatmap and what changed, from spending per category in each of the last 12 cycles.
 class _CategoryMonths extends ConsumerWidget {
   const _CategoryMonths();
@@ -1655,6 +1676,11 @@ class _CategoryMonths extends ConsumerWidget {
     final first = [for (var i = 0; i < cycles.length; i++) i].where((i) => spentIn(i) > 0).firstOrNull;
     if (first == null || categories.isEmpty) return const SizedBox.shrink();
     final shown = [for (var i = first; i < cycles.length; i++) i];
+    // One month has nothing to compare with: every cell would be its own darkest.
+    if (shown.length < 2) {
+      return _notYet(context, 'Categories month by month',
+          'Shows once you have two months of spending, so you can see which categories go up and down.');
+    }
     String month(int i) => cycleMonth(cycles[i].periodStart, cycles[i].periodEnd);
     final rows = categories.take(10).toList();
     final last = summary.lastIndex;

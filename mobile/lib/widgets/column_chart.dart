@@ -206,8 +206,11 @@ class _ColumnChartState extends State<ColumnChart> {
             style: TextStyle(fontSize: 10, color: c.topNegative ? p.danger : p.muted, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
+          // At most 48 wide, so one or two columns don't fill the card like a block.
           Container(
             height: height,
+            width: double.infinity,
+            constraints: const BoxConstraints(maxWidth: 48),
             decoration: BoxDecoration(
               color: selected ? p.surface2 : null,
               borderRadius: BorderRadius.circular(4),
