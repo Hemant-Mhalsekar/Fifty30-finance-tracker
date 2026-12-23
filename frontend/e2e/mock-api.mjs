@@ -642,13 +642,41 @@ function handle(req, res, body) {
     if (!b.targetDate) return 'Target date is required'
     return null
   }
+  // Like the server's assess(): the savings plan goes to the soonest goal first.
+  const assessGoals = () => {
+    const cycle = currentCycle()
+    const plan = cycle.savingsPaise
+    const views = state.goals.map(goalView)
+    const order = views.filter((g) => g.status !== 'DONE').sort((a, b) => a.targetDate.localeCompare(b.targetDate))
+    let left = plan
+    let before = 0
+    for (const g of order) {
+      const fromSavings = Math.min(g.perCyclePaise, left)
+      left -= fromSavings
+      g.fit = g.perCyclePaise <= fromSavings ? 'FITS' : g.perCyclePaise <= fromSavings + cycle.wantsPaise / 2 ? 'STRETCH' : 'OUT_OF_REACH'
+      g.fromSavingsPaise = fromSavings
+      g.incomePercent = Math.round((g.perCyclePaise * 100) / cycle.salaryPaise)
+      before += g.remainingPaise
+      const cycles = Math.ceil(before / plan)
+      const [y, m] = today().split('-').map(Number)
+      const end = new Date(Date.UTC(y, m - 1 + cycles, 0))
+      g.realisticCycles = cycles
+      g.realisticDate = end.toISOString().slice(0, 10)
+    }
+    for (const g of views) {
+      if (g.status === 'DONE') Object.assign(g, { fit: null, fromSavingsPaise: 0, incomePercent: 0, realisticDate: null, realisticCycles: 0 })
+    }
+    return views
+  }
   if (path === '/api/goals' && method === 'GET') {
-    const goals = state.goals.map(goalView)
+    const goals = assessGoals()
     return send(res, 200, {
       goals,
       perCyclePaise: goals.reduce((t, g) => t + g.perCyclePaise, 0),
       plannedSavingsPaise: currentCycle().savingsPaise,
       averageSavedPaise: null,
+      incomePaise: currentCycle().salaryPaise,
+      wantsPlanPaise: currentCycle().wantsPaise,
     })
   }
   if (path === '/api/goals' && method === 'POST') {

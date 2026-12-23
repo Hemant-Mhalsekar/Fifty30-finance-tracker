@@ -52,19 +52,71 @@ class GoalServiceTest {
         assertEquals(0, late.cyclesLeft());
     }
 
+    // Income ₹25,000, savings plan ₹5,000, wants plan ₹7,500.
+    private static final GoalService.Budget BUDGET = new GoalService.Budget(2_500_000, 500_000, 750_000);
+
+    private static List<GoalView> assessed(GoalService.Goal... goals) {
+        return GoalService.assess(java.util.Arrays.stream(goals).map(g -> GoalService.view(g, TODAY, 1)).toList(),
+                BUDGET.incomePaise(), BUDGET.savingsPaise(), BUDGET.wantsPaise(), TODAY, 1);
+    }
+
+    private static GoalService.Goal named(String name, long target, LocalDate date) {
+        return new GoalService.Goal(UUID.randomUUID(), name, target, 0, date);
+    }
+
     @Test
-    void plainLinesCompareWithWhatWasSavedAndPointAtTheBiggestWant() {
-        GoalView v = GoalService.view(goal(4_000_000, 800_000, LocalDate.of(2027, 5, 31)), TODAY, 1);
+    void goalsAreJudgedAgainstIncomeWithTheSavingsPlanGoingToTheSoonestFirst() {
+        // Hemant's case: ₹300 by 2 Jan fits; a ₹40,000 phone by 31 Jan needs ₹20,000 a cycle, 80% of income.
+        List<GoalView> goals = assessed(named("Phone", 4_000_000, LocalDate.of(2027, 1, 31)),
+                named("Bla", 30_000, LocalDate.of(2027, 1, 2)));
+        GoalView phone = goals.get(0);
+        GoalView bla = goals.get(1);
+        assertEquals(GoalService.Fit.FITS, bla.fit());
+        assertEquals(15_000, bla.fromSavingsPaise());
+        assertEquals(GoalService.Fit.OUT_OF_REACH, phone.fit());
+        assertEquals(2_000_000, phone.perCyclePaise());
+        assertEquals(80, phone.incomePercent());
+        assertEquals(485_000, phone.fromSavingsPaise());
+        // ₹40,300 for both at ₹5,000 a cycle: 9 cycles, so the end of August.
+        assertEquals(9, phone.realisticCycles());
+        assertEquals(LocalDate.of(2027, 8, 31), phone.realisticDate());
+
+        List<String> lines = GoalService.plainLines(List.of(bla, phone), BUDGET, OptionalLong.empty(), List.of());
+        assertEquals(List.of(
+                "Phone needs ₹20,000 a pay cycle by 31 Jan 2027, 80% of your ₹25,000 income: that isn't realistic.",
+                "At your ₹5,000 savings plan, with goals in date order, it's realistic by 31 Aug 2027: move its date there.",
+                "Goals due sooner come first; Phone gets what's left after them."), lines);
+    }
+
+    @Test
+    void aCarOnASmallSalaryIsCalledALongTermGoal() {
+        // ₹10 lakh at ₹5,000 a cycle: 200 cycles, about 17 years.
+        GoalView car = assessed(named("Car", 100_000_000, LocalDate.of(2027, 12, 31))).getFirst();
+        assertEquals(GoalService.Fit.OUT_OF_REACH, car.fit());
+        assertEquals(200, car.realisticCycles());
+        assertEquals(List.of(
+                "Car needs ₹76,924 a pay cycle by 31 Dec 2027, 308% of your ₹25,000 income: that isn't realistic.",
+                "At your ₹5,000 savings plan it's about 17 years away (31 Jul 2043): treat it as a long-term goal, or start with a smaller target."),
+                GoalService.plainLines(List.of(car), BUDGET, OptionalLong.empty(), List.of()));
+    }
+
+    @Test
+    void aStretchSaysHowMuchWouldComeOutOfWants() {
+        // ₹36,000 over 6 cycles: ₹6,000 a cycle, ₹1,000 more than the savings plan.
+        GoalView trip = assessed(named("Goa trip", 3_600_000, LocalDate.of(2027, 5, 31))).getFirst();
+        assertEquals(GoalService.Fit.STRETCH, trip.fit());
         List<CategorySpend> wants = List.of(new CategorySpend(UUID.randomUUID(), "Dining", false, BudgetType.WANT,
                 420_000, 12));
         assertEquals(List.of(
-                "Put aside ₹5,334 each pay cycle to reach Goa trip by 31 May 2027.",
-                "That's ₹1,334 more than the ₹4,000 you've saved on average lately.",
-                "Spending ₹1,334 less on Dining (₹4,200 last cycle) would close the gap."),
-                GoalService.plainLines(List.of(v), 1_700_000, OptionalLong.of(400_000), wants));
+                "Goa trip needs ₹6,000 a pay cycle, more than your savings plan has for it: ₹1,000 would come out of wants.",
+                "At your ₹5,000 savings plan, with goals in date order, it's realistic by 31 Jul 2027: move its date there.",
+                "Or spend ₹1,000 less on Dining (₹4,200 last cycle) to keep the date."),
+                GoalService.plainLines(List.of(trip), BUDGET, OptionalLong.empty(), wants));
+
+        GoalView small = assessed(named("Shoes", 600_000, LocalDate.of(2027, 5, 31))).getFirst();
+        assertEquals(GoalService.Fit.FITS, small.fit());
         assertEquals(List.of(
-                "Put aside ₹5,334 each pay cycle to reach Goa trip by 31 May 2027.",
-                "That fits within the ₹17,000 in your savings plan."),
-                GoalService.plainLines(List.of(v), 1_700_000, OptionalLong.empty(), wants));
+                "Put aside ₹1,000 each pay cycle to reach Shoes by 31 May 2027: it fits in your ₹5,000 savings plan."),
+                GoalService.plainLines(List.of(small), BUDGET, OptionalLong.empty(), wants));
     }
 }

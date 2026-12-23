@@ -126,6 +126,8 @@ export default function Goals() {
           <GoalCard
             key={goal.id}
             goal={goal}
+            // Within reach on its own: other goals are what squeeze it.
+            crowded={goal.perCyclePaise <= data.plannedSavingsPaise + data.wantsPlanPaise / 2}
             onEdit={() => setEditing(goal.id)}
             onChanged={reload}
           />
@@ -158,7 +160,11 @@ function Overview({ data, children }: { data: GoalsOverview; children?: ReactNod
       </dl>
       <p className={gap > 0 ? 'goal-fit over' : 'goal-fit'}>
         {gap > 0
-          ? `${formatPaise(gap)} more than ${against} each cycle.`
+          ? `${formatPaise(gap)} more than ${against} each cycle${
+              data.incomePaise > 0
+                ? `: that's ${Math.round((data.perCyclePaise * 100) / data.incomePaise)}% of your ${formatPaise(data.incomePaise)} income`
+                : ''
+            }.`
           : `Fits within ${against}, with ${formatPaise(-gap)} to spare.`}
       </p>
       {children}
@@ -214,6 +220,17 @@ function Coach() {
   )
 }
 
+// When it's realistic at the savings plan, in plain words.
+function realisticLine(goal: GoalView): string {
+  if (!goal.realisticDate) return 'At your savings plan it would take more than 50 years: try a smaller target.'
+  if (goal.realisticCycles >= 24) {
+    return `At your savings plan it's about ${Math.round(goal.realisticCycles / 12)} years away (${formatDate(
+      goal.realisticDate,
+    )}): a long-term goal, or start with a smaller target.`
+  }
+  return `At your savings plan it's realistic by ${formatDate(goal.realisticDate)}.`
+}
+
 function planLine(goal: GoalView): string {
   if (goal.status === 'DONE') return 'Reached. Well done!'
   if (goal.status === 'PAST_DUE') return `The date has passed with ${formatPaise(goal.remainingPaise)} to go.`
@@ -224,10 +241,12 @@ function planLine(goal: GoalView): string {
 
 function GoalCard({
   goal,
+  crowded,
   onEdit,
   onChanged,
 }: {
   goal: GoalView
+  crowded: boolean
   onEdit: () => void
   onChanged: (message?: string) => void
 }) {
@@ -292,6 +311,47 @@ function GoalCard({
       <p className={goal.status === 'PAST_DUE' ? 'error' : goal.status === 'DONE' ? 'goal-done' : 'muted'}>
         {planLine(goal)}
       </p>
+      {goal.fit && goal.fit !== 'FITS' && (
+        <div className={goal.fit === 'STRETCH' ? 'goal-verdict stretch' : 'goal-verdict out'}>
+          <p>
+            <strong>
+              {goal.fit === 'STRETCH'
+                ? 'A stretch.'
+                : crowded
+                  ? 'Out of reach with your other goals.'
+                  : 'Out of reach on your income.'}
+            </strong>{' '}
+            {goal.fit === 'STRETCH'
+              ? `${formatPaise(goal.perCyclePaise - goal.fromSavingsPaise)} a cycle would come out of wants.`
+              : crowded
+                ? 'Goals due sooner use your savings plan first.'
+                : `It needs ${goal.incomePercent}% of your income each cycle.`}{' '}
+            {realisticLine(goal)}
+          </p>
+          {goal.realisticDate && goal.realisticCycles < 24 && goal.realisticDate > goal.targetDate && (
+            <button
+              type="button"
+              className="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () =>
+                    updateGoal(goal.id, {
+                      name: goal.name,
+                      targetPaise: goal.targetPaise,
+                      savedPaise: goal.savedPaise,
+                      targetDate: goal.realisticDate!,
+                    }),
+                  `${goal.name} moved to ${formatDate(goal.realisticDate!)}.`,
+                )
+              }
+            >
+              Use {formatDate(goal.realisticDate)}
+            </button>
+          )}
+        </div>
+      )}
+      {goal.fit === 'FITS' && goal.status === 'ACTIVE' && <p className="goal-done">Fits in your savings plan.</p>}
       {confirmDelete ? (
         <div className="row-actions">
           <button

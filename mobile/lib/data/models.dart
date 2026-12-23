@@ -754,6 +754,9 @@ class AskResult {
 
 enum GoalStatus { active, done, pastDue }
 
+/// Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach.
+enum GoalFit { fits, stretch, outOfReach }
+
 /// A saving goal with its plan: [perCyclePaise] is what to put aside each pay cycle from this one on.
 class Goal {
   const Goal({
@@ -767,6 +770,11 @@ class Goal {
     required this.perCyclePaise,
     required this.percent,
     required this.status,
+    this.fit,
+    this.incomePercent = 0,
+    this.fromSavingsPaise = 0,
+    this.realisticDate,
+    this.realisticCycles = 0,
   });
 
   factory Goal.fromJson(Map<String, dynamic> json) => Goal(
@@ -784,6 +792,16 @@ class Goal {
           'PAST_DUE' => GoalStatus.pastDue,
           _ => GoalStatus.active,
         },
+        fit: switch (json['fit']) {
+          'FITS' => GoalFit.fits,
+          'STRETCH' => GoalFit.stretch,
+          'OUT_OF_REACH' => GoalFit.outOfReach,
+          _ => null,
+        },
+        incomePercent: json['incomePercent'] == null ? 0 : _int(json['incomePercent']),
+        fromSavingsPaise: json['fromSavingsPaise'] == null ? 0 : _int(json['fromSavingsPaise']),
+        realisticDate: json['realisticDate'] as String?,
+        realisticCycles: json['realisticCycles'] == null ? 0 : _int(json['realisticCycles']),
       );
 
   final String id;
@@ -796,6 +814,19 @@ class Goal {
   final int perCyclePaise;
   final int percent;
   final GoalStatus status;
+
+  /// Null once reached.
+  final GoalFit? fit;
+
+  /// [perCyclePaise] as a share of income.
+  final int incomePercent;
+
+  /// What the savings plan has left for it after goals due sooner.
+  final int fromSavingsPaise;
+
+  /// When it's reached putting the savings plan into goals in date order; null if 50+ years.
+  final String? realisticDate;
+  final int realisticCycles;
 }
 
 /// Every goal, what they need together each pay cycle, the savings plan, and the average actually
@@ -806,6 +837,8 @@ class GoalsOverview {
     required this.perCyclePaise,
     required this.plannedSavingsPaise,
     required this.averageSavedPaise,
+    this.incomePaise = 0,
+    this.wantsPlanPaise = 0,
   });
 
   factory GoalsOverview.fromJson(Map<String, dynamic> json) => GoalsOverview(
@@ -813,10 +846,14 @@ class GoalsOverview {
         perCyclePaise: _int(json['perCyclePaise']),
         plannedSavingsPaise: _int(json['plannedSavingsPaise']),
         averageSavedPaise: json['averageSavedPaise'] == null ? null : _int(json['averageSavedPaise']),
+        incomePaise: json['incomePaise'] == null ? 0 : _int(json['incomePaise']),
+        wantsPlanPaise: json['wantsPlanPaise'] == null ? 0 : _int(json['wantsPlanPaise']),
       );
 
   final List<Goal> goals;
   final int perCyclePaise;
   final int plannedSavingsPaise;
   final int? averageSavedPaise;
+  final int incomePaise;
+  final int wantsPlanPaise;
 }

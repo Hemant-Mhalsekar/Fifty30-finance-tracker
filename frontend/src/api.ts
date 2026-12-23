@@ -501,6 +501,9 @@ export function readSmartAddImage(image: Blob): Promise<{ drafts: SmartAddDraft[
 
 export type GoalStatus = 'ACTIVE' | 'DONE' | 'PAST_DUE'
 
+/** Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach. */
+export type GoalFit = 'FITS' | 'STRETCH' | 'OUT_OF_REACH'
+
 /** A saving goal with its plan: perCyclePaise is what to put aside each pay cycle from this one on. */
 export type GoalView = {
   id: string
@@ -513,6 +516,15 @@ export type GoalView = {
   perCyclePaise: number
   percent: number
   status: GoalStatus
+  /** null once reached. */
+  fit: GoalFit | null
+  /** perCyclePaise as a share of income. */
+  incomePercent: number
+  /** What the savings plan has left for it after goals due sooner. */
+  fromSavingsPaise: number
+  /** When it's reached putting the savings plan into goals in date order; null if 50+ years. */
+  realisticDate: string | null
+  realisticCycles: number
 }
 
 /** Every goal, what they need together each cycle, the savings plan and the average actually saved. */
@@ -521,6 +533,8 @@ export type GoalsOverview = {
   perCyclePaise: number
   plannedSavingsPaise: number
   averageSavedPaise: number | null
+  incomePaise: number
+  wantsPlanPaise: number
 }
 
 export type GoalInput = { name: string; targetPaise: number; savedPaise: number; targetDate: string }

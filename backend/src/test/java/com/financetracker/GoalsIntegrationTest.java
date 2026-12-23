@@ -64,13 +64,19 @@ class GoalsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.averageSavedPaise").value(Matchers.nullValue()))
                 // ₹30,000 left over 6 pay cycles (pay day 1: this month and the next 5).
                 .andExpect(jsonPath("$.goals[0].cyclesLeft").value(6))
-                .andExpect(jsonPath("$.perCyclePaise").value(500_000));
+                .andExpect(jsonPath("$.perCyclePaise").value(500_000))
+                .andExpect(jsonPath("$.incomePaise").value(1_000_000))
+                .andExpect(jsonPath("$.goals[0].fit").value("OUT_OF_REACH"))
+                .andExpect(jsonPath("$.goals[0].incomePercent").value(50))
+                // ₹30,000 at ₹2,000 a cycle.
+                .andExpect(jsonPath("$.goals[0].realisticCycles").value(15));
 
         mockMvc.perform(get("/api/goals/coach").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.usedAi").value(false))
-                .andExpect(jsonPath("$.lines[0]").value(Matchers.startsWith("Put aside ₹")))
-                .andExpect(jsonPath("$.lines[1]").value(Matchers.endsWith("more than the ₹2,000 in your savings plan.")));
+                // ₹5,000 a cycle on a ₹10,000 income with a ₹2,000 savings plan: said plainly, with a date that works.
+                .andExpect(jsonPath("$.lines[0]").value(Matchers.containsString("50% of your ₹10,000 income: that isn't realistic.")))
+                .andExpect(jsonPath("$.lines[1]").value(Matchers.startsWith("At your ₹2,000 savings plan")));
 
         // The checks.
         for (var bad : Map.of(

@@ -112,4 +112,16 @@ class PaymentTextParserTest {
         assertEquals(new Item(25_400, "Groceries", TODAY),
                 PaymentTextParser.parse("I paid 254 groceries", TODAY).items().getFirst());
     }
+
+    @Test
+    void addsUpSumsAndSplitsOnAndWhenEachSideHasAnAmount() {
+        // People say "spent Rs ..." too: without a bank's words it's a line, not a message.
+        assertEquals(List.of(new Item(35_000, "Burger King", TODAY)),
+                PaymentTextParser.parse("I spent, I spent Rs 100 + 250 on Burger King", TODAY).items());
+        assertEquals(List.of(new Item(4_000, "Chai", TODAY), new Item(3_000, "Samosa", TODAY)),
+                PaymentTextParser.parse("chai 40 and samosa 30", TODAY).items());
+        assertEquals(List.of(new Item(6_000, "Chai and samosa", TODAY)),
+                PaymentTextParser.parse("chai and samosa 60", TODAY).items());
+        assertEquals("Rs 350.5 on lunch", PaymentTextParser.addUp("Rs 100 + ₹250.50 on lunch"));
+    }
 }
