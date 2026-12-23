@@ -49,7 +49,7 @@ test('this cycle: one statement against the same day last cycle, and categories 
   await logExpense(request, 'Groceries', 150_000, daysAgo(0))
   await logExpense(request, 'Dining', 100_000, daysAgo(40))
   await page.goto('/reports')
-  const statement = page.getByRole('article', { name: /so far/ })
+  const statement = page.getByRole('article', { name: /cycle so far$/ })
   await expect(statement.getByText('Income', { exact: true })).toBeVisible()
   await expect(statement.getByText('Daily limit')).toBeVisible()
   await expect(statement).toContainText(/of ₹25,000 planned/)
@@ -65,16 +65,25 @@ test('this cycle: one statement against the same day last cycle, and categories 
   await expect(page.getByText('₹1,500').first()).toBeVisible()
 })
 
-test('weekly: eight Monday-to-Sunday weeks with this week marked', async ({ page }) => {
+// Monday of the week an IST date falls in.
+function mondayOf(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
+test('weekly: Monday-to-Sunday weeks from the first expense, with this week marked', async ({ page }) => {
+  // The test data starts 9 days ago; earlier weeks would only show ₹0, so they are left out.
+  const weeks = (Date.parse(mondayOf(daysAgo(0))) - Date.parse(mondayOf(daysAgo(9)))) / (7 * 86_400_000) + 1
   await page.goto('/reports?view=trends&by=weeks')
   const chart = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Spending by week' }) })
-  await expect(chart.getByRole('button')).toHaveCount(8)
+  await expect(chart.getByRole('button')).toHaveCount(weeks)
   await expect(chart.locator('text.strong')).toHaveCount(1)
   await expect(chart.getByRole('button').last()).toHaveAccessibleName(/this week so far/)
   await expect(page.getByText('This week so far')).toBeVisible()
 
   await chart.getByText('Show as table').click()
-  await expect(chart.locator('tbody tr')).toHaveCount(8)
+  await expect(chart.locator('tbody tr')).toHaveCount(weeks)
 })
 
 test('monthly: one column per pay cycle; saved shows once a cycle with expenses has ended', async ({
@@ -163,4 +172,35 @@ test('year in review: totals, plain sentences and the top categories of the year
   const rent = review.getByRole('list', { name: /Top categories in/ }).getByRole('link', { name: /Rent/ })
   await rent.click()
   await expect(page).toHaveURL(/\/expenses\?categoryId=/)
+})
+
+test('this cycle opens with the pace, where the money went, and where to save', async ({ page, request }) => {
+  await logExpense(request, 'Rent', 1_200_000, daysAgo(8))
+  await page.goto('/reports')
+  const summary = page.getByRole('region', { name: 'Summary' })
+  await expect(summary).toContainText(/At this pace about ₹[\d,]+ by/)
+  // The highlights come back worded by the AI (the test server stands in for it).
+  await expect(page.getByRole('region', { name: 'Highlights' })).toContainText("Worded by AI from Fifty30's own figures")
+  await expect(page.getByRole('region', { name: 'Highlights' })).toContainText(/Rent is \d+% of your spending/)
+  // Rent is paid once, so it does not repeat at the daily pace.
+  await expect(summary).toContainText('Big one-off payments, like rent, are counted once.')
+
+  const where = page.getByRole('article', { name: 'Where it went' })
+  await expect(where.getByRole('list', { name: /Spending by category/ }).getByRole('link').first()).toContainText('Rent')
+  await where.getByLabel('Wants').check()
+  await expect(where.getByRole('link', { name: /Rent/ })).toHaveCount(0)
+  await expect(where.getByRole('link', { name: /Dining/ })).toBeVisible()
+
+  // The test data has 11 dining expenses.
+  await expect(page.getByRole('article', { name: 'Where you can save' })).toContainText(/Dining: \d+ times this cycle/)
+  await expect(page.getByRole('article', { name: 'Biggest expenses' }).getByRole('listitem').first()).toContainText('₹12,000')
+  await expect(page.getByRole('img', { name: /^Needs: \d+%/ })).toBeVisible()
+})
+
+test('savings shows what this cycle is likely to save before any cycle has ended', async ({ page }) => {
+  await page.goto('/reports?view=savings')
+  const now = page.getByRole('region', { name: 'This cycle so far' })
+  await expect(now).toContainText(/likely saved by/)
+  await expect(now).toContainText('A year at this pace')
+  await expect(page.locator('.stat-tile', { hasText: 'Saved in finished cycles' })).toHaveCount(0)
 })

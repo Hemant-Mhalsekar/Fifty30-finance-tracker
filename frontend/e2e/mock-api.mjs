@@ -473,6 +473,13 @@ function handle(req, res, body) {
     const rows = cycles.flatMap((c) => report(c).categories.map((row) => ({ periodStart: c.periodStart, ...row })))
     return send(res, 200, { cycles, rows })
   }
+  if (path === '/api/reports/insights' && method === 'POST') {
+    const facts = (body.facts ?? []).filter((f) => typeof f === 'string' && f.trim())
+    if (facts.length === 0 || facts.length > 10) return fail(res, 400, 'Send between 1 and 10 facts')
+    if (facts.some((f) => f.length > 300)) return fail(res, 400, 'Each fact must be at most 300 characters')
+    // Stands in for the AI: the first facts back as they are, marked as worded by AI.
+    return send(res, 200, { lines: facts.slice(0, 3), usedAi: true })
+  }
   if (path === '/api/reports/weekly') {
     const weeks = Number(url.searchParams.get('weeks') ?? 8)
     if (!(weeks >= 1 && weeks <= 26)) return fail(res, 400, 'Weeks must be between 1 and 26')

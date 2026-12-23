@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,10 +24,27 @@ public class ReportsController {
 
     private final CycleReportService reportService;
     private final CycleSummaryService summaryService;
+    private final ReportInsightsService insightsService;
 
-    public ReportsController(CycleReportService reportService, CycleSummaryService summaryService) {
+    public ReportsController(CycleReportService reportService, CycleSummaryService summaryService,
+            ReportInsightsService insightsService) {
         this.reportService = reportService;
         this.summaryService = summaryService;
+        this.insightsService = insightsService;
+    }
+
+    public record InsightsRequest(List<String> facts) {
+    }
+
+    @Operation(summary = "The report's highlights in friendly words",
+            description = "Send the page's own figures as plain sentences (1 to 10, each at most 300 characters)."
+                    + " With AI on, it rewrites them as 2 or 3 lines, ending with a way to save; an answer with"
+                    + " a number that isn't in the facts is thrown away. Without AI, or when it fails, lines is"
+                    + " empty and usedAi false, so the page keeps its own sentences.")
+    @PostMapping("/insights")
+    public ReportInsightsService.Insights insights(@AuthenticationPrincipal Jwt jwt,
+            @RequestBody InsightsRequest request) {
+        return insightsService.insights(UUID.fromString(jwt.getSubject()), request.facts());
     }
 
     @Operation(summary = "The last finished cycle in a few lines",

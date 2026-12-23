@@ -258,6 +258,9 @@ public class ApiResponsesConfig {
             // Reports
             doc("GET /api/reports/last-cycle-summary", 200,
                     "The last finished cycle in a few lines, or no cycle and no lines yet.", err(409, SETUP_FIRST)),
+            doc("POST /api/reports/insights", 200,
+                    "Friendly lines from the facts sent, or no lines and usedAi false to keep the page's own.",
+                    err(400, "Send between 1 and 10 facts", "Each fact must be at most 300 characters")),
             doc("GET /api/reports/cycles", 200, "Every cycle with its totals, oldest first.", err(409, SETUP_FIRST)),
             doc("GET /api/reports/categories", 200, "Recent cycles and the spending per category in each.",
                     err(400, "Count must be between 1 and 12"),
