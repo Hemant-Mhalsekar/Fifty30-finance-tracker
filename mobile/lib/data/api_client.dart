@@ -9,6 +9,15 @@ import 'token_store.dart';
 
 enum RefreshResult { ok, loggedOut, unreachable }
 
+/// A file sent as multipart form data (Smart add's photo of a bill).
+class Upload {
+  const Upload(this.field, this.bytes, this.filename);
+
+  final String field;
+  final List<int> bytes;
+  final String filename;
+}
+
 enum ServerState { up, down, offline }
 
 /// Talks JSON to the Fifty30 API. Keeps the 15-minute access token in memory and renews it with
@@ -39,6 +48,7 @@ class ApiClient {
   void Function()? onLoggedOut;
 
   static const _timeout = Duration(seconds: 30);
+  static const _uploadTimeout = Duration(seconds: 60);
 
   Future<dynamic> get(String path) => _authorized('GET', path);
 
@@ -51,6 +61,9 @@ class ApiClient {
   }
 
   Future<dynamic> post(String path, [Object? body]) => _authorized('POST', path, body);
+
+  /// Sends [file] as multipart form data. Reading a photo takes the server a while, so it waits longer.
+  Future<dynamic> upload(String path, Upload file) => _authorized('POST', path, file);
 
   Future<dynamic> put(String path, [Object? body]) => _authorized('PUT', path, body);
 
@@ -195,15 +208,25 @@ class ApiClient {
 
   Future<http.Response> _raw(String method, String path, Object? body,
       {bool authorized = false, Duration timeout = _timeout}) async {
-    final request = http.Request(method, Uri.parse('$baseUrl$path'))
-      // JSON first, but anything else too: /api/ping answers plain text "ok", and a strict
-      // "application/json" there gets 406 Not Acceptable.
-      ..headers['Accept'] = 'application/json, */*;q=0.5';
-    if (authorized && _accessToken != null) request.headers['Authorization'] = 'Bearer $_accessToken';
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json; charset=utf-8';
-      request.body = jsonEncode(body);
+    final uri = Uri.parse('$baseUrl$path');
+    final http.BaseRequest request;
+    if (body is Upload) {
+      // Built afresh on every try: a multipart request can only be sent once.
+      request = http.MultipartRequest(method, uri)
+        ..files.add(http.MultipartFile.fromBytes(body.field, body.bytes, filename: body.filename));
+      timeout = _uploadTimeout;
+    } else {
+      final plain = http.Request(method, uri);
+      if (body != null) {
+        plain.headers['Content-Type'] = 'application/json; charset=utf-8';
+        plain.body = jsonEncode(body);
+      }
+      request = plain;
     }
+    // JSON first, but anything else too: /api/ping answers plain text "ok", and a strict
+    // "application/json" there gets 406 Not Acceptable.
+    request.headers['Accept'] = 'application/json, */*;q=0.5';
+    if (authorized && _accessToken != null) request.headers['Authorization'] = 'Bearer $_accessToken';
     try {
       return await http.Response.fromStream(await _http.send(request).timeout(timeout)).timeout(timeout);
     } on TimeoutException catch (e) {

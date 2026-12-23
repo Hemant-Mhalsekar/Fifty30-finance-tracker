@@ -9,6 +9,7 @@ import AuthForm from './AuthForm'
 import AddExpense from './pages/AddExpense'
 import Categories from './pages/Categories'
 import Budgets from './pages/Budgets'
+import Goals from './pages/Goals'
 import Dashboard from './pages/Dashboard'
 import Expenses from './pages/Expenses'
 import More from './pages/More'
@@ -233,6 +234,7 @@ export default function App() {
         <Route path="add" element={<AddExpense />} />
         <Route path="expenses" element={<Expenses />} />
         <Route path="budgets" element={<Budgets />} />
+        <Route path="goals" element={<Goals />} />
         <Route path="more" element={<More me={me} onLogout={handleLogout} loggingOut={loggingOut} />} />
         <Route path="categories" element={<Categories />} />
         <Route path="reports" element={<Reports openingBalancePaise={me.openingBalancePaise} />} />

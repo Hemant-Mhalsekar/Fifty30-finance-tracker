@@ -492,6 +492,104 @@ export function getCategoryTrends(count = 6): Promise<CategoryTrends> {
 }
 
 /** The cycles that start in a calendar year, oldest first, with spending per category in each. */
+/** Smart add from a photo of a bill or a payment screenshot (shrink it first). Nothing is saved. */
+export function readSmartAddImage(image: Blob): Promise<{ drafts: SmartAddDraft[]; message: string | null }> {
+  const form = new FormData()
+  form.append('image', image, 'photo.jpg')
+  return requestJson('/api/smart-add/image', { method: 'POST', body: form })
+}
+
+export type GoalStatus = 'ACTIVE' | 'DONE' | 'PAST_DUE'
+
+/** A saving goal with its plan: perCyclePaise is what to put aside each pay cycle from this one on. */
+export type GoalView = {
+  id: string
+  name: string
+  targetPaise: number
+  savedPaise: number
+  targetDate: string
+  remainingPaise: number
+  cyclesLeft: number
+  perCyclePaise: number
+  percent: number
+  status: GoalStatus
+}
+
+/** Every goal, what they need together each cycle, the savings plan and the average actually saved. */
+export type GoalsOverview = {
+  goals: GoalView[]
+  perCyclePaise: number
+  plannedSavingsPaise: number
+  averageSavedPaise: number | null
+}
+
+export type GoalInput = { name: string; targetPaise: number; savedPaise: number; targetDate: string }
+
+export type GoalCoach = { lines: string[]; usedAi: boolean }
+
+export function listGoals(): Promise<GoalsOverview> {
+  return requestJson<GoalsOverview>('/api/goals')
+}
+
+export function createGoal(input: GoalInput): Promise<GoalView> {
+  return sendJson<GoalView>('/api/goals', 'POST', input)
+}
+
+export function updateGoal(id: string, input: GoalInput): Promise<GoalView> {
+  return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}`, 'PUT', input)
+}
+
+/** "Put aside": adds to what's saved so far. */
+export function addToGoal(id: string, amountPaise: number): Promise<GoalView> {
+  return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}/add`, 'POST', { amountPaise })
+}
+
+export async function deleteGoal(id: string): Promise<void> {
+  await requestJson<null>(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+/** A few lines on reaching the goals, from Fifty30's numbers (worded by the AI when it's on). */
+export function getGoalCoach(): Promise<GoalCoach> {
+  return requestJson<GoalCoach>('/api/goals/coach')
+}
+
+/** What Ask Fifty30 searched: the same filters as the expense list. */
+export type AskFilter = {
+  from: string
+  to: string
+  categoryId: string | null
+  type: BudgetType | null
+  search: string | null
+}
+
+/**
+ * answer is written by Fifty30 from its own totals; the AI only turned the question into filter.
+ * Without an answer, message says why (AI off, not a spending question).
+ */
+export type AskResult = {
+  answer: string | null
+  message: string | null
+  filter: AskFilter | null
+  totalPaise: number
+  count: number
+  breakdown: { label: string; totalPaise: number; count: number }[]
+  usedAi: boolean
+}
+
+export function askFifty30(question: string): Promise<AskResult> {
+  return sendJson<AskResult>('/api/ask', 'POST', { question })
+}
+
+/**
+ * The last finished cycle in 2–3 plain lines. Fifty30 works out every number; usedAi means the
+ * AI worded them. No cycle and no lines until a finished cycle has expenses.
+ */
+export type CycleSummary = { cycle: Cycle | null; lines: string[]; usedAi: boolean }
+
+export function getLastCycleSummary(): Promise<CycleSummary> {
+  return requestJson<CycleSummary>('/api/reports/last-cycle-summary')
+}
+
 export function getYearReport(year: number): Promise<CategoryTrends> {
   return requestJson<CategoryTrends>(`/api/reports/year?year=${year}`)
 }
@@ -700,6 +798,27 @@ export function confirmRecurring(
   amountPaise: number,
 ): Promise<{ expense: Expense; recurring: RecurringExpense }> {
   return sendJson(`/api/recurring-expenses/${encodeURIComponent(id)}/confirm`, 'POST', { dueDate, amountPaise })
+}
+
+/** A payment that looks monthly (same description in 3+ months at about the same amount and day). */
+export type RecurringSuggestion = {
+  description: string
+  amountPaise: number
+  categoryId: string
+  type: BudgetType
+  dayOfMonth: number
+  timesSeen: number
+  lastDate: string
+}
+
+/** Up to 5, biggest first; not ones already recurring or dismissed. */
+export function getRecurringSuggestions(): Promise<RecurringSuggestion[]> {
+  return requestJson<RecurringSuggestion[]>('/api/recurring-expenses/suggestions')
+}
+
+/** "Not a recurring payment": never suggested again. */
+export async function dismissRecurringSuggestion(description: string): Promise<void> {
+  await sendJson<null>('/api/recurring-expenses/suggestions/dismiss', 'POST', { description })
 }
 
 /** Moves on a month without logging anything. */

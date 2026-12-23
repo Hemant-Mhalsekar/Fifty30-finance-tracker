@@ -1,4 +1,9 @@
 spring:
+  # Smart add's photos (the controller allows 3 MB; the client shrinks them first).
+  servlet:
+    multipart:
+      max-file-size: 4MB
+      max-request-size: 5MB
   datasource:
     url: ${DB_URL}
     username: ${DB_USER}
@@ -61,6 +66,8 @@ app:
     base-url: ${AI_BASE_URL:https://integrate.api.nvidia.com/v1}
     # Tried in order; a busy or retired model is skipped.
     models: ${AI_MODEL:z-ai/glm-5.3-flash,nvidia/nemotron-3.5-lightning-30b-a3b,minimaxai/minimax-m3.1-flash,mistralai/mistral-large-4-1t-a52b}
+    # Models that can read a photo of a bill or a payment screenshot (Smart add's "Photo").
+    vision-models: ${AI_VISION_MODEL:nvidia/nemotron-nano-12b-v2-vl,moonshotai/kimi-k2.6,nvidia/llama-3.1-nemotron-nano-vl-8b-v1}
     api-key: ${NVIDIA_API_KEY:}
     # AI reads per user per day (the demo account shares one), and calls per minute for the whole app.
     daily-limit: ${AI_DAILY_LIMIT:30}

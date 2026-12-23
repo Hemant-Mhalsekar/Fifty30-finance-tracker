@@ -2,4 +2,9 @@
 <resources>
     <string name="shortcut_voice_short">Add by voice</string>
     <string name="shortcut_voice_long">Add an expense by voice</string>
+    <string name="widget_description">What you can spend today, with Add and Speak buttons</string>
+    <string name="widget_label">You can spend today</string>
+    <string name="widget_signed_out">Open Fifty30 to see what you can spend today</string>
+    <string name="widget_add">Add</string>
+    <string name="widget_speak">Speak</string>
 </resources>

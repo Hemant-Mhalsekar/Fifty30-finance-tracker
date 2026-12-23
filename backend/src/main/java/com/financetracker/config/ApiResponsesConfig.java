@@ -112,8 +112,38 @@ public class ApiResponsesConfig {
                     err(400, REFRESH_TOKEN_REQUIRED, "Invalid refresh token")),
 
             // Smart add
+            doc("POST /api/smart-add/image", 200, "Expense drafts read from the picture, or why there are none. Nothing is saved.",
+                    err(400, "Choose a picture", "That isn't a JPEG, PNG or WebP picture"),
+                    err(413, "The picture must be at most 3 MB")),
             doc("POST /api/smart-add/read", 200, "Expense drafts to check, or why there are none. Nothing is saved.",
                     err(400, "Text is required", "Text must be at most 1000 characters")),
+
+            // Saving goals
+            doc("GET /api/goals", 200, "Every goal with its plan, what they need together, the savings plan and the"
+                    + " average actually saved.", err(409, SETUP_FIRST)),
+            doc("POST /api/goals", 201, "Created, with its plan.",
+                    err(400, "Name is required", "Name must be at most 60 characters",
+                            "Target must be between ₹0.01 and ₹10,00,00,000",
+                            "Saved so far must be between ₹0 and ₹10,00,00,000", "Target date is required",
+                            "Target date must be after today", "Target date must be within 30 years"),
+                    err(409, SETUP_FIRST, "Goal limit reached")),
+            doc("PUT /api/goals/{id}", 200, "The changed goal with its plan.",
+                    err(400, "Name is required", "Name must be at most 60 characters",
+                            "Target must be between ₹0.01 and ₹10,00,00,000",
+                            "Saved so far must be between ₹0 and ₹10,00,00,000", "Target date is required",
+                            "Target date must be within 30 years"),
+                    err(404, "Goal not found")),
+            doc("POST /api/goals/{id}/add", 200, "The goal with the money added.",
+                    err(400, "Amount must be between ₹0.01 and ₹10,00,00,000"),
+                    err(404, "Goal not found")),
+            doc("DELETE /api/goals/{id}", 204, "Deleted.", err(404, "Goal not found")),
+            doc("GET /api/goals/coach", 200, "Two or three lines on reaching the goals.",
+                    err(409, SETUP_FIRST, "Add a goal first")),
+
+            // Ask
+            doc("POST /api/ask", 200, "The answer and the filter used, or why there is no answer. Nothing is saved.",
+                    err(400, "Question is required", "Question must be at most 300 characters"),
+                    err(409, SETUP_FIRST)),
 
             // Onboarding and user
             doc("POST /api/onboarding", 201, "Setup done. Returns the first cycle.",
@@ -184,6 +214,9 @@ public class ApiResponsesConfig {
 
             // Recurring expenses
             doc("GET /api/recurring-expenses", 200, "Recurring expenses, due ones first."),
+            doc("GET /api/recurring-expenses/suggestions", 200, "Payments that look monthly, biggest first."),
+            doc("POST /api/recurring-expenses/suggestions/dismiss", 204, "Won't be suggested again.",
+                    err(400, "Description is required", "Description must be at most 200 characters")),
             doc("POST /api/recurring-expenses", 201, "Created.",
                     err(400, "Category is required", "Amount is required", AMOUNT_RANGE, "Description is required",
                             "Description must be at most 200 characters", "Day of month must be between 1 and 31",
@@ -215,6 +248,8 @@ public class ApiResponsesConfig {
                             "This recurring expense is paused")),
 
             // Reports
+            doc("GET /api/reports/last-cycle-summary", 200,
+                    "The last finished cycle in a few lines, or no cycle and no lines yet.", err(409, SETUP_FIRST)),
             doc("GET /api/reports/cycles", 200, "Every cycle with its totals, oldest first.", err(409, SETUP_FIRST)),
             doc("GET /api/reports/categories", 200, "Recent cycles and the spending per category in each.",
                     err(400, "Count must be between 1 and 12"),

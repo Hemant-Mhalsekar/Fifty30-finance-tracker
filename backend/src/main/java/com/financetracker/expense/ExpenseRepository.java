@@ -150,6 +150,21 @@ public interface ExpenseRepository extends Repository<Expense, UUID> {
             @Param("firstStart") LocalDate firstStart,
             @Param("lastStart") LocalDate lastStart);
 
+    // Needs and wants by description, biggest first (investments are left out). Pass a page size.
+    @Query("""
+            select new com.financetracker.expense.DescriptionSpend(min(e.description), sum(e.amountPaise), count(e))
+            from Expense e
+            where e.userId = :userId and e.expenseDate between :from and :to
+              and e.categoryType <> com.financetracker.common.BudgetType.INVESTMENT
+            group by lower(e.description)
+            order by sum(e.amountPaise) desc, lower(e.description) asc
+            """)
+    List<DescriptionSpend> sumByDescription(
+            @Param("userId") UUID userId,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to,
+            Pageable pageable);
+
     @Query("select max(e.createdAt) from Expense e where e.userId = :userId")
     Optional<OffsetDateTime> findLastCreatedAt(@Param("userId") UUID userId);
 }

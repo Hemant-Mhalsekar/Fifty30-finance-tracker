@@ -42,6 +42,11 @@ public class SmartAddService {
     public static final String CREDIT = "Money coming in isn't an expense, so there's nothing to add.";
     public static final String NOT_A_PAYMENT = "This doesn't look like a payment.";
     public static final String UNREADABLE = "Couldn't find an amount. Try something like \"Chai 40\".";
+    public static final String NO_PHOTO_AI = "Reading photos needs the AI, which is switched off right now.";
+    public static final String PHOTO_LIMIT = "That's a lot of reading for today. Try again tomorrow, or type it in.";
+    public static final String PHOTO_UNREADABLE =
+            "Couldn't find a payment in that picture. Try a clearer photo of the total, or type it in.";
+    public static final String PHOTO_FAILED = "Couldn't read the picture just now. Try again in a minute.";
 
     /**
      * One expense ready to check. categoryId is null when no category could be guessed.
@@ -159,6 +164,64 @@ public class SmartAddService {
     /** More than three words is speech rather than a name: "Coffee", "Uber to airport" are fine. */
     static boolean wordy(String description) {
         return description.strip().split("\\s+").length > 3;
+    }
+
+    /**
+     * A photo of a bill or a screenshot of a payment (UPI app, bank SMS): the AI reads it into
+     * expenses, then categories come from the person's history and known merchants where the AI
+     * didn't pick one. The picture is sent to the AI and never stored.
+     */
+    public Result readImage(UUID userId, String mimeType, byte[] image) {
+        if (!ai.canReadImages()) {
+            return new Result(List.of(), NO_PHOTO_AI);
+        }
+        if (!allowAi(userId)) {
+            return new Result(List.of(), PHOTO_LIMIT);
+        }
+        LocalDate today = LocalDate.now(clock);
+        Map<String, Category> byName = typedCategories(userId);
+        String names = byName.values().stream().map(Category::getName).collect(Collectors.joining(", "));
+        String system = """
+                You read a photo of a bill or receipt, or a screenshot of a payment (a UPI app, a bank SMS
+                or email), for an Indian budgeting app. Reply with JSON only, no other text:
+                {"expenses":[{"amount": rupees as a number, "description": "short merchant or item name",\
+                 "date": "YYYY-MM-DD", "category": "one of the categories or null"}]}
+                Categories: %s.
+                Today is %s. Without a date in the picture, use today.
+                A bill or receipt is ONE expense: the final total actually paid (after taxes, tips and
+                discounts), named after the shop or restaurant. A payment screenshot is one expense per
+                payment shown. Only money the person paid: skip money received, refunds, cashback,
+                balances and failed or pending payments. If there is no payment, reply {"expenses":[]}.
+                Descriptions: at most 40 characters, no account, card, phone, UPI or reference numbers."""
+                .formatted(names, today);
+        Optional<String> answer = ai.completeWithImage(system, "Read the payment in this picture.", mimeType, image, 400);
+        if (answer.isEmpty()) {
+            return new Result(List.of(), PHOTO_FAILED);
+        }
+        List<Item> items = new ArrayList<>();
+        Map<Item, Category> chosen = new LinkedHashMap<>();
+        parseAnswer(answer.get(), today, byName, items, chosen);
+        List<Draft> drafts = new ArrayList<>();
+        for (Item item : items) {
+            Category category = Optional.ofNullable(chosen.get(item))
+                    .or(() -> fromHistory(userId, item.description(), byName))
+                    .or(() -> MerchantCategories.guess(item.description())
+                            .map(name -> byName.get(name.toLowerCase(Locale.ROOT))))
+                    .orElse(null);
+            drafts.add(draft(item, category, true));
+        }
+        return new Result(List.copyOf(drafts), drafts.isEmpty() ? PHOTO_UNREADABLE : null);
+    }
+
+    // Categories with a type, by lower-case name; "Other" needs the user to pick one, so it is never guessed.
+    private Map<String, Category> typedCategories(UUID userId) {
+        Map<String, Category> byName = new LinkedHashMap<>();
+        for (Category category : categories.findAllByUserId(userId)) {
+            if (!category.isArchived() && category.getType() != null) {
+                byName.put(category.getName().toLowerCase(Locale.ROOT), category);
+            }
+        }
+        return byName;
     }
 
     private Optional<Category> fromHistory(UUID userId, String description, Map<String, Category> byName) {

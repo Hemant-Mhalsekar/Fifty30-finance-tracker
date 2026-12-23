@@ -4169,3 +4169,165 @@ dialog.sheet[open] {
 .more-details-body > article {
   margin: 0;
 }
+
+/* The last cycle in a few lines (Home in a cycle's first week, Reports → Monthly). */
+.cycle-summary h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cycle-summary ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+/* "Looks like a monthly payment" on Recurring. */
+.suggestions ul {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.suggestion p {
+  margin: 0.15rem 0 0;
+}
+
+/* Ask Fifty30 on Expenses. */
+form.ask-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.ask-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ask-answer {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+
+.ask-answer .answer {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ask-breakdown {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.ask-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+/* Smart add's Photo button is a label around a hidden file input; it shows focus like a button. */
+label.button:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+label.button.disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Speak, Photo and Read share one row, even on a narrow phone. */
+.smart-add .row-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.smart-add .row-actions > * {
+  padding-inline: 0.5rem;
+  min-width: 0;
+}
+
+/* Saving goals. */
+.goals {
+  display: grid;
+  gap: 1rem;
+}
+
+.goals-overview .label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.goals-overview .big {
+  margin: 0.15rem 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.goals-overview .big.negative {
+  color: var(--danger);
+}
+
+.goals-overview .muted,
+.goal p {
+  margin: 0;
+}
+
+.goal {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.goal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.goal-head h2 {
+  margin: 0;
+}
+
+form.goal-add {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.coach ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+/* Ask's example questions wrap on a narrow phone instead of pushing the page sideways. */
+.ask .chips .chip {
+  white-space: normal;
+  text-align: left;
+  max-width: 100%;
+}

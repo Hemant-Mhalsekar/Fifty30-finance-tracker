@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { createExpense, readSmartAdd, type BudgetType, type Category, type SmartAddDraft } from '../api'
+import { createExpense, readSmartAdd, readSmartAddImage, type BudgetType, type Category, type SmartAddDraft } from '../api'
 import { todayIst } from '../dates'
 import { formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
+import { shrinkImage } from '../images'
 import { listen, speechSupported, type Listening } from '../speech'
-import { MicIcon, SparkIcon, TrashIcon } from './icons'
+import { CameraIcon, MicIcon, SparkIcon, TrashIcon } from './icons'
 
 type Row = {
   key: string
@@ -80,6 +81,23 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
     setMessage(null)
     try {
       const result = await readSmartAdd(value.trim(), spoken.current)
+      setRows(result.drafts.map(toRow))
+      setMessage(result.message)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+    } finally {
+      setReading(false)
+    }
+  }
+
+  // A bill or a payment screenshot: shrunk here, read by the AI on the server, never stored.
+  async function readPhoto(file: File) {
+    if (reading) return
+    setReading(true)
+    setError(null)
+    setMessage(null)
+    try {
+      const result = await readSmartAddImage(await shrinkImage(file))
       setRows(result.drafts.map(toRow))
       setMessage(result.message)
     } catch (e) {
@@ -173,8 +191,8 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
         <SparkIcon /> Smart add
       </h2>
       <p className="muted">
-        Paste a bank or UPI message, or {canSpeak ? 'type or say' : 'type'} a quick line like “chai 40, uber 230
-        yesterday”.
+        Paste a bank or UPI message, {canSpeak ? 'type or say' : 'type'} a quick line like “chai 40, uber 230
+        yesterday”, or add a photo of a bill or a payment screenshot.
       </p>
       <textarea
         aria-label="Text to read"
@@ -190,6 +208,21 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
             <MicIcon /> {listening ? 'Listening… tap to stop' : 'Speak'}
           </button>
         )}
+        <label className={reading || listening ? 'button secondary disabled' : 'button secondary'}>
+          <CameraIcon /> Photo
+          <input
+            type="file"
+            accept="image/*"
+            className="visually-hidden"
+            aria-label="Photo of a bill or payment"
+            disabled={reading || listening}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void readPhoto(file)
+            }}
+          />
+        </label>
         <button type="button" onClick={() => void read()} disabled={!text.trim() || reading || listening}>
           {reading ? 'Reading…' : 'Read'}
         </button>

@@ -3,4 +3,11 @@
     <color name="ic_launcher_background">#FF111111</color>
     <!-- The page colour of the app (and the website) in light mode, so the splash fades straight into it. -->
     <color name="splash_background">#FFF6F6F8</color>
+    <!-- Home screen widget (SpendWidget), light. -->
+    <color name="widget_background">#FFFFFFFF</color>
+    <color name="widget_text">#FF111111</color>
+    <color name="widget_muted">#FF6B6F76</color>
+    <color name="widget_danger">#FFC8302F</color>
+    <color name="widget_button">#FF111111</color>
+    <color name="widget_button_text">#FFFFFFFF</color>
 </resources>

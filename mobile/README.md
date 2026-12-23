@@ -14,7 +14,13 @@ for notifications.
 - **Smart add** (`lib/features/smart_add`, from Add expense): text, a mic (`speech_to_text`, Indian English,
   `lib/core/transcript.dart` joins Android's phrases), or text handed in by Share → Fifty30 or the
   "Add by voice" icon shortcut (`MainActivity.kt` → `lib/core/incoming.dart`). `POST /api/smart-add/read`
-  reads it; saving goes through the offline queue.
+  reads it; saving goes through the offline queue. **Photo** (`image_picker`, camera or gallery, shrunk to
+  1600 px) and shared screenshots (shrunk in `MainActivity.kt`) go to `POST /api/smart-add/image`.
+- **Ask Fifty30** (`lib/widgets/ask_sheet.dart`, the Ask button on Expenses): a question, typed or said, to
+  `POST /api/ask`; "Show these expenses" puts the answer's filter on the list.
+- **Home screen widget** (`android/.../SpendWidget.kt`, `res/layout/spend_widget.xml`): AppShell sends
+  today's number through the `fifty30/incoming` channel ("updateWidget") whenever the report loads, and
+  clears it on sign-out. Add opens `fifty30://add`, Speak the voice link.
 - **Catch payments** (`lib/features/catch_payments`, from More): explains and checks notification access.
   The work is `android/.../PaymentNotificationListener.kt`: SMS and UPI apps only, outgoing payments only,
   the same amount within 10 minutes asks once, and "Paid ₹450 to Zomato? Add it" opens Smart add.

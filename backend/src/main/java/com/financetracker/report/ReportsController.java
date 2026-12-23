@@ -21,9 +21,21 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class ReportsController {
 
     private final CycleReportService reportService;
+    private final CycleSummaryService summaryService;
 
-    public ReportsController(CycleReportService reportService) {
+    public ReportsController(CycleReportService reportService, CycleSummaryService summaryService) {
         this.reportService = reportService;
+        this.summaryService = summaryService;
+    }
+
+    @Operation(summary = "The last finished cycle in a few lines",
+            description = "Two or three plain lines about the last finished pay cycle: savings, needs and wants"
+                    + " against plan, the biggest category or change. Every number is worked out by Fifty30;"
+                    + " with AI on, the AI only words them (usedAi). No cycle and no lines until a finished"
+                    + " cycle has expenses.")
+    @GetMapping("/last-cycle-summary")
+    public CycleSummaryService.CycleSummary lastCycleSummary(@AuthenticationPrincipal Jwt jwt) {
+        return summaryService.lastCycle(UUID.fromString(jwt.getSubject()));
     }
 
     @Operation(summary = "Every cycle with its totals",

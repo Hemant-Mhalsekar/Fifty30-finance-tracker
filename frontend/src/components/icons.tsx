@@ -128,6 +128,13 @@ export const MicIcon = (p: IconProps) => (
   </Icon>
 )
 
+export const CameraIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
+    <circle cx="12" cy="13" r="3.5" />
+  </Icon>
+)
+
 export const SparkIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />

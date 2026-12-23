@@ -181,6 +181,8 @@ function reset({ onboarded = true, salaryConfirmed = true } = {}) {
     categories,
     expenses,
     recurring: [],
+    dismissedSuggestions: [],
+    goals: [],
     notificationSettings: { recurringDue: true, eveningReminder: true, budgetAlerts: true, cycleSummary: true },
     pushSubscriptions: [],
   }
@@ -417,6 +419,23 @@ function handle(req, res, body) {
     return send(res, 200, state.cycles.slice(Math.max(0, index - count + 1), index + 1).map(historyItem))
   }
   if (path === '/api/reports/cycles') return send(res, 200, state.cycles.map(historyItem))
+  if (path === '/api/reports/last-cycle-summary') {
+    // Like the server without AI, shortened: the saving line and the biggest category.
+    const last = state.cycles.at(-2)
+    const inCycle = last ? state.expenses.filter((e) => e.expenseDate >= last.periodStart && e.expenseDate <= last.periodEnd) : []
+    if (!last || inCycle.length === 0) return send(res, 200, { cycle: null, lines: [], usedAi: false })
+    const rupees = (paise) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`
+    const spent = inCycle.filter((e) => e.type !== 'INVESTMENT').reduce((t, e) => t + e.amountPaise, 0)
+    const saved = last.salaryPaise - spent
+    return send(res, 200, {
+      cycle: last,
+      lines: [
+        `Saved ${rupees(saved)} of the ${rupees(last.salaryPaise)} income (${Math.round((saved * 100) / last.salaryPaise)}%).`,
+        'Needs and wants both stayed within plan.',
+      ],
+      usedAi: false,
+    })
+  }
   if (path === '/api/reports/categories') {
     const count = Number(url.searchParams.get('count') ?? 6)
     if (!(count >= 1 && count <= 12)) return fail(res, 400, 'Count must be between 1 and 12')
@@ -600,6 +619,123 @@ function handle(req, res, body) {
     return res.end('\uFEFF' + ['Date,Description,Category,Type,Amount (INR)', ...rows].map((r) => r + '\r\n').join(''))
   }
   // Smart add, simplified: "word amount" pieces; known words get a category.
+  // Saving goals, like the server with pay day 25 simplified to one cycle per calendar month.
+  const goalView = (g) => {
+    const remaining = Math.max(0, g.targetPaise - g.savedPaise)
+    const [y1, m1] = today().split('-').map(Number)
+    const [y2, m2] = g.targetDate.split('-').map(Number)
+    const left = Math.max(1, (y2 - y1) * 12 + (m2 - m1) + 1)
+    const status = remaining === 0 ? 'DONE' : g.targetDate < today() ? 'PAST_DUE' : 'ACTIVE'
+    return {
+      ...g,
+      remainingPaise: remaining,
+      cyclesLeft: status === 'ACTIVE' ? left : 0,
+      perCyclePaise: status === 'ACTIVE' ? Math.ceil(remaining / left) : status === 'PAST_DUE' ? remaining : 0,
+      percent: Math.min(100, Math.floor((g.savedPaise * 100) / g.targetPaise)),
+      status,
+    }
+  }
+  const goalFields = (b) => {
+    const name = String(b.name ?? '').trim()
+    if (!name) return 'Name is required'
+    if (!(b.targetPaise >= 1)) return 'Target must be between ₹0.01 and ₹10,00,00,000'
+    if (!b.targetDate) return 'Target date is required'
+    return null
+  }
+  if (path === '/api/goals' && method === 'GET') {
+    const goals = state.goals.map(goalView)
+    return send(res, 200, {
+      goals,
+      perCyclePaise: goals.reduce((t, g) => t + g.perCyclePaise, 0),
+      plannedSavingsPaise: currentCycle().savingsPaise,
+      averageSavedPaise: null,
+    })
+  }
+  if (path === '/api/goals' && method === 'POST') {
+    const problem = goalFields(body)
+    if (problem) return fail(res, 400, problem)
+    const goal = {
+      id: state.id('g'),
+      name: body.name.trim(),
+      targetPaise: body.targetPaise,
+      savedPaise: body.savedPaise ?? 0,
+      targetDate: body.targetDate,
+    }
+    state.goals.push(goal)
+    return send(res, 201, goalView(goal))
+  }
+  if (path === '/api/goals/coach') {
+    const goals = state.goals.map(goalView).filter((g) => g.status !== 'DONE')
+    if (goals.length === 0) return fail(res, 409, 'Add a goal first')
+    const g = goals[0]
+    return send(res, 200, {
+      lines: [`Put aside ₹${(g.perCyclePaise / 100).toLocaleString('en-IN')} each pay cycle to reach ${g.name}.`],
+      usedAi: false,
+    })
+  }
+  match = path.match(/^\/api\/goals\/([^/]+)(\/add)?$/)
+  if (match) {
+    const goal = state.goals.find((g) => g.id === match[1])
+    if (!goal) return fail(res, 404, 'Goal not found')
+    if (match[2] && method === 'POST') {
+      goal.savedPaise += body.amountPaise
+      return send(res, 200, goalView(goal))
+    }
+    if (method === 'PUT') {
+      const problem = goalFields(body)
+      if (problem) return fail(res, 400, problem)
+      Object.assign(goal, { name: body.name.trim(), targetPaise: body.targetPaise, savedPaise: body.savedPaise ?? 0, targetDate: body.targetDate })
+      return send(res, 200, goalView(goal))
+    }
+    if (method === 'DELETE') {
+      state.goals = state.goals.filter((g) => g !== goal)
+      return send(res, 204)
+    }
+  }
+  if (path === '/api/ask' && method === 'POST') {
+    // Like the server with an AI that understands "<word> this month" as a search in this cycle.
+    const question = String(body.question ?? '').trim()
+    if (!question) return fail(res, 400, 'Question is required')
+    const match = question.toLowerCase().match(/on (\w+) this month/)
+    if (!match) {
+      return send(res, 200, {
+        answer: null,
+        message: 'Couldn\'t turn that into a search. Try "How much did I spend on Swiggy this month?"',
+        filter: null, totalPaise: 0, count: 0, breakdown: [], usedAi: true,
+      })
+    }
+    const cycle = currentCycle()
+    const found = state.expenses.filter(
+      (e) => e.expenseDate >= cycle.periodStart && e.expenseDate <= today() && e.description.toLowerCase().includes(match[1]),
+    )
+    const total = found.reduce((t, e) => t + e.amountPaise, 0)
+    return send(res, 200, {
+      answer: `You spent ₹${(total / 100).toLocaleString('en-IN')} on "${match[1]}", across ${found.length} expenses.`,
+      message: null,
+      filter: { from: cycle.periodStart, to: today(), categoryId: null, type: null, search: match[1] },
+      totalPaise: total,
+      count: found.length,
+      breakdown: [],
+      usedAi: true,
+    })
+  }
+  if (path === '/api/smart-add/image' && method === 'POST') {
+    // Like the server with a vision model that reads every picture as one restaurant bill.
+    if (!body.multipart || !body.multipart.includes('name="image"')) return fail(res, 400, 'Choose a picture')
+    return send(res, 200, {
+      drafts: [
+        {
+          amountPaise: 124_050,
+          description: 'Toit Brewpub',
+          expenseDate: today(),
+          categoryId: state.categories.find((c) => c.name === 'Dining').id,
+          type: null,
+          usedAi: true,
+        },
+      ],
+      message: null,
+    })
+  }
   if (path === '/api/smart-add/read') {
     const text = String(body.text ?? '').trim()
     if (!text) return fail(res, 400, 'Text is required')
@@ -654,6 +790,37 @@ function handle(req, res, body) {
     return send(res, 200, publicExpense(expense))
   }
 
+  if (path === '/api/recurring-expenses/suggestions') {
+    // Like the server, simplified: the same description in 3+ months, not recurring or dismissed.
+    const skip = new Set([...state.dismissedSuggestions, ...state.recurring.map((r) => r.description.toLowerCase())])
+    const groups = new Map()
+    for (const e of state.expenses) {
+      const key = e.description.trim().toLowerCase()
+      if (!skip.has(key)) groups.set(key, [...(groups.get(key) ?? []), e])
+    }
+    const found = []
+    for (const group of groups.values()) {
+      const months = new Set(group.map((e) => e.expenseDate.slice(0, 7)))
+      if (months.size < 3 || group.length > months.size + 1) continue
+      const latest = [...group].sort((a, b) => a.expenseDate.localeCompare(b.expenseDate)).at(-1)
+      found.push({
+        description: latest.description,
+        amountPaise: latest.amountPaise,
+        categoryId: latest.categoryId,
+        type: latest.type,
+        dayOfMonth: Number(latest.expenseDate.slice(8)),
+        timesSeen: group.length,
+        lastDate: latest.expenseDate,
+      })
+    }
+    return send(res, 200, found.sort((a, b) => b.amountPaise - a.amountPaise))
+  }
+  if (path === '/api/recurring-expenses/suggestions/dismiss' && method === 'POST') {
+    const key = String(body.description ?? '').trim().toLowerCase()
+    if (!key) return fail(res, 400, 'Description is required')
+    state.dismissedSuggestions.push(key)
+    return send(res, 204)
+  }
   if (path === '/api/recurring-expenses' && method === 'GET') {
     const sorted = state.recurring
       .map(recurringView)
@@ -742,7 +909,9 @@ http
     req.on('data', (chunk) => (raw += chunk))
     req.on('end', () => {
       try {
-        handle(req, res, raw ? JSON.parse(raw) : {})
+        // Smart add's photo comes as multipart form data: kept as text for the handler.
+        const multipart = (req.headers['content-type'] ?? '').startsWith('multipart/form-data')
+        handle(req, res, multipart ? { multipart: raw } : raw ? JSON.parse(raw) : {})
       } catch (error) {
         console.error(error)
         send(res, 500, { error: 'Internal Server Error', message: 'Mock API error' })

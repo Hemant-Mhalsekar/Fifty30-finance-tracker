@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -24,10 +27,20 @@ const _nothingHeard = "Didn't hear anything. Check the microphone isn't muted, t
     'right after the beep.';
 
 class SmartAddPanel extends ConsumerStatefulWidget {
-  const SmartAddPanel({super.key, this.text, this.voice = false, required this.onFinished, this.onClose});
+  const SmartAddPanel({
+    super.key,
+    this.text,
+    this.voice = false,
+    this.imagePath,
+    required this.onFinished,
+    this.onClose,
+  });
 
   final String? text;
   final bool voice;
+
+  /// A shared screenshot or photo (a JPEG file), read as soon as the panel opens.
+  final String? imagePath;
 
   /// Everything was saved; [note] says so ("Saved 2 expenses.").
   final void Function(String note) onFinished;
@@ -98,6 +111,8 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _read());
     } else if (widget.voice) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _startListening());
+    } else if (widget.imagePath case final path?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _readImage(() => File(path).readAsBytes()));
     }
   }
 
@@ -112,6 +127,69 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
   }
 
   // ---- reading ----
+
+  // A bill or a payment screenshot: the picker shrinks it, the server's AI reads it, nothing is stored.
+  Future<void> _readPhoto() async {
+    if (_reading || _listening) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo of a bill'),
+              onTap: () => Navigator.of(context).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose a screenshot or photo'),
+              onTap: () => Navigator.of(context).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 82);
+    } on Object {
+      if (mounted) setState(() => _error = "Couldn't open the camera or photos. Check Fifty30's permissions.");
+      return;
+    }
+    if (picked == null || !mounted) return;
+    await _readImage(picked.readAsBytes);
+  }
+
+  Future<void> _readImage(Future<List<int>> Function() bytes) async {
+    setState(() {
+      _reading = true;
+      _message = null;
+      _error = null;
+    });
+    try {
+      final result = await ref.read(repositoryProvider).readSmartAddImage(await bytes());
+      if (!mounted) return;
+      setState(() {
+        for (final r in _rows) {
+          r.dispose();
+        }
+        _rows
+          ..clear()
+          ..addAll(result.drafts.map(_Row.new));
+        _message = result.message;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } on FileSystemException {
+      if (mounted) setState(() => _error = "Couldn't open that picture. Try sharing it again.");
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
 
   Future<void> _read() async {
     final text = _text.text.trim();
@@ -355,7 +433,8 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
               ],
             ),
             const SizedBox(height: 4),
-            Text('Paste a bank or UPI message, or type or say a quick line like "chai 40, uber 230 yesterday".',
+            Text('Paste a bank or UPI message, type or say a quick line like "chai 40, uber 230 yesterday", '
+                'or add a photo of a bill or a payment screenshot.',
                 style: TextStyle(color: p.muted)),
             const SizedBox(height: 12),
             TextField(
@@ -375,17 +454,23 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
                   child: OutlinedButton.icon(
                     onPressed: _reading ? null : (_listening ? _stopListening : _startListening),
                     icon: Icon(_listening ? Icons.stop_circle_outlined : Icons.mic_none),
-                    label: Text(_listening ? 'Listening… tap to stop' : 'Speak'),
+                    label: Text(_listening ? 'Stop' : 'Speak'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: FilledButton(
-                    onPressed: _text.text.trim().isEmpty || _reading || _listening ? null : _read,
-                    child: Text(_reading ? 'Reading…' : 'Read'),
+                  child: OutlinedButton.icon(
+                    onPressed: _reading || _listening ? null : _readPhoto,
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: const Text('Photo'),
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: _text.text.trim().isEmpty || _reading || _listening ? null : _read,
+              child: Text(_reading ? 'Reading…' : 'Read'),
             ),
             if (_message != null) ...[
               const SizedBox(height: 12),

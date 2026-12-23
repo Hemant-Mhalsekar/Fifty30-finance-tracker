@@ -1,0 +1,125 @@
+package com.financetracker;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
+
+import com.financetracker.goal.GoalService;
+
+// Saving goals: the plan per pay cycle, putting money aside, the checks, and the coach without AI.
+class GoalsIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private Clock clock;
+
+    @Test
+    void goalsAreCreatedPlannedFilledAndCoached() throws Exception {
+        String token = registerUserAndGetToken();
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isConflict());
+        // ₹10,000 a cycle: the savings plan is ₹2,000.
+        onboardUser(token, 1_000_000L, 1);
+        LocalDate date = LocalDate.now(clock).plusMonths(5);
+
+        MvcResult created = mockMvc.perform(post("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("  Goa   trip ", 4_000_000L, 800_000L, date)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Goa trip"))
+                .andExpect(jsonPath("$.remainingPaise").value(3_200_000))
+                .andExpect(jsonPath("$.percent").value(20))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andReturn();
+        String id = jsonMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        // Put aside: what's left shrinks, the plan follows.
+        mockMvc.perform(post("/api/goals/" + id + "/add")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountPaise\": 200000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.savedPaise").value(1_000_000))
+                .andExpect(jsonPath("$.remainingPaise").value(3_000_000));
+
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.goals.length()").value(1))
+                .andExpect(jsonPath("$.plannedSavingsPaise").value(200_000))
+                .andExpect(jsonPath("$.averageSavedPaise").value(Matchers.nullValue()))
+                // ₹30,000 left over 6 pay cycles (pay day 1: this month and the next 5).
+                .andExpect(jsonPath("$.goals[0].cyclesLeft").value(6))
+                .andExpect(jsonPath("$.perCyclePaise").value(500_000));
+
+        mockMvc.perform(get("/api/goals/coach").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.usedAi").value(false))
+                .andExpect(jsonPath("$.lines[0]").value(Matchers.startsWith("Put aside ₹")))
+                .andExpect(jsonPath("$.lines[1]").value(Matchers.endsWith("more than the ₹2,000 in your savings plan.")));
+
+        // The checks.
+        for (var bad : Map.of(
+                body(" ", 100L, 0L, date), GoalService.NAME_REQUIRED,
+                body("Car", 0L, 0L, date), GoalService.TARGET_RANGE,
+                body("Car", 100L, -1L, date), GoalService.SAVED_RANGE,
+                body("Car", 100L, 0L, LocalDate.now(clock)), GoalService.DATE_FUTURE,
+                body("Car", 100L, 0L, LocalDate.now(clock).plusYears(31)), GoalService.DATE_TOO_FAR).entrySet()) {
+            mockMvc.perform(post("/api/goals")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(bad.getKey()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(bad.getValue()));
+        }
+
+        // Someone else sees none of it and can't touch it.
+        String other = registerUserAndGetToken();
+        onboardUser(other);
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(other)))
+                .andExpect(jsonPath("$.goals.length()").value(0));
+        mockMvc.perform(get("/api/goals/coach").header(HttpHeaders.AUTHORIZATION, bearer(other)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(GoalService.NO_GOALS));
+        mockMvc.perform(put("/api/goals/" + id)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(other))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Mine now", 100L, 0L, date)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(put("/api/goals/" + id)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Goa trip", 1_000_000L, 1_000_000L, date)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.perCyclePaise").value(0));
+        mockMvc.perform(delete("/api/goals/" + id).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/goals/" + id).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isNotFound());
+    }
+
+    private String body(String name, Long target, Long saved, LocalDate date) throws Exception {
+        Map<String, Object> b = new LinkedHashMap<>();
+        b.put("name", name);
+        b.put("targetPaise", target);
+        b.put("savedPaise", saved);
+        b.put("targetDate", date.toString());
+        return jsonMapper.writeValueAsString(b);
+    }
+}

@@ -15,6 +15,7 @@ import {
   type RecurringExpense,
 } from '../api'
 import CycleSpendChart from '../components/CycleSpendChart'
+import CycleSummaryCard from '../components/CycleSummaryCard'
 import Donut from '../components/Donut'
 import ExpenseRow from '../components/ExpenseRow'
 import Meter from '../components/Meter'
@@ -32,6 +33,9 @@ import { useIsPhone } from '../useIsPhone'
 // Nudge only after a few quiet days; daily loggers should not see it.
 const NUDGE_AFTER_DAYS = 3
 const RECENT_SHOWN = 4
+
+// How many days into a cycle the last cycle's summary stays on Home.
+const SUMMARY_DAYS = 7
 
 export default function Dashboard({ me }: { me: Me }) {
   const isPhone = useIsPhone()
@@ -193,6 +197,8 @@ export default function Dashboard({ me }: { me: Me }) {
 
       {isCurrent && <BudgetAlerts report={report} />}
       <Warnings report={report} isCurrent={isCurrent} />
+      {/* The first week of a new cycle: how the last one went. */}
+      {isCurrent && report.days.elapsed <= SUMMARY_DAYS && <CycleSummaryCard />}
 
       {isPhone ? (
         <>

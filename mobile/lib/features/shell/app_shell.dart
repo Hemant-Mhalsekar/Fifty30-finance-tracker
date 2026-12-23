@@ -4,8 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/budget.dart';
 import '../../core/incoming.dart';
+import '../../core/money.dart';
 import '../../core/theme.dart';
+import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../state/session.dart';
 
@@ -44,13 +47,37 @@ class _AppShellState extends ConsumerState<AppShell> {
     IncomingIntents.instance.take().then((item) {
       if (item != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openSmartAdd(item));
     });
+    _report = ref.listenManual<AsyncValue<CycleReport>>(reportProvider, (_, next) {
+      if (next.value case final r?) _updateWidget(r);
+    }, fireImmediately: true);
   }
+
+  late final ProviderSubscription<AsyncValue<CycleReport>> _report;
 
   late final StreamSubscription<String> _taps;
   late final StreamSubscription<Incoming> _incoming;
 
   void _openSmartAdd(Incoming item) {
-    if (mounted) context.push('/smart-add', extra: item);
+    if (!mounted) return;
+    // The widget's Add button opens Add expense; everything else opens Smart add.
+    if (item.add) {
+      context.push('/add');
+    } else {
+      context.push('/smart-add', extra: item);
+    }
+  }
+
+  // The home screen widget shows what Home shows: what you can spend today.
+  void _updateWidget(CycleReport r) {
+    final left = r.needs.remainingPaise + r.wants.remainingPaise;
+    final daysLeft = r.daysRemaining + 1;
+    IncomingIntents.instance.updateWidget(
+      amount: formatPaiseShort(dailyAllowancePaise(r)),
+      detail: left < 0
+          ? 'Over plan by ${formatPaiseShort(-left)} · ${paceStatus(r).label}'
+          : '${formatPaiseShort(left)} left, $daysLeft ${daysLeft == 1 ? 'day' : 'days'} to go · ${paceStatus(r).label}',
+      over: left < 0,
+    );
   }
 
   void _open(String path) {
@@ -66,6 +93,9 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   void dispose() {
+    _report.close();
+    // Signed out: the widget stops showing this person's numbers.
+    IncomingIntents.instance.updateWidget();
     _lifecycle.dispose();
     _taps.cancel();
     _incoming.cancel();

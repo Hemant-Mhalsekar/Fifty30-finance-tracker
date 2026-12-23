@@ -7,10 +7,13 @@ import '../../widgets/smart_add_panel.dart';
 /// Smart add on its own, for what comes from outside the app: Share → Fifty30 ([text]) and the
 /// "Add by voice" shortcut on the app icon ([voice]). In the app it lives inside Add expense.
 class SmartAddScreen extends StatelessWidget {
-  const SmartAddScreen({super.key, this.text, this.voice = false});
+  const SmartAddScreen({super.key, this.text, this.voice = false, this.imagePath});
 
   final String? text;
   final bool voice;
+
+  /// A shared screenshot or photo, read straight away.
+  final String? imagePath;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +28,7 @@ class SmartAddScreen extends StatelessWidget {
               child: SmartAddPanel(
                 text: text,
                 voice: voice,
+                imagePath: imagePath,
                 onFinished: (note) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note)));
                   context.canPop() ? context.pop() : context.go('/');

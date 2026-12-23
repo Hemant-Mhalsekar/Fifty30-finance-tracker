@@ -42,6 +42,9 @@ You enter your take-home salary and pay day. Every pay cycle (pay day to the day
 
 - **Know what you can spend today:** a daily allowance, a pace check, and alerts at 80% and 100% of a budget.
 - **Smart add:** paste a bank or UPI message, or type or *say* "chai 40, uber 230 yesterday", and get the expenses ready to check and save. The app can also **catch payments automatically**: after you pay, it asks "Paid ₹450 to Zomato? Add it".
+- **AI that never does the maths:** a **photo** of a bill or a GPay screenshot becomes an expense; **Ask Fifty30** answers "How much did I spend on Swiggy this month?" from your own totals; **your last cycle** in three plain lines; and a **saving-goal coach**. Fifty30 works out every number; the AI only reads text and pictures or words the results, and an answer with a number Fifty30 didn't produce is thrown away.
+- **Saving goals and spotted subscriptions:** what to put aside each pay cycle for "Goa trip, ₹40,000 by May", and payments that look monthly (Netflix, the gym) offered as recurring ones.
+- **A home screen widget** (Android): what you can spend today, with Add and Speak buttons.
 - **Log in seconds, even offline:** category chips by recent use, one-tap "Log again", and an offline queue in the app.
 - **Recurring payments:** weekly, monthly or yearly ones come due on their day; one tap adds or skips them.
 - **Reports:** this cycle against the same day of the last one, trends by week, cycle, category and year, savings over time and a Year in review.
@@ -91,6 +94,7 @@ _Screenshots use sample data._
 - **Races are solved in SQL.** Cycles are created on demand under a row lock with `INSERT … ON CONFLICT`; token rotation and recurring confirmations are single conditional `UPDATE`s.
 - **Rotating refresh tokens with reuse detection,** plus a 2-minute grace so a reply lost on a weak network never logs anyone out.
 - **Offline without duplicates.** Each expense carries a client UUID, and a unique index makes retries safe.
+- **AI with a fact check.** The AI turns questions into filters Fifty30 validates, and words summaries from facts Fifty30 computed; any number in its reply that isn't in those facts discards the reply. Long numbers are masked before anything is sent, and photos are shrunk on the device, read once and never stored.
 - **Push notifications without Google's library.** The server signs its own service-account JWT on the JDK, and a send log means a restart never sends a reminder twice. [How it works →](docs/notifications.md)
 - **One set of numbers on two clients.** The app's report maths is a tested, line-for-line port of the website's.
 

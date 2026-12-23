@@ -38,41 +38,80 @@ public class AiClient {
 
     static final Duration PER_MODEL = Duration.ofSeconds(12);
     static final Duration TOTAL = Duration.ofSeconds(20);
+    // Reading a photo takes longer.
+    static final Duration VISION_PER_MODEL = Duration.ofSeconds(25);
+    static final Duration VISION_TOTAL = Duration.ofSeconds(40);
 
     private final HttpClient http;
     private final JsonMapper json;
     private final RateLimiter limiter;
     private final String baseUrl;
     private final List<String> models;
+    private final List<String> visionModels;
     private final String apiKey;
     private final int perMinute;
 
-    // The model that answered last is tried first next time.
+    // The model that answered last is tried first next time (one for text, one for images).
     private volatile String preferred;
+    private volatile String preferredVision;
 
     @Autowired
     public AiClient(JsonMapper json, RateLimiter limiter,
             @Value("${app.ai.base-url}") String baseUrl,
             @Value("${app.ai.models}") String models,
+            @Value("${app.ai.vision-models}") String visionModels,
             @Value("${app.ai.api-key:}") String apiKey,
             @Value("${app.ai.per-minute}") int perMinute) {
         this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(), json, limiter, baseUrl, models,
-                apiKey, perMinute);
+                visionModels, apiKey, perMinute);
     }
 
-    AiClient(HttpClient http, JsonMapper json, RateLimiter limiter, String baseUrl, String models, String apiKey,
-            int perMinute) {
+    AiClient(HttpClient http, JsonMapper json, RateLimiter limiter, String baseUrl, String models,
+            String visionModels, String apiKey, int perMinute) {
         this.http = http;
         this.json = json;
         this.limiter = limiter;
         this.baseUrl = baseUrl.replaceAll("/+$", "");
-        this.models = Arrays.stream(models.split(",")).map(String::strip).filter(m -> !m.isEmpty()).toList();
+        this.models = list(models);
+        this.visionModels = list(visionModels);
         this.apiKey = apiKey == null ? "" : apiKey.strip();
         this.perMinute = perMinute;
     }
 
+    private static List<String> list(String models) {
+        return Arrays.stream(models.split(",")).map(String::strip).filter(m -> !m.isEmpty()).toList();
+    }
+
     public boolean isEnabled() {
         return !apiKey.isEmpty() && !models.isEmpty();
+    }
+
+    /** True when a model that reads images is set up too. */
+    public boolean canReadImages() {
+        return !apiKey.isEmpty() && !visionModels.isEmpty();
+    }
+
+    /**
+     * The answer to a question about an image (a JPEG or PNG, sent inline and never stored), or
+     * empty when AI is off, busy or failing.
+     */
+    public Optional<String> completeWithImage(String system, String text, String mimeType, byte[] image,
+            int maxTokens) {
+        if (!canReadImages()) {
+            return Optional.empty();
+        }
+        try {
+            limiter.consume("ai-provider", "all", perMinute, Duration.ofMinutes(1));
+        } catch (RateLimitExceededException e) {
+            return Optional.empty();
+        }
+        String dataUrl = "data:" + mimeType + ";base64," + java.util.Base64.getEncoder().encodeToString(image);
+        List<Map<String, Object>> messages = List.of(
+                Map.of("role", "system", "content", system + "\n/no_think"),
+                Map.of("role", "user", "content", List.of(
+                        Map.of("type", "text", "text", text),
+                        Map.of("type", "image_url", "image_url", Map.of("url", dataUrl)))));
+        return run(visionModels, true, messages, maxTokens, VISION_PER_MODEL, VISION_TOTAL);
     }
 
     /** The model's answer, or empty when AI is off, busy or failing: callers carry on without it. */
@@ -86,17 +125,22 @@ public class AiClient {
         } catch (RateLimitExceededException e) {
             return Optional.empty();
         }
-        long deadline = System.nanoTime() + TOTAL.toNanos();
         // Asked not to think out loud: "/no_think" for Nemotron, chat_template_kwargs for others.
-        List<Map<String, String>> messages = List.of(
+        List<Map<String, Object>> messages = List.of(
                 Map.of("role", "system", "content", system + "\n/no_think"),
                 Map.of("role", "user", "content", user));
-        for (String model : order()) {
+        return run(models, false, messages, maxTokens, PER_MODEL, TOTAL);
+    }
+
+    private Optional<String> run(List<String> list, boolean vision, List<Map<String, Object>> messages, int maxTokens,
+            Duration perModel, Duration total) {
+        long deadline = System.nanoTime() + total.toNanos();
+        for (String model : order(list, vision ? preferredVision : preferred)) {
             long left = deadline - System.nanoTime();
             if (left < Duration.ofSeconds(2).toNanos()) {
                 break;
             }
-            Duration timeout = Duration.ofNanos(Math.min(left, PER_MODEL.toNanos()));
+            Duration timeout = Duration.ofNanos(Math.min(left, perModel.toNanos()));
             try {
                 HttpResponse<String> response = send(model, messages, maxTokens, timeout, true);
                 // A model that doesn't take those options: ask again plainly.
@@ -109,7 +153,11 @@ public class AiClient {
                 }
                 Optional<String> text = content(response.body());
                 if (text.isPresent()) {
-                    preferred = model;
+                    if (vision) {
+                        preferredVision = model;
+                    } else {
+                        preferred = model;
+                    }
                     return text;
                 }
                 log.warn("AI model {} gave no answer", model);
@@ -123,17 +171,16 @@ public class AiClient {
         return Optional.empty();
     }
 
-    private List<String> order() {
-        String first = preferred;
-        if (first == null || !models.contains(first)) {
-            return models;
+    private static List<String> order(List<String> list, String first) {
+        if (first == null || !list.contains(first)) {
+            return list;
         }
         List<String> ordered = new ArrayList<>(List.of(first));
-        models.stream().filter(m -> !m.equals(first)).forEach(ordered::add);
+        list.stream().filter(m -> !m.equals(first)).forEach(ordered::add);
         return ordered;
     }
 
-    private HttpResponse<String> send(String model, List<Map<String, String>> messages, int maxTokens,
+    private HttpResponse<String> send(String model, List<Map<String, Object>> messages, int maxTokens,
             Duration timeout, boolean quiet) throws java.io.IOException, InterruptedException {
         Map<String, Object> body = new HashMap<>();
         body.put("model", model);
