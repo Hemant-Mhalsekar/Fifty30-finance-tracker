@@ -1292,6 +1292,46 @@ a.button:active {
   font-size: 2rem;
 }
 
+/* The waking-up page fills the screen: the status on the left, the app's previews on the right. */
+.waking-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+}
+
+.waking-main {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: max(2.5rem, env(safe-area-inset-top)) clamp(1rem, 5vw, 3.5rem) 2.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.25rem;
+}
+
+.waking-main .brand .brand-mark {
+  width: 44px;
+  height: 44px;
+}
+
+.waking-main .brand strong {
+  font-size: 1.375rem;
+}
+
+.waking-title {
+  margin: 0.5rem 0 0;
+  font-size: clamp(1.75rem, 3.2vw, 2.6rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.waking-main .tagline {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.0625rem;
+}
+
 .waking-head {
   display: flex;
   justify-content: space-between;
@@ -1313,25 +1353,52 @@ a.button:active {
   transition: width 1s linear;
 }
 
-.waking-shots {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
+.waking-preview h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
 }
 
-.waking-shots img {
-  width: 100%;
-  height: auto;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+.waking-preview p {
+  margin: 0.75rem 0 0;
 }
 
 .waking-points {
   margin: 0;
   padding-left: 1.1rem;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.4rem;
   color: var(--text-2);
+}
+
+.waking-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.75rem, 2.5vw, 2rem);
+  padding: 2rem 1rem 3rem;
+  background: linear-gradient(160deg, var(--need-soft), var(--save-soft));
+}
+
+.waking-art img {
+  width: min(44%, 280px);
+  height: auto;
+  border-radius: 28px;
+  border: 1px solid var(--border);
+  box-shadow: 0 24px 48px -24px rgb(0 0 0 / 35%);
+}
+
+.waking-art img:last-child {
+  transform: translateY(2rem);
+}
+
+@media (min-width: 960px) {
+  .waking-screen.with-art {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .waking-art {
+    padding: 3rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4222,28 +4289,56 @@ form.ask-form {
 
 .ask-answer {
   display: grid;
-  gap: 0.6rem;
-  justify-items: start;
+  gap: 0.75rem;
+  max-width: 640px;
 }
 
 .ask-answer .answer {
   margin: 0;
-  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 .ask-breakdown {
   list-style: none;
   margin: 0;
   padding: 0;
-  width: 100%;
   display: grid;
-  gap: 0.25rem;
+  gap: 0.45rem;
 }
 
 .ask-breakdown li {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) 1fr 5.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.9375rem;
+}
+
+.ask-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.ask-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--want);
+}
+
+.ask-breakdown .num {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* Smart add's Photo button is a label around a hidden file input; it shows focus like a button. */
@@ -4272,57 +4367,145 @@ label.button.disabled {
 .goals {
   display: grid;
   gap: 1rem;
+  max-width: 920px;
+  margin: 0 auto;
 }
 
-.goals-overview .label {
+.goals .page-head {
+  margin-bottom: 0.25rem;
+}
+
+.goal-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
   margin: 0;
+}
+
+.goal-stats dt {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
-.goals-overview .big {
-  margin: 0.15rem 0;
-  font-size: 1.75rem;
+@media (max-width: 599px) {
+  .goal-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .goal-stats > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.goal-stats dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.375rem;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
-.goals-overview .big.negative {
+.goal-fit {
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: var(--save-soft);
+  color: var(--save-text);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.goal-fit.over {
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
-.goals-overview .muted,
-.goal p {
+.coach {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.coach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.coach-head h2 {
   margin: 0;
+  font-size: 1rem;
+}
+
+.coach ul {
+  margin: 0.6rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.goal-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 900px) {
+  .goal-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .goal {
   display: grid;
   gap: 0.6rem;
+  align-content: start;
+}
+
+.goal p {
+  margin: 0;
 }
 
 .goal-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .goal-head h2 {
   margin: 0;
+  font-size: 1.125rem;
+}
+
+.goal-head .muted {
+  font-size: 0.875rem;
+}
+
+.goal-tools {
+  display: flex;
+  margin: -0.4rem -0.4rem 0 0;
+}
+
+.goal-amounts {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.goal-done {
+  color: var(--save-text);
+  font-weight: 600;
 }
 
 form.goal-add {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) 1fr;
   gap: 0.5rem;
+  align-items: center;
 }
 
-.coach ul {
-  margin: 0;
-  padding-left: 1.1rem;
-  display: grid;
-  gap: 0.35rem;
+form.goal-add button {
+  white-space: nowrap;
 }
 
 /* Ask's example questions wrap on a narrow phone instead of pushing the page sideways. */

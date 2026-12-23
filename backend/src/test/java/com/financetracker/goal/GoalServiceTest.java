@@ -25,11 +25,11 @@ class GoalServiceTest {
 
     @Test
     void splitsWhatIsLeftOverThePayCyclesUntilTheDate() {
-        // Pay day 1: December (this one) to May is 6 cycles; ₹32,000 / 6 rounds up to ₹5,333.34.
+        // Pay day 1: December (this one) to May is 6 cycles; ₹32,000 / 6 rounds up to whole rupees, ₹5,334.
         GoalView v = GoalService.view(goal(4_000_000, 800_000, LocalDate.of(2027, 5, 31)), TODAY, 1);
         assertEquals(3_200_000, v.remainingPaise());
         assertEquals(6, v.cyclesLeft());
-        assertEquals(533_334, v.perCyclePaise());
+        assertEquals(533_400, v.perCyclePaise());
         assertEquals(20, v.percent());
         assertEquals(Status.ACTIVE, v.status());
 
@@ -58,12 +58,12 @@ class GoalServiceTest {
         List<CategorySpend> wants = List.of(new CategorySpend(UUID.randomUUID(), "Dining", false, BudgetType.WANT,
                 420_000, 12));
         assertEquals(List.of(
-                "Put aside ₹5,333.34 each pay cycle to reach Goa trip by 31 May 2027.",
-                "That's ₹1,333.34 more than the ₹4,000 you've saved on average lately.",
-                "Spending ₹1,333.34 less on Dining (₹4,200 last cycle) would close the gap."),
+                "Put aside ₹5,334 each pay cycle to reach Goa trip by 31 May 2027.",
+                "That's ₹1,334 more than the ₹4,000 you've saved on average lately.",
+                "Spending ₹1,334 less on Dining (₹4,200 last cycle) would close the gap."),
                 GoalService.plainLines(List.of(v), 1_700_000, OptionalLong.of(400_000), wants));
         assertEquals(List.of(
-                "Put aside ₹5,333.34 each pay cycle to reach Goa trip by 31 May 2027.",
+                "Put aside ₹5,334 each pay cycle to reach Goa trip by 31 May 2027.",
                 "That fits within the ₹17,000 in your savings plan."),
                 GoalService.plainLines(List.of(v), 1_700_000, OptionalLong.empty(), wants));
     }

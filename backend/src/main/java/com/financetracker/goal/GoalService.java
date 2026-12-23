@@ -132,7 +132,9 @@ public class GoalService {
         long remaining = Math.max(0, g.targetPaise() - g.savedPaise());
         int left = cyclesLeft(today, g.targetDate(), payDay);
         Status status = remaining == 0 ? Status.DONE : g.targetDate().isBefore(today) ? Status.PAST_DUE : Status.ACTIVE;
-        long perCycle = status == Status.ACTIVE ? (remaining + left - 1) / left : status == Status.PAST_DUE ? remaining : 0;
+        // Whole rupees, rounded up: "put aside ₹5,334", never "₹5,333.34".
+        long perCycle = status == Status.ACTIVE ? ((remaining + left - 1) / left + 99) / 100 * 100
+                : status == Status.PAST_DUE ? remaining : 0;
         int percent = (int) Math.min(100, g.savedPaise() * 100 / g.targetPaise());
         return new GoalView(g.id(), g.name(), g.targetPaise(), g.savedPaise(), g.targetDate(), remaining,
                 status == Status.ACTIVE ? left : 0, perCycle, percent, status);
