@@ -4841,15 +4841,50 @@ form.goal-add button {
   font-size: 0.8125rem;
 }
 
-.report-pair {
+/* Phones: one column, cards in reading order. */
+.report-columns {
   display: grid;
   gap: 1rem;
 }
 
+.report-col {
+  display: contents;
+}
+
+.o-where {
+  order: 1;
+}
+
+.o-plan {
+  order: 2;
+}
+
+.o-save {
+  order: 3;
+}
+
+.o-top {
+  order: 4;
+}
+
+.o-days {
+  order: 5;
+}
+
+.o-compare {
+  order: 6;
+}
+
+/* Wide screens: two columns that stack on their own. */
 @media (min-width: 1000px) {
-  .report-pair {
+  .report-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
+  }
+
+  .report-col {
+    display: grid;
+    gap: 1rem;
   }
 }
 
