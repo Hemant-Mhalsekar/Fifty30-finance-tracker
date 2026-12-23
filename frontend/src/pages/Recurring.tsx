@@ -11,6 +11,7 @@ import {
 } from '../api'
 import DueRecurring from '../components/DueRecurring'
 import RecurringForm from '../components/RecurringForm'
+import RecurringSuggestions from '../components/RecurringSuggestions'
 import { formatDate } from '../dates'
 import { formatPaise } from '../money'
 import { scheduleLabel } from '../recurring'
@@ -113,6 +114,17 @@ export default function Recurring() {
       {/* Phone: due, form, list in one column. Wide: the form on the left, due and list on the right. */}
       <div className="recurring-layout">
         <div className="area-due">
+          <RecurringSuggestions
+            categories={active}
+            onCreated={(created) => {
+              setItems((all) => sortItems([...(all ?? []), created]))
+              setToast(
+                created.due
+                  ? `${created.description} is now recurring. It is due today, so it is waiting at the top.`
+                  : `${created.description} is now recurring. First due ${formatDate(created.nextDueDate)}.`,
+              )
+            }}
+          />
           <DueRecurring
             items={items}
             onUpdated={(r) => {

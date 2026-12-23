@@ -93,3 +93,16 @@ test('Typed text is taken as written', async ({ page }) => {
   await expect(page.getByLabel('Amount 1')).toHaveValue('254')
   await expect(page.getByRole('group', { name: /Which amount/ })).toHaveCount(0)
 })
+
+test('A photo of a bill becomes a draft to check', async ({ page }) => {
+  await page.goto('/add')
+  // A 1x1 PNG is enough: the browser shrinks it, the server's AI "reads" it.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  await page.getByLabel('Photo of a bill or payment').setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: png })
+  await expect(page.getByLabel('Description 1')).toHaveValue('Toit Brewpub')
+  await expect(page.getByLabel('Amount 1')).toHaveValue('1240.50')
+  await expect(page.getByText('Read with AI: check it before saving.')).toBeVisible()
+})

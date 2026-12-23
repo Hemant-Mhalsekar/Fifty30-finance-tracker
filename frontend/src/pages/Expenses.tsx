@@ -12,6 +12,7 @@ import {
   type Expense,
   type ExpensePage,
 } from '../api'
+import AskFifty30 from '../components/AskFifty30'
 import ExpenseForm from '../components/ExpenseForm'
 import ExpenseRow from '../components/ExpenseRow'
 import { CalendarIcon, DownloadIcon, PencilIcon, SearchIcon, TrashIcon } from '../components/icons'
@@ -47,6 +48,8 @@ function filtersFromAddress(params: URLSearchParams): Partial<Query> {
   if (categoryId) out.categoryId = categoryId
   const type = params.get('type')
   if (type === 'NEED' || type === 'WANT' || type === 'INVESTMENT') out.type = type
+  const q = params.get('q')
+  if (q) out.q = q.slice(0, 100)
   return out
 }
 
@@ -59,7 +62,7 @@ export default function Expenses() {
   const [cycleEnd, setCycleEnd] = useState<string | null>(null)
   const [query, setQuery] = useState<Query | null>(null)
   // What is typed in the search box; copied into the query after a short pause.
-  const [searchText, setSearchText] = useState('')
+  const [searchText, setSearchText] = useState(() => fromAddress.q ?? '')
   // Bumped after an edit or delete to reload the same page.
   const [reloadCount, setReloadCount] = useState(0)
   const [result, setResult] = useState<{ key: string; page: ExpensePage } | null>(null)
@@ -310,6 +313,13 @@ export default function Expenses() {
           </button>
         </div>
       </div>
+
+      <AskFifty30
+        onShow={(f) => {
+          setSearchText(f.search ?? '')
+          updateFilter({ from: f.from, to: f.to, categoryId: f.categoryId ?? '', type: f.type ?? '', q: f.search ?? '' })
+        }}
+      />
 
       <div className="filter-bar">
         <div className="search-field">

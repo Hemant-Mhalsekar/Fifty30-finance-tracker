@@ -67,6 +67,13 @@ class MoreScreen extends ConsumerWidget {
                   onTap: () => context.push('/budgets'),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.savings_outlined),
+                  title: const Text('Saving goals'),
+                  subtitle: Text('What to put aside each cycle, with tips', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/goals'),
+                ),
+                ListTile(
                   leading: const Icon(Icons.event_repeat_outlined),
                   title: const Text('Recurring payments'),
                   subtitle: Text('Rent, SIPs, subscriptions', style: TextStyle(color: p.muted)),

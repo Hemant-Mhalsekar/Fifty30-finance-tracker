@@ -656,3 +656,167 @@ class SmartAddResult {
   final List<SmartAddDraft> drafts;
   final String? message;
 }
+
+/// A payment that looks monthly (same description in 3+ months at about the same amount and day),
+/// to offer as a recurring payment.
+class RecurringSuggestion {
+  const RecurringSuggestion({
+    required this.description,
+    required this.amountPaise,
+    required this.categoryId,
+    required this.type,
+    required this.dayOfMonth,
+    required this.timesSeen,
+  });
+
+  factory RecurringSuggestion.fromJson(Map<String, dynamic> json) => RecurringSuggestion(
+        description: json['description'] as String,
+        amountPaise: _int(json['amountPaise']),
+        categoryId: json['categoryId'] as String,
+        type: BudgetType.parse(json['type'] as String),
+        dayOfMonth: _int(json['dayOfMonth']),
+        timesSeen: _int(json['timesSeen']),
+      );
+
+  final String description;
+  final int amountPaise;
+  final String categoryId;
+  final BudgetType type;
+  final int dayOfMonth;
+  final int timesSeen;
+}
+
+/// The last finished cycle in 2–3 plain lines. Fifty30 works out every number; [usedAi] means the
+/// AI worded them. No cycle and no lines until a finished cycle has expenses.
+class CycleSummary {
+  const CycleSummary({required this.cycle, required this.lines, required this.usedAi});
+
+  factory CycleSummary.fromJson(Map<String, dynamic> json) => CycleSummary(
+        cycle: json['cycle'] == null ? null : Cycle.fromJson(json['cycle'] as Map<String, dynamic>),
+        lines: [for (final l in (json['lines'] as List<dynamic>? ?? const [])) l as String],
+        usedAi: json['usedAi'] as bool? ?? false,
+      );
+
+  final Cycle? cycle;
+  final List<String> lines;
+  final bool usedAi;
+}
+
+/// One row of an Ask Fifty30 breakdown: a category or a payee.
+class AskPart {
+  const AskPart({required this.label, required this.totalPaise});
+
+  factory AskPart.fromJson(Map<String, dynamic> json) =>
+      AskPart(label: json['label'] as String, totalPaise: _int(json['totalPaise']));
+
+  final String label;
+  final int totalPaise;
+}
+
+/// Ask Fifty30's answer, written by Fifty30 from its own totals (the AI only turned the question
+/// into [filter]). Without an answer, [message] says why.
+class AskResult {
+  const AskResult({
+    required this.answer,
+    required this.message,
+    required this.filter,
+    required this.count,
+    required this.breakdown,
+  });
+
+  factory AskResult.fromJson(Map<String, dynamic> json) {
+    final f = json['filter'] as Map<String, dynamic>?;
+    return AskResult(
+      answer: json['answer'] as String?,
+      message: json['message'] as String?,
+      filter: f == null
+          ? null
+          : ExpenseFilter(
+              from: f['from'] as String?,
+              to: f['to'] as String?,
+              categoryId: f['categoryId'] as String?,
+              type: BudgetType.tryParse(f['type']),
+              query: f['search'] as String? ?? '',
+            ),
+      count: _int(json['count'] ?? 0),
+      breakdown: [
+        for (final p in (json['breakdown'] as List<dynamic>? ?? const [])) AskPart.fromJson(p as Map<String, dynamic>),
+      ],
+    );
+  }
+
+  final String? answer;
+  final String? message;
+  final ExpenseFilter? filter;
+  final int count;
+  final List<AskPart> breakdown;
+}
+
+enum GoalStatus { active, done, pastDue }
+
+/// A saving goal with its plan: [perCyclePaise] is what to put aside each pay cycle from this one on.
+class Goal {
+  const Goal({
+    required this.id,
+    required this.name,
+    required this.targetPaise,
+    required this.savedPaise,
+    required this.targetDate,
+    required this.remainingPaise,
+    required this.cyclesLeft,
+    required this.perCyclePaise,
+    required this.percent,
+    required this.status,
+  });
+
+  factory Goal.fromJson(Map<String, dynamic> json) => Goal(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        targetPaise: _int(json['targetPaise']),
+        savedPaise: _int(json['savedPaise']),
+        targetDate: json['targetDate'] as String,
+        remainingPaise: _int(json['remainingPaise']),
+        cyclesLeft: _int(json['cyclesLeft']),
+        perCyclePaise: _int(json['perCyclePaise']),
+        percent: _int(json['percent']),
+        status: switch (json['status']) {
+          'DONE' => GoalStatus.done,
+          'PAST_DUE' => GoalStatus.pastDue,
+          _ => GoalStatus.active,
+        },
+      );
+
+  final String id;
+  final String name;
+  final int targetPaise;
+  final int savedPaise;
+  final String targetDate;
+  final int remainingPaise;
+  final int cyclesLeft;
+  final int perCyclePaise;
+  final int percent;
+  final GoalStatus status;
+}
+
+/// Every goal, what they need together each pay cycle, the savings plan, and the average actually
+/// saved in the last finished cycles (null before there are any).
+class GoalsOverview {
+  const GoalsOverview({
+    required this.goals,
+    required this.perCyclePaise,
+    required this.plannedSavingsPaise,
+    required this.averageSavedPaise,
+  });
+
+  factory GoalsOverview.fromJson(Map<String, dynamic> json) => GoalsOverview(
+        goals: [for (final g in json['goals'] as List<dynamic>) Goal.fromJson(g as Map<String, dynamic>)],
+        perCyclePaise: _int(json['perCyclePaise']),
+        plannedSavingsPaise: _int(json['plannedSavingsPaise']),
+        averageSavedPaise: json['averageSavedPaise'] == null ? null : _int(json['averageSavedPaise']),
+      );
+
+  final List<Goal> goals;
+  final int perCyclePaise;
+  final int plannedSavingsPaise;
+  final int? averageSavedPaise;
+}

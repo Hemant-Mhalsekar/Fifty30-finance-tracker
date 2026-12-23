@@ -11,6 +11,7 @@ import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/meter.dart';
+import '../../widgets/recurring_suggestions.dart';
 import '../../widgets/type_style.dart';
 
 /// Recurring payments: rent, SIPs, a maid on Saturdays. Nothing is logged by itself: when one is
@@ -48,6 +49,7 @@ class RecurringScreen extends ConsumerWidget {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(recurringProvider);
+            ref.invalidate(recurringSuggestionsProvider);
             await ref.read(recurringProvider.future);
           },
           child: recurring.when(
@@ -57,6 +59,7 @@ class RecurringScreen extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
               children: [
+                if (categories.isNotEmpty) RecurringSuggestions(categories: categories),
                 if (items.isEmpty)
                   AppCard(
                     child: Text(

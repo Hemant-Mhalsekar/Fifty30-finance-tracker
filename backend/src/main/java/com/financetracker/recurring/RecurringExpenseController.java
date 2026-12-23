@@ -20,7 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.financetracker.common.BudgetType;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -68,10 +70,36 @@ public class RecurringExpenseController {
             LocalDate dueDate) {
     }
 
-    private final RecurringExpenseService service;
+    public record DismissRequest(
+            @NotBlank(message = "Description is required")
+            @Size(max = RecurringSuggestionService.MAX_DESCRIPTION,
+                    message = "Description must be at most 200 characters")
+            String description) {
+    }
 
-    public RecurringExpenseController(RecurringExpenseService service) {
+    private final RecurringExpenseService service;
+    private final RecurringSuggestionService suggestions;
+
+    public RecurringExpenseController(RecurringExpenseService service, RecurringSuggestionService suggestions) {
         this.service = service;
+        this.suggestions = suggestions;
+    }
+
+    @Operation(summary = "Payments that look monthly",
+            description = "Up to 5 payments from the last 4 months that look like monthly ones (same description in"
+                    + " 3+ months, about once a month, similar amount and day), biggest first, to offer as recurring"
+                    + " payments. Not ones that already are recurring, or were dismissed. Accept one by creating it"
+                    + " with POST /api/recurring-expenses (MONTHLY, its dayOfMonth).")
+    @GetMapping("/suggestions")
+    public List<RecurringSuggestionService.Suggestion> suggestions(@AuthenticationPrincipal Jwt jwt) {
+        return suggestions.suggestions(userId(jwt));
+    }
+
+    @Operation(summary = "Stop suggesting a payment", description = "\"Not a recurring payment\": by description.")
+    @PostMapping("/suggestions/dismiss")
+    public ResponseEntity<Void> dismiss(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody DismissRequest request) {
+        suggestions.dismiss(userId(jwt), request.description());
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "List recurring expenses", description = "Due ones first.")

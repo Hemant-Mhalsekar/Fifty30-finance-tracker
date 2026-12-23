@@ -2,4 +2,11 @@
 <resources>
     <!-- Dark mode page colour. -->
     <color name="splash_background">#FF121316</color>
+    <!-- Home screen widget (SpendWidget), dark. -->
+    <color name="widget_background">#FF1C1D21</color>
+    <color name="widget_text">#FFF2F2F4</color>
+    <color name="widget_muted">#FFA1A4AB</color>
+    <color name="widget_danger">#FFFF7B7E</color>
+    <color name="widget_button">#FFF2F2F4</color>
+    <color name="widget_button_text">#FF111111</color>
 </resources>

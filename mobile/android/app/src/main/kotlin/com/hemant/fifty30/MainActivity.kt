@@ -3,7 +3,11 @@ package com.hemant.fifty30
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.Settings
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -11,7 +15,9 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Hands Flutter what started the app from outside (lib/core/incoming.dart):
  * - a message shared to Fifty30 (Share → Fifty30 in Messages), as text for Smart add;
- * - the "Add by voice" shortcut on the app icon (res/xml/shortcuts.xml).
+ * - a screenshot or photo shared to Fifty30 (a GPay receipt, a bill), shrunk to a JPEG file;
+ * - the "Add by voice" shortcut on the app icon (res/xml/shortcuts.xml), and the home screen
+ *   widget's Speak and Add buttons (SpendWidget.kt).
  */
 class MainActivity : FlutterActivity() {
 
@@ -30,6 +36,16 @@ class MainActivity : FlutterActivity() {
                     }
                     // "Catch payments automatically": is notification access on, and where to turn it on.
                     "listenerEnabled" -> result.success(listenerEnabled())
+                    // The home screen widget's numbers (SpendWidget); no amount means signed out.
+                    "updateWidget" -> {
+                        SpendWidget.save(
+                            this,
+                            call.argument<String>("amount"),
+                            call.argument<String>("detail"),
+                            call.argument<Boolean>("over") ?: false,
+                        )
+                        result.success(null)
+                    }
                     "openListenerSettings" -> {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         result.success(null)
@@ -66,13 +82,50 @@ class MainActivity : FlutterActivity() {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(1000) ?: return null
             return mapOf("kind" to "share", "text" to text)
         }
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true) {
+            @Suppress("DEPRECATION")
+            val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return null
+            val path = shrink(uri) ?: return null
+            return mapOf("kind" to "image", "path" to path)
+        }
         if (intent.action == Intent.ACTION_VIEW && intent.data?.toString() == VOICE_LINK) {
             return mapOf("kind" to "voice")
+        }
+        // The widget's Add button.
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.toString() == SpendWidget.ADD_LINK) {
+            return mapOf("kind" to "add")
         }
         return null
     }
 
+    // The shared picture as a JPEG of at most MAX_SIDE px in the app's cache (replaced by the next
+    // one), or null if it can't be read. Only the file's path crosses to Flutter.
+    private fun shrink(uri: Uri): String? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        val decoded = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+        decoded?.let { bitmap ->
+            val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height))
+            val sized = if (scale < 1f) {
+                Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                    (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+            } else {
+                bitmap
+            }
+            val file = File(cacheDir, "shared-picture.jpg")
+            file.outputStream().use { sized.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+            file.absolutePath
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     companion object {
+        private const val MAX_SIDE = 1600
         private const val CHANNEL = "fifty30/incoming"
         const val VOICE_LINK = "fifty30://smart-add/voice"
         const val ADD_PAYMENT = "com.hemant.fifty30.ADD_PAYMENT"

@@ -13,6 +13,7 @@ import {
   type CycleReport,
   type WeeklyData,
 } from '../api'
+import CycleSummaryCard from '../components/CycleSummaryCard'
 import CategoryBars from '../components/CategoryBars'
 import ChartTable from '../components/ChartTable'
 import ColumnChart from '../components/ColumnChart'
@@ -324,6 +325,7 @@ function MonthlyReport({ items }: { items: CycleHistoryItem[] }) {
 
   return (
     <>
+      <CycleSummaryCard />
       <Insights lines={cycleInsights(items, todayIst())} />
       <div className="stat-tiles">
         {current && (

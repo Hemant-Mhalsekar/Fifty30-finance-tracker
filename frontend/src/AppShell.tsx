@@ -13,6 +13,7 @@ import {
   LogoutIcon,
   MoreIcon,
   OverviewIcon,
+  PiggyIcon,
   PlusIcon,
   ReceiptIcon,
   RepeatIcon,
@@ -35,6 +36,7 @@ const SIDE_LINKS: { to: string; label: string; icon: ReactNode; end?: boolean }[
   { to: '/', label: 'Overview', icon: <OverviewIcon />, end: true },
   { to: '/expenses', label: 'Expenses', icon: <ReceiptIcon /> },
   { to: '/budgets', label: 'Budgets', icon: <WalletIcon /> },
+  { to: '/goals', label: 'Goals', icon: <PiggyIcon /> },
   { to: '/recurring', label: 'Recurring', icon: <RepeatIcon /> },
   { to: '/reports', label: 'Reports', icon: <ChartIcon /> },
   { to: '/categories', label: 'Categories', icon: <TagIcon /> },
@@ -45,7 +47,7 @@ const SIDE_LINKS: { to: string; label: string; icon: ReactNode; end?: boolean }[
 // a floating tab bar in thumb reach with Add in the middle; the other pages live under More.
 export default function AppShell({ email, onLogout, loggingOut, flash, onDismissFlash, demo = false }: Props) {
   const { pathname } = useLocation()
-  const inMoreSection = ['/more', '/budgets', '/recurring', '/categories', '/settings'].some((path) =>
+  const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/categories', '/settings'].some((path) =>
     pathname.startsWith(path),
   )
   // Pull to refresh: forget the cached answers and mount the page again, so it loads fresh.

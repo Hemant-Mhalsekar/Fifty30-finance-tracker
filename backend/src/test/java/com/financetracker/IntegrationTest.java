@@ -559,6 +559,14 @@ class IntegrationTest extends AbstractIntegrationTest {
         jdbcTemplate.update("INSERT INTO notification_settings (user_id) VALUES (?)", userId);
         jdbcTemplate.update("INSERT INTO notification_log (user_id, kind, period_key) VALUES (?, 'evening', '2026-11-28')",
                 userId);
+        jdbcTemplate.update("""
+                INSERT INTO cycle_summaries (user_id, period_start, facts_hash, lines, used_ai)
+                VALUES (?, '2026-11-01', 'abc', 'Saved ₹1,000.', false)""", userId);
+        jdbcTemplate.update("INSERT INTO recurring_suggestion_dismissals (user_id, description_key) VALUES (?, 'gym')",
+                userId);
+        jdbcTemplate.update("""
+                INSERT INTO saving_goals (user_id, name, target_paise, target_date)
+                VALUES (?, 'Goa trip', 4000000, '2027-05-31')""", userId);
 
         // Delete the user directly; ON DELETE CASCADE + NO ACTION composite FK must allow this in one statement.
         int deletedUsers = jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
@@ -572,6 +580,9 @@ class IntegrationTest extends AbstractIntegrationTest {
         assertEquals(0, countForUser("push_devices", userId));
         assertEquals(0, countForUser("notification_settings", userId));
         assertEquals(0, countForUser("notification_log", userId));
+        assertEquals(0, countForUser("cycle_summaries", userId));
+        assertEquals(0, countForUser("recurring_suggestion_dismissals", userId));
+        assertEquals(0, countForUser("saving_goals", userId));
 
         // Every table in public except flyway_schema_history must have RLS enabled.
         List<String> tablesWithoutRls = jdbcTemplate.queryForList(
@@ -591,8 +602,9 @@ class IntegrationTest extends AbstractIntegrationTest {
                         + "AND c.relrowsecurity",
                 Integer.class);
         // users, refresh_tokens, categories, cycles, expenses, app_meta, password_reset_tokens,
-        // recurring_expenses, push_devices, notification_settings, notification_log
-        assertEquals(11, rlsTableCount);
+        // recurring_expenses, push_devices, notification_settings, notification_log, cycle_summaries,
+        // recurring_suggestion_dismissals, saving_goals
+        assertEquals(14, rlsTableCount);
     }
 
     // ---- helpers ----

@@ -57,9 +57,28 @@ final categoriesProvider = FutureProvider<List<Category>>((ref) async {
   }
 });
 
+/// Saving goals with their plans.
+final goalsProvider = FutureProvider<GoalsOverview>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).goals();
+});
+
+/// Payments that look monthly, offered on Recurring.
+final recurringSuggestionsProvider = FutureProvider<List<RecurringSuggestion>>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).recurringSuggestions();
+});
+
+/// The last finished cycle in a few lines (Home in a cycle's first week, Reports).
+final cycleSummaryProvider = FutureProvider<CycleSummary>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).lastCycleSummary();
+});
+
 /// Reloads everything on the dashboard after a change made on a screen.
 void refreshAll(WidgetRef ref) {
   ref.invalidate(reportProvider);
+  ref.invalidate(cycleSummaryProvider);
   ref.invalidate(recurringProvider);
   ref.invalidate(recentExpensesProvider);
 }

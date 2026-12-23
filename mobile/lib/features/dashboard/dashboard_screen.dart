@@ -12,12 +12,16 @@ import '../../data/offline_queue.dart';
 import '../../state/data.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/cycle_summary_card.dart';
 import '../../widgets/expense_row.dart';
 import '../../widgets/meter.dart';
 
 /// Home: what you can spend today, the three buckets, payments due, and recent expenses.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
+
+  // How many days into a cycle the last cycle's summary stays on Home.
+  static const _summaryDays = 7;
 
   Future<void> _refresh(WidgetRef ref) async {
     await ref.read(pendingProvider.notifier).sync();
@@ -65,6 +69,8 @@ class DashboardScreen extends ConsumerWidget {
                 _TodayCard(report: r),
                 const SizedBox(height: 12),
                 _BucketRows(report: r),
+                // The first week of a new cycle: how the last one went.
+                if (r.daysElapsed <= _summaryDays) const CycleSummaryCard(topGap: 12),
               ],
               loading: () => [
                 const Padding(

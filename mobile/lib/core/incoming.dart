@@ -5,13 +5,33 @@ import 'package:flutter/services.dart';
 /// Something handed to the app from outside: a message shared to Fifty30 ("Share → Fifty30" in
 /// Messages), or the "Add by voice" shortcut on the app icon.
 class Incoming {
-  const Incoming.shared(String this.text) : voice = false;
+  const Incoming.shared(String this.text)
+      : voice = false,
+        imagePath = null,
+        add = false;
   const Incoming.voice()
       : text = null,
-        voice = true;
+        voice = true,
+        imagePath = null,
+        add = false;
+
+  /// The home screen widget's Add button: Add expense.
+  const Incoming.add()
+      : text = null,
+        voice = false,
+        imagePath = null,
+        add = true;
+
+  /// A screenshot or photo shared to Fifty30, already shrunk to a JPEG in the app's cache.
+  const Incoming.image(String this.imagePath)
+      : text = null,
+        voice = false,
+        add = false;
 
   final String? text;
   final bool voice;
+  final String? imagePath;
+  final bool add;
 }
 
 /// The bridge to MainActivity (android/app/src/main/kotlin/.../MainActivity.kt). What arrives while
@@ -65,6 +85,17 @@ class IncomingIntents {
     }
   }
 
+  /// The home screen widget's numbers; no [amount] means signed out. Does nothing off Android.
+  Future<void> updateWidget({String? amount, String? detail, bool over = false}) async {
+    try {
+      await _channel.invokeMethod<void>('updateWidget', {'amount': amount, 'detail': detail, 'over': over});
+    } on MissingPluginException {
+      // Not on Android (tests).
+    } on PlatformException {
+      // No widget support: nothing to update.
+    }
+  }
+
   /// Opens Android's Notification access page, where Fifty30 is turned on.
   Future<void> openListenerSettings() async {
     try {
@@ -80,6 +111,9 @@ class IncomingIntents {
     if (arguments is! Map) return null;
     final kind = arguments['kind'];
     if (kind == 'voice') return const Incoming.voice();
+    if (kind == 'add') return const Incoming.add();
+    final path = arguments['path'];
+    if (kind == 'image' && path is String && path.isNotEmpty) return Incoming.image(path);
     final text = arguments['text'];
     if (kind == 'share' && text is String && text.trim().isNotEmpty) {
       // Same limit as the server: a long share is cut, not refused.

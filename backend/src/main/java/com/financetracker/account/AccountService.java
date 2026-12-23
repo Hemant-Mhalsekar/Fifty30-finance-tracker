@@ -32,7 +32,8 @@ public class AccountService {
     // What a reset deletes, children first: expenses and recurring payments point at categories.
     // The account itself, the name, sessions, devices and notification settings stay.
     private static final String[] RESET_TABLES = {
-        "expenses", "recurring_expenses", "categories", "cycles", "notification_log",
+        "expenses", "recurring_expenses", "categories", "cycles", "notification_log", "cycle_summaries",
+        "recurring_suggestion_dismissals", "saving_goals",
     };
 
     private final UserRepository users;

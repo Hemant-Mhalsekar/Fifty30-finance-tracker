@@ -12,6 +12,7 @@ import '../../state/session.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/category_bars.dart';
 import '../../widgets/column_chart.dart';
+import '../../widgets/cycle_summary_card.dart';
 
 enum ReportView { cycle, trends, savings }
 
@@ -456,6 +457,7 @@ class _CycleReports extends ConsumerWidget {
     final averageSaved = counted.length > 1 ? counted.fold<int>(0, (t, r) => t + r.item.savedPaise) / counted.length : null;
     int? rate(MonthRow r) => r.counted ? savingsRate(r.item.savedPaise, r.incomePaise) : null;
     return _gap([
+      const CycleSummaryCard(),
       Insights(cycleInsights(items, today)),
       StatTiles([
         if (current != null)

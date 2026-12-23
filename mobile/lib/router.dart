@@ -15,6 +15,7 @@ import 'features/settings/settings_screen.dart';
 import 'features/add/add_expense_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/expenses/expenses_screen.dart';
+import 'features/goals/goals_screen.dart';
 import 'features/more/more_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'features/onboarding/onboarding_screen.dart';
@@ -58,7 +59,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/expenses',
             pageBuilder: (context, state) {
               final q = state.uri.queryParameters;
-              final linked = q.containsKey('categoryId') || q.containsKey('from') || q.containsKey('type');
+              final linked = q.containsKey('categoryId') || q.containsKey('from') || q.containsKey('type') ||
+                  q.containsKey('q');
               return NoTransitionPage(
                 // A new link opens a fresh list with its filter.
                 key: ValueKey(state.uri.toString()),
@@ -70,6 +72,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                           to: q['to'],
                           categoryId: q['categoryId'],
                           type: BudgetType.tryParse(q['type']),
+                          query: q['q'] ?? '',
                         )
                       : null,
                 ),
@@ -95,12 +98,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/categories', builder: (context, state) => const CategoriesScreen()),
       GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
       GoRoute(path: '/budgets', builder: (context, state) => const BudgetsScreen()),
+      GoRoute(path: '/goals', builder: (context, state) => const GoalsScreen()),
       GoRoute(path: '/catch-payments', builder: (context, state) => const CatchPaymentsScreen()),
       GoRoute(
         path: '/smart-add',
         builder: (context, state) {
           final incoming = state.extra is Incoming ? state.extra as Incoming : null;
-          return SmartAddScreen(text: incoming?.text, voice: incoming?.voice ?? state.uri.queryParameters['voice'] == '1');
+          return SmartAddScreen(
+            text: incoming?.text,
+            voice: incoming?.voice ?? state.uri.queryParameters['voice'] == '1',
+            imagePath: incoming?.imagePath,
+          );
         },
       ),
     ],

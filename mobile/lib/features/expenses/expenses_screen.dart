@@ -12,6 +12,7 @@ import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/ask_sheet.dart';
 import '../../widgets/expense_form.dart';
 import '../../widgets/expense_row.dart';
 
@@ -48,7 +49,10 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialFilter != null) _filter = widget.initialFilter!;
+    if (widget.initialFilter != null) {
+      _filter = widget.initialFilter!;
+      _search.text = _filter.query;
+    }
     _start();
   }
 
@@ -150,6 +154,20 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     }
   }
 
+  // Ask Fifty30; "Show these expenses" puts its filter on this list.
+  Future<void> _openAsk() async {
+    final filter = await showModalBottomSheet<ExpenseFilter>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => const AskSheet(),
+    );
+    if (filter == null || !mounted) return;
+    _debounce?.cancel();
+    _search.text = filter.query;
+    _apply(filter);
+  }
+
   Future<void> _openFilters(List<Category> categories) async {
     final picked = await showModalBottomSheet<ExpenseFilter>(
       context: context,
@@ -180,6 +198,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
       Row(
         children: [
           Expanded(child: Text('Expenses', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800))),
+          TextButton.icon(
+            onPressed: _openAsk,
+            icon: const Icon(Icons.auto_awesome, size: 18),
+            label: const Text('Ask'),
+          ),
           IconButton(
             tooltip: 'Export as CSV',
             onPressed: _exporting || _totalItems == 0 ? null : _export,

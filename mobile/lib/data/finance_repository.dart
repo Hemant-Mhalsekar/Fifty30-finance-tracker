@@ -74,6 +74,61 @@ class FinanceRepository {
           '/api/recurring-expenses/${Uri.encodeComponent(id)}', input.toJson(paused: paused)) as Map<String, dynamic>);
 
   /// Expenses it already logged stay.
+  /// Payments that look monthly, biggest first.
+  Future<List<RecurringSuggestion>> recurringSuggestions() async => [
+        for (final item in await _api.get('/api/recurring-expenses/suggestions') as List<dynamic>)
+          RecurringSuggestion.fromJson(item as Map<String, dynamic>),
+      ];
+
+  /// "Not a recurring payment": never suggested again.
+  Future<void> dismissRecurringSuggestion(String description) async {
+    await _api.post('/api/recurring-expenses/suggestions/dismiss', {'description': description});
+  }
+
+  /// Smart add from a photo of a bill or a payment screenshot (already shrunk by the picker).
+  Future<SmartAddResult> readSmartAddImage(List<int> image) async => SmartAddResult.fromJson(
+      await _api.upload('/api/smart-add/image', Upload('image', image, 'photo.jpg')) as Map<String, dynamic>);
+
+  // ---- saving goals ----
+
+  Future<GoalsOverview> goals() async =>
+      GoalsOverview.fromJson(await _api.get('/api/goals') as Map<String, dynamic>);
+
+  Map<String, dynamic> _goalBody(String name, int targetPaise, int savedPaise, String targetDate) =>
+      {'name': name, 'targetPaise': targetPaise, 'savedPaise': savedPaise, 'targetDate': targetDate};
+
+  Future<Goal> createGoal(String name, int targetPaise, int savedPaise, String targetDate) async => Goal.fromJson(
+      await _api.post('/api/goals', _goalBody(name, targetPaise, savedPaise, targetDate)) as Map<String, dynamic>);
+
+  Future<Goal> updateGoal(String id, String name, int targetPaise, int savedPaise, String targetDate) async =>
+      Goal.fromJson(await _api.put('/api/goals/${Uri.encodeComponent(id)}',
+          _goalBody(name, targetPaise, savedPaise, targetDate)) as Map<String, dynamic>);
+
+  /// "Put aside": adds to what's saved so far.
+  Future<Goal> addToGoal(String id, int amountPaise) async => Goal.fromJson(
+      await _api.post('/api/goals/${Uri.encodeComponent(id)}/add', {'amountPaise': amountPaise}) as Map<String, dynamic>);
+
+  Future<void> deleteGoal(String id) async {
+    await _api.delete('/api/goals/${Uri.encodeComponent(id)}');
+  }
+
+  /// A few lines on reaching the goals: (lines, usedAi).
+  Future<({List<String> lines, bool usedAi})> goalCoach() async {
+    final json = await _api.get('/api/goals/coach') as Map<String, dynamic>;
+    return (
+      lines: [for (final l in json['lines'] as List<dynamic>) l as String],
+      usedAi: json['usedAi'] as bool? ?? false,
+    );
+  }
+
+  /// Ask Fifty30: a question in plain words, answered from Fifty30's own totals.
+  Future<AskResult> ask(String question) async =>
+      AskResult.fromJson(await _api.post('/api/ask', {'question': question}) as Map<String, dynamic>);
+
+  /// The last finished cycle in a few lines.
+  Future<CycleSummary> lastCycleSummary() async =>
+      CycleSummary.fromJson(await _api.get('/api/reports/last-cycle-summary') as Map<String, dynamic>);
+
   Future<void> deleteRecurring(String id) async {
     await _api.delete('/api/recurring-expenses/${Uri.encodeComponent(id)}');
   }

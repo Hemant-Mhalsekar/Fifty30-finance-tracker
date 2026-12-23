@@ -1,12 +1,12 @@
 package com.financetracker.notification;
 
 /** ₹ amounts for notification text, Indian grouping: ₹1,50,000 and ₹49.50. */
-final class Rupees {
+public final class Rupees {
 
     private Rupees() {
     }
 
-    static String format(long paise) {
+    public static String format(long paise) {
         String sign = paise < 0 ? "-" : "";
         long abs = Math.abs(paise);
         long rupees = abs / 100;
