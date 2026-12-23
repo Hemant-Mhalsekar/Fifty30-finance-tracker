@@ -231,3 +231,46 @@ export function highlightLines(
   }
   return lines.slice(0, 4)
 }
+
+// ---- the Cycles view ----
+
+export type CategoryChange = {
+  key: string
+  name: string
+  // Spent in the later and the earlier month.
+  nowPaise: number
+  beforePaise: number
+  diffPaise: number
+  pct: number | null
+}
+
+/** The categories that moved most between two months, biggest change first; unchanged ones are left out. */
+export function categoryChanges(
+  categories: { key: string; name: string; perCycle: number[] }[],
+  now: number,
+  before: number,
+  max = 5,
+): CategoryChange[] {
+  return categories
+    .map((c) => {
+      const nowPaise = c.perCycle[now] ?? 0
+      const beforePaise = c.perCycle[before] ?? 0
+      return {
+        key: c.key,
+        name: c.name,
+        nowPaise,
+        beforePaise,
+        diffPaise: nowPaise - beforePaise,
+        pct: beforePaise > 0 ? Math.round(((nowPaise - beforePaise) * 100) / beforePaise) : null,
+      }
+    })
+    .filter((c) => c.diffPaise !== 0)
+    .sort((a, b) => Math.abs(b.diffPaise) - Math.abs(a.diffPaise) || a.name.localeCompare(b.name))
+    .slice(0, max)
+}
+
+/** How dark a heatmap cell is, 0 (nothing) to 4 (the row's biggest month). */
+export function heatLevel(value: number, rowMax: number): 0 | 1 | 2 | 3 | 4 {
+  if (value <= 0 || rowMax <= 0) return 0
+  return Math.max(1, Math.min(4, Math.ceil((value / rowMax) * 4))) as 1 | 2 | 3 | 4
+}

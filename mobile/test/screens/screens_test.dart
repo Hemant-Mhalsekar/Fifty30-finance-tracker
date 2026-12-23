@@ -59,7 +59,8 @@ void main() {
     await tester.scrollUntilVisible(find.text('Trends'), -300);
     await tester.tap(find.text('Trends'));
     await tester.pumpAndSettle();
-    expect(find.text('By pay cycle'), findsOneWidget);
+    expect(find.text('Spending month by month'), findsOneWidget);
+    expect(find.textContaining('Something went wrong'), findsNothing);
     await closeScreen(tester);
   });
 

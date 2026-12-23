@@ -136,22 +136,27 @@ export default function ColumnChart({ title, subtitle, columns, legend, table, e
                           y2={y(column.plan)}
                         />
                       )}
-                      <text
-                        className={column.topNegative ? 'value negative' : 'value'}
-                        x={cx(i)}
-                        y={labelY}
-                        textAnchor="middle"
-                      >
-                        {column.topLabel}
-                      </text>
-                      <text
-                        className={column.strong ? 'axis strong' : 'axis'}
-                        x={cx(i)}
-                        y={HEIGHT - 6}
-                        textAnchor="middle"
-                      >
-                        {column.label}
-                      </text>
+                      {/* Too narrow for every label: every other one, always the last (the hover shows them all). */}
+                      {(slot >= 30 || i % 2 === (columns.length - 1) % 2) && (
+                        <text
+                          className={column.topNegative ? 'value negative' : 'value'}
+                          x={cx(i)}
+                          y={labelY}
+                          textAnchor="middle"
+                        >
+                          {column.topLabel}
+                        </text>
+                      )}
+                      {(slot >= 30 || column.strong || i % 2 === (columns.length - 1) % 2) && (
+                        <text
+                          className={column.strong ? 'axis strong' : 'axis'}
+                          x={cx(i)}
+                          y={HEIGHT - 6}
+                          textAnchor="middle"
+                        >
+                          {column.label}
+                        </text>
+                      )}
                     </g>
                   )
                 })}

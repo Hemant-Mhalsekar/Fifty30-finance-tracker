@@ -86,7 +86,7 @@ test('weekly: Monday-to-Sunday weeks from the first expense, with this week mark
   await expect(chart.locator('tbody tr')).toHaveCount(weeks)
 })
 
-test('monthly: one column per pay cycle; saved shows once a cycle with expenses has ended', async ({
+test('cycles: a line of spending against the plan, saved each month, and every month in a list', async ({
   page,
   request,
 }) => {
@@ -95,21 +95,43 @@ test('monthly: one column per pay cycle; saved shows once a cycle with expenses 
   await page.goto('/reports?view=monthly')
   await expect(page.getByLabel('Cycles')).toBeChecked()
 
-  const chart = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'By pay cycle' }) })
-  await expect(chart.getByRole('button')).toHaveCount(2)
-  await expect(chart.locator('text.strong')).toHaveCount(1)
-  await expect(chart.getByRole('button').last()).toHaveAccessibleName(/\(current cycle\): needs ₹[\d,]+, wants/)
-  await expect(chart.getByRole('button').first()).toHaveAccessibleName(/saved ₹38,000/)
+  const line = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Spending month by month' }) })
+  await expect(line.getByRole('button')).toHaveCount(2)
+  await expect(line.locator('text.strong')).toHaveCount(1)
+  await expect(line.getByRole('button').last()).toHaveAccessibleName(/\(so far\): spent ₹[\d,]+ of ₹40,000 planned/)
+
+  const saved = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Saved each month' }) })
+  // Only the finished month: the current one hasn't saved anything yet.
+  await expect(saved.getByRole('button')).toHaveCount(1)
+  await expect(saved.getByRole('button')).toHaveAccessibleName(/saved ₹38,000, 76% of income/)
 
   await expect(page.locator('.stat-tile', { hasText: 'so far' })).toContainText('planned for needs and wants')
   await expect(page.locator('.stat-tile', { hasText: 'Saved in' })).toContainText('₹38,000')
 
-  await chart.getByText('Show as table').click()
-  const rows = chart.locator('tbody tr')
-  await expect(rows).toHaveCount(2)
-  await expect(rows.first()).toContainText('₹38,000')
-  // The current cycle has no "saved" yet.
-  await expect(rows.last().locator('td').nth(4)).toHaveText('–')
+  const months = page.getByRole('article', { name: 'Every month' }).locator('tbody tr')
+  await expect(months).toHaveCount(2)
+  // Newest first; the current month has no "saved" yet.
+  await expect(months.first()).toContainText('so far')
+  await expect(months.first().locator('td').last()).toHaveText('–')
+  await expect(months.last()).toContainText('76%')
+})
+
+test('cycles over a year: categories month by month and what changed', async ({ page, request }) => {
+  await resetApi(request, { onboarded: true, year: true })
+  await page.goto('/reports?view=trends&by=cycles')
+  const line = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Spending month by month' }) })
+  await expect(line.getByRole('button')).toHaveCount(12)
+  await expect(page.getByRole('article', { name: 'Every month' }).locator('tbody tr')).toHaveCount(12)
+
+  const heat = page.getByRole('article', { name: 'Categories month by month' })
+  await expect(heat.getByRole('rowheader', { name: 'Rent' })).toBeVisible()
+  // Each month of a category opens its expenses.
+  await heat.getByRole('link', { name: /^Rent, .*: ₹22,000$/ }).first().click()
+  await expect(page).toHaveURL(/\/expenses\?categoryId=/)
+
+  await page.goBack()
+  const changed = page.getByRole('list', { name: 'Biggest changes by category' })
+  await expect(changed.getByRole('listitem').first()).toContainText(/[▲▼] ₹[\d,]+/)
 })
 
 test('categories: spending per category per cycle, with highlights', async ({ page, request }) => {

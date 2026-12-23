@@ -257,3 +257,52 @@ List<String> highlightLines(CycleReport report, WeekComparison? week, List<Weekd
   }
   return lines.take(4).toList();
 }
+
+// ---- the Cycles view ----
+
+class CategoryChange {
+  const CategoryChange({
+    required this.key,
+    required this.name,
+    required this.nowPaise,
+    required this.beforePaise,
+    required this.pct,
+  });
+
+  final String key;
+  final String name;
+
+  /// Spent in the later and the earlier month.
+  final int nowPaise;
+  final int beforePaise;
+  final int? pct;
+
+  int get diffPaise => nowPaise - beforePaise;
+}
+
+/// The categories that moved most between two months, biggest change first; unchanged ones left out.
+List<CategoryChange> categoryChanges(List<CategoryTrend> categories, int now, int before, [int max = 5]) {
+  final changes = [
+    for (final c in categories)
+      CategoryChange(
+        key: c.key,
+        name: c.name,
+        nowPaise: now < c.perCycle.length ? c.perCycle[now] : 0,
+        beforePaise: before < c.perCycle.length ? c.perCycle[before] : 0,
+        pct: (before < c.perCycle.length ? c.perCycle[before] : 0) > 0
+            ? jsRound((c.perCycle[now] - c.perCycle[before]) * 100 / c.perCycle[before])
+            : null,
+      ),
+  ].where((c) => c.diffPaise != 0).toList()
+    ..sort((a, b) {
+      final bySize = b.diffPaise.abs() - a.diffPaise.abs();
+      return bySize != 0 ? bySize : a.name.compareTo(b.name);
+    });
+  return changes.take(max).toList();
+}
+
+/// How dark a heatmap cell is, 0 (nothing) to 4 (the row's biggest month).
+int heatLevel(int value, int rowMax) {
+  if (value <= 0 || rowMax <= 0) return 0;
+  return (value / rowMax * 4).ceil().clamp(1, 4);
+}

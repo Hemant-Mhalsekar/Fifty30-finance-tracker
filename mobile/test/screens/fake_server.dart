@@ -104,6 +104,8 @@ class FakeServer {
             for (final e in items) {'date': e['expenseDate'], 'totalPaise': e['amountPaise']},
           ],
         };
+      case '/api/reports/categories':
+        return {'cycles': [cycle], 'rows': const []};
       case '/api/cycles/history':
       case '/api/reports/cycles':
         return [
