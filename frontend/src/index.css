@@ -4803,3 +4803,163 @@ form.goal-add button {
   background: transparent;
 }
 
+
+/* ---- motion ----
+   Small and quick: things fade and rise a few pixels as they appear, bars and rings fill from
+   empty, and controls ease between states. All of it is off under reduced motion (see the top). */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fill-in {
+  from {
+    width: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* A page's sections come in one after another. Also runs when they appear after loading. */
+.page-enter > * > * {
+  animation: rise-in 360ms var(--ease-out) both;
+}
+
+.page-enter > * > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.page-enter > * > :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.page-enter > * > :nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.page-enter > * > :nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.page-enter > * > :nth-child(n + 6) {
+  animation-delay: 200ms;
+}
+
+/* Goal cards come in one after another too. */
+.goal-grid > * {
+  animation: rise-in 360ms var(--ease-out) both;
+}
+
+.goal-grid > :nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.goal-grid > :nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.goal-grid > :nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+/* New rows in a list (a new expense, the next page of results) fade in. */
+main li {
+  animation: fade-in 240ms ease-out both;
+}
+
+/* Messages and answers that show up after an action. */
+.toast,
+.error,
+.ask-answer,
+.coach ul,
+.goal-check,
+.goal-status,
+.alert-soft,
+.row-actions {
+  animation: pop-in 220ms var(--ease-out) both;
+}
+
+/* Bars fill from empty, then glide when the amount changes. */
+.meter-fill,
+.need-bar > span,
+.bar-fill {
+  animation: fill-in 700ms var(--ease-out) both;
+  transition: width 500ms var(--ease-out);
+}
+
+.page-enter .meter-fill,
+.page-enter .bar-fill {
+  animation-delay: 120ms;
+}
+
+/* Rings fill from empty. */
+@keyframes ring-in {
+  from {
+    stroke-dasharray: 0 999;
+  }
+}
+
+.goal-ring .fill {
+  animation: ring-in 800ms var(--ease-out) 150ms both;
+  transition: stroke-dasharray 500ms var(--ease-out);
+}
+
+.hero-card .ring .value {
+  animation: fade-in 500ms ease-out both;
+}
+
+/* Chart columns, slices and lines fade in. */
+.column rect,
+.donut .slice,
+.svg-chart path {
+  animation: fade-in 500ms ease-out both;
+}
+
+.column:nth-child(n + 2) rect {
+  animation-delay: 30ms;
+}
+
+/* Controls ease between states instead of snapping. */
+.chip,
+.sidenav a,
+.tabbar a,
+.icon-plain,
+button,
+.button {
+  transition:
+    background-color 160ms ease-out,
+    border-color 160ms ease-out,
+    color 160ms ease-out,
+    box-shadow 160ms ease-out,
+    transform 80ms ease-out;
+}
+
+.goal {
+  transition:
+    box-shadow 200ms ease-out,
+    transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .goal:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+  }
+}
