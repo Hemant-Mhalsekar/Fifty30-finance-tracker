@@ -24,22 +24,33 @@ test('A saving goal shows what to put aside each pay cycle, takes money and give
 
   await expect(page.getByRole('status').filter({ hasText: 'Goa trip added.' })).toBeVisible()
   const goal = page.getByRole('article', { name: 'Goa trip' })
-  await expect(goal.getByText('₹8,000 of ₹40,000 · 20%')).toBeVisible()
+  await expect(goal.getByText('₹8,000 of ₹40,000')).toBeVisible()
+  await expect(goal.getByRole('progressbar', { name: 'Goa trip: 20% saved' })).toBeVisible()
   await expect(goal.getByText(/Put aside ₹8,000 each pay cycle \(4 cycles left\)/)).toBeVisible()
 
   await goal.getByLabel('Amount to put aside for Goa trip').fill('2000')
-  await goal.getByRole('button', { name: 'Put aside' }).click()
+  await goal.getByRole('button', { name: 'Put aside ₹2,000' }).click()
   await expect(page.getByRole('status').filter({ hasText: '₹2,000 put aside for Goa trip.' })).toBeVisible()
-  await expect(page.getByRole('article', { name: 'Goa trip' }).getByText('₹10,000 of ₹40,000 · 25%')).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Goa trip' }).getByText('₹10,000 of ₹40,000')).toBeVisible()
 
   await page.getByRole('button', { name: 'Get tips' }).click()
   await expect(page.getByRole('region', { name: 'How to get there' })).toContainText('Put aside ₹7,500 each pay cycle')
 
   const card = page.getByRole('article', { name: 'Goa trip' })
-  await card.getByRole('button', { name: 'Delete', exact: true }).click()
   await card.getByRole('button', { name: 'Delete Goa trip' }).click()
+  await card.getByRole('button', { name: 'Yes, delete' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Goa trip deleted.' })).toBeVisible()
   await expect(page.getByRole('article', { name: 'Goa trip' })).toHaveCount(0)
+})
+
+test('An empty amount puts aside the per-cycle amount', async ({ page, request }) => {
+  await request.post('http://localhost:8080/api/goals', {
+    data: { name: 'Phone', targetPaise: 3_000_000, savedPaise: 0, targetDate: monthsAhead(2) },
+  })
+  await page.goto('/goals')
+  const goal = page.getByRole('article', { name: 'Phone' })
+  await goal.getByRole('button', { name: 'Put aside ₹10,000' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '₹10,000 put aside for Phone.' })).toBeVisible()
 })
 
 test('Goals are one tap away from More', async ({ page }) => {

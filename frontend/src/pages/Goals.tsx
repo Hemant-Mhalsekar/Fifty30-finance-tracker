@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   addToGoal,
   createGoal,
@@ -13,7 +13,7 @@ import {
 } from '../api'
 import Meter from '../components/Meter'
 import PageSkeleton from '../components/PageSkeleton'
-import { SparkIcon } from '../components/icons'
+import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from '../components/icons'
 import { formatDate, todayIst, addDays } from '../dates'
 import { formatPaiseShort as formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
 
@@ -66,12 +66,19 @@ export default function Goals() {
   }
 
   return (
-    <section className="narrow goals">
+    <section className="goals">
       <div className="page-head">
         <div>
           <h1>Saving goals</h1>
           <p className="sub">Save up for something specific. Fifty30 works out how much to put aside each pay cycle.</p>
         </div>
+        {!adding && data.goals.length > 0 && (
+          <div className="actions">
+            <button type="button" onClick={() => setAdding(true)}>
+              <PlusIcon size={18} /> New goal
+            </button>
+          </div>
+        )}
       </div>
 
       {toast && (
@@ -80,9 +87,26 @@ export default function Goals() {
         </p>
       )}
 
-      {data.goals.length > 0 && <Overview data={data} />}
-      {data.goals.some((g) => g.status !== 'DONE') && <Coach key={reloads} />}
+      {data.goals.length > 0 && (
+        <Overview data={data}>{data.goals.some((g) => g.status !== 'DONE') && <Coach key={reloads} />}</Overview>
+      )}
 
+      {adding && (
+        <article className="card goal-form">
+          <h2>New goal</h2>
+          <GoalForm
+            submitLabel="Save goal"
+            onCancel={data.goals.length > 0 ? () => setAdding(false) : undefined}
+            onSubmit={async (input) => {
+              await createGoal(input)
+              setAdding(false)
+              reload(`${input.name} added.`)
+            }}
+          />
+        </article>
+      )}
+
+      <div className="goal-grid">
       {data.goals.map((goal) =>
         editing === goal.id ? (
           <article key={goal.id} className="card">
@@ -107,40 +131,37 @@ export default function Goals() {
           />
         ),
       )}
-
-      {adding ? (
-        <article className="card">
-          <h2>New goal</h2>
-          <GoalForm
-            submitLabel="Save goal"
-            onCancel={data.goals.length > 0 ? () => setAdding(false) : undefined}
-            onSubmit={async (input) => {
-              await createGoal(input)
-              setAdding(false)
-              reload(`${input.name} added.`)
-            }}
-          />
-        </article>
-      ) : (
-        <button type="button" onClick={() => setAdding(true)}>
-          New goal
-        </button>
-      )}
+      </div>
     </section>
   )
 }
 
-function Overview({ data }: { data: GoalsOverview }) {
+function Overview({ data, children }: { data: GoalsOverview; children?: ReactNode }) {
   const base = data.averageSavedPaise ?? data.plannedSavingsPaise
-  const fits = data.perCyclePaise <= base
+  const gap = data.perCyclePaise - base
+  const against = data.averageSavedPaise !== null ? 'what you\'ve saved lately' : 'your savings plan'
   return (
     <section className="card goals-overview" aria-label="All goals">
-      <p className="label">Your goals need each pay cycle</p>
-      <p className={fits ? 'big' : 'big negative'}>{formatPaise(data.perCyclePaise)}</p>
-      <p className="muted">
-        Savings plan {formatPaise(data.plannedSavingsPaise)}
-        {data.averageSavedPaise !== null && <> · saved on average lately {formatPaise(data.averageSavedPaise)}</>}
+      <dl className="goal-stats">
+        <div>
+          <dt>Goals need each cycle</dt>
+          <dd>{formatPaise(data.perCyclePaise)}</dd>
+        </div>
+        <div>
+          <dt>Savings plan</dt>
+          <dd>{formatPaise(data.plannedSavingsPaise)}</dd>
+        </div>
+        <div>
+          <dt>Saved lately</dt>
+          <dd>{data.averageSavedPaise === null ? '–' : formatPaise(data.averageSavedPaise)}</dd>
+        </div>
+      </dl>
+      <p className={gap > 0 ? 'goal-fit over' : 'goal-fit'}>
+        {gap > 0
+          ? `${formatPaise(gap)} more than ${against} each cycle.`
+          : `Fits within ${against}, with ${formatPaise(-gap)} to spare.`}
       </p>
+      {children}
     </section>
   )
 }
@@ -163,11 +184,18 @@ function Coach() {
   }
 
   return (
-    <section className="card coach" aria-labelledby="coach-title">
-      <h2 id="coach-title" className="smart-add-title">
-        <SparkIcon /> How to get there
-      </h2>
-      {coach ? (
+    <section className="coach" aria-labelledby="coach-title">
+      <div className="coach-head">
+        <h2 id="coach-title" className="smart-add-title">
+          <SparkIcon /> How to get there
+        </h2>
+        {!coach && (
+          <button type="button" className="outline" onClick={() => void ask()} disabled={busy}>
+            {busy ? 'Thinking…' : 'Get tips'}
+          </button>
+        )}
+      </div>
+      {coach && (
         <>
           <ul>
             {coach.lines.map((line) => (
@@ -176,10 +204,6 @@ function Coach() {
           </ul>
           {coach.usedAi && <p className="hint">Written with AI from your own numbers.</p>}
         </>
-      ) : (
-        <button type="button" className="outline" onClick={() => void ask()} disabled={busy}>
-          {busy ? 'Thinking…' : 'Get tips'}
-        </button>
       )}
       {error && (
         <p className="error" role="alert">
@@ -227,65 +251,86 @@ function GoalCard({
     }
   }
 
-  const paise = parseRupeesToPaise(amount)
+  // Empty box: the per-cycle amount.
+  const typed = amount.trim() ? parseRupeesToPaise(amount) : null
+  const paise = amount.trim() ? typed : goal.perCyclePaise > 0 ? goal.perCyclePaise : null
   return (
     <article className="card goal" aria-label={goal.name}>
       <div className="goal-head">
-        <h2>{goal.name}</h2>
-        <span className="muted">by {formatDate(goal.targetDate)}</span>
+        <div>
+          <h2>{goal.name}</h2>
+          <p className="muted">by {formatDate(goal.targetDate)}</p>
+        </div>
+        <div className="goal-tools">
+          <button type="button" className="icon-plain" aria-label={`Edit ${goal.name}`} onClick={onEdit} disabled={busy}>
+            <PencilIcon />
+          </button>
+          <button
+            type="button"
+            className="icon-plain"
+            aria-label={`Delete ${goal.name}`}
+            onClick={() => setConfirmDelete(true)}
+            disabled={busy}
+          >
+            <TrashIcon />
+          </button>
+        </div>
       </div>
-      <Meter label={`${goal.name}: ${goal.percent}% saved`} value={goal.savedPaise} max={goal.targetPaise} color="var(--save)" />
-      <p>
-        <strong>{formatPaise(goal.savedPaise)}</strong> of {formatPaise(goal.targetPaise)} · {goal.percent}%
+      <Meter
+        label={`${goal.name}: ${goal.percent}% saved`}
+        value={goal.savedPaise}
+        max={goal.targetPaise}
+        color="var(--save)"
+        track="var(--save-soft)"
+      />
+      <div className="goal-amounts">
+        <span>
+          <strong>{formatPaise(goal.savedPaise)}</strong> of {formatPaise(goal.targetPaise)}
+        </span>
+        <span className="muted">{goal.percent}%</span>
+      </div>
+      <p className={goal.status === 'PAST_DUE' ? 'error' : goal.status === 'DONE' ? 'goal-done' : 'muted'}>
+        {planLine(goal)}
       </p>
-      <p className={goal.status === 'PAST_DUE' ? 'error' : 'muted'}>{planLine(goal)}</p>
-      {goal.status !== 'DONE' && (
-        <form
-          className="goal-add"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (paise !== null) void run(() => addToGoal(goal.id, paise), `${formatPaise(paise)} put aside for ${goal.name}.`)
-          }}
-        >
-          <div className="amount-mini">
-            <span aria-hidden="true">₹</span>
-            <input
-              aria-label={`Amount to put aside for ${goal.name}`}
-              inputMode="decimal"
-              placeholder={paiseToInput(goal.perCyclePaise)}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </div>
-          <button type="submit" disabled={busy || paise === null}>
-            Put aside
+      {confirmDelete ? (
+        <div className="row-actions">
+          <button
+            type="button"
+            className="danger"
+            onClick={() => void run(() => deleteGoal(goal.id), `${goal.name} deleted.`)}
+            disabled={busy}
+          >
+            Yes, delete
           </button>
-        </form>
+          <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>
+            Keep it
+          </button>
+        </div>
+      ) : (
+        goal.status !== 'DONE' && (
+          <form
+            className="goal-add"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (paise !== null) void run(() => addToGoal(goal.id, paise), `${formatPaise(paise)} put aside for ${goal.name}.`)
+            }}
+          >
+            <div className="amount-mini">
+              <span aria-hidden="true">₹</span>
+              <input
+                aria-label={`Amount to put aside for ${goal.name}`}
+                inputMode="decimal"
+                placeholder={paiseToInput(goal.perCyclePaise)}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </div>
+            <button type="submit" disabled={busy || paise === null}>
+              {paise === null ? 'Put aside' : `Put aside ${formatPaise(paise)}`}
+            </button>
+          </form>
+        )
       )}
-      <div className="row-actions">
-        <button type="button" className="secondary" onClick={onEdit} disabled={busy}>
-          Edit
-        </button>
-        {confirmDelete ? (
-          <>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => void run(() => deleteGoal(goal.id), `${goal.name} deleted.`)}
-              disabled={busy}
-            >
-              Delete {goal.name}
-            </button>
-            <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>
-              Keep it
-            </button>
-          </>
-        ) : (
-          <button type="button" className="secondary" onClick={() => setConfirmDelete(true)} disabled={busy}>
-            Delete
-          </button>
-        )}
-      </div>
       {error && (
         <p className="error" role="alert">
           {error}

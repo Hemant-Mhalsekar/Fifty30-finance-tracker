@@ -159,6 +159,9 @@ export default function App() {
     )
   }
 
+  // The free server is starting: a full-screen page with a look at the app while it wakes.
+  if (phase === 'waking') return <WakingUp />
+
   if (phase !== 'ready' || !me) {
     return (
       <main className="welcome">
@@ -166,8 +169,6 @@ export default function App() {
         <p className="tagline">
           Split every pay cycle 50/30/20 into needs, wants and savings, and see where your salary goes.
         </p>
-
-        {phase === 'waking' && <WakingUp />}
 
         {phase === 'offline' && (
           <div className="card stack" role="status">

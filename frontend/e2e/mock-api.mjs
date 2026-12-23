@@ -630,7 +630,7 @@ function handle(req, res, body) {
       ...g,
       remainingPaise: remaining,
       cyclesLeft: status === 'ACTIVE' ? left : 0,
-      perCyclePaise: status === 'ACTIVE' ? Math.ceil(remaining / left) : status === 'PAST_DUE' ? remaining : 0,
+      perCyclePaise: status === 'ACTIVE' ? Math.ceil(remaining / left / 100) * 100 : status === 'PAST_DUE' ? remaining : 0,
       percent: Math.min(100, Math.floor((g.savedPaise * 100) / g.targetPaise)),
       status,
     }
@@ -697,6 +697,27 @@ function handle(req, res, body) {
     const question = String(body.question ?? '').trim()
     if (!question) return fail(res, 400, 'Question is required')
     const match = question.toLowerCase().match(/on (\w+) this month/)
+    if (/money go/i.test(question)) {
+      // A breakdown by category of this cycle's needs and wants.
+      const cycle = currentCycle()
+      const byName = new Map()
+      for (const e of state.expenses.filter((x) => x.expenseDate >= cycle.periodStart && x.type !== 'INVESTMENT')) {
+        const name = state.categories.find((c) => c.id === e.categoryId).name
+        byName.set(name, (byName.get(name) ?? 0) + e.amountPaise)
+      }
+      const breakdown = [...byName].map(([label, totalPaise]) => ({ label, totalPaise, count: 1 }))
+        .sort((x, y) => y.totalPaise - x.totalPaise)
+      const total = breakdown.reduce((t, p) => t + p.totalPaise, 0)
+      return send(res, 200, {
+        answer: `You spent ₹${(total / 100).toLocaleString('en-IN')} on needs and wants this cycle.`,
+        message: null,
+        filter: { from: cycle.periodStart, to: today(), categoryId: null, type: null, search: null },
+        totalPaise: total,
+        count: breakdown.length,
+        breakdown,
+        usedAi: true,
+      })
+    }
     if (!match) {
       return send(res, 200, {
         answer: null,

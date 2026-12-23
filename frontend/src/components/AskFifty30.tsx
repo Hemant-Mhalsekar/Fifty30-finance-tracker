@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { askFifty30, type AskResult } from '../api'
-import { formatPaise } from '../money'
+import { formatPaiseShort } from '../money'
 import { listen, speechSupported, type Listening } from '../speech'
 import { MicIcon, SparkIcon } from './icons'
 
@@ -128,17 +128,32 @@ export default function AskFifty30({ onShow }: Props) {
             <ul className="ask-breakdown">
               {result.breakdown.map((part) => (
                 <li key={part.label}>
-                  <span>{part.label}</span>
-                  <span className="num">{formatPaise(part.totalPaise)}</span>
+                  <span className="ask-label">{part.label}</span>
+                  <span className="ask-bar" aria-hidden="true">
+                    <span style={{ width: `${(part.totalPaise / result.breakdown[0].totalPaise) * 100}%` }} />
+                  </span>
+                  <span className="num">{formatPaiseShort(part.totalPaise)}</span>
                 </li>
               ))}
             </ul>
           )}
-          {result.filter && result.count > 0 && (
-            <button type="button" className="outline" onClick={() => onShow(result.filter!)}>
-              Show these expenses
+          <div className="row-actions">
+            {result.filter && result.count > 0 && (
+              <button type="button" className="outline" onClick={() => onShow(result.filter!)}>
+                Show these expenses
+              </button>
+            )}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setResult(null)
+                change('')
+              }}
+            >
+              Clear
             </button>
-          )}
+          </div>
         </div>
       )}
     </section>

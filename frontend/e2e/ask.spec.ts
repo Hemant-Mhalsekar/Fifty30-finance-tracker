@@ -23,6 +23,10 @@ test('Ask Fifty30 answers a question and shows exactly the expenses it counted',
   await ask.getByRole('button', { name: 'Show these expenses' }).click()
   await expect(page.getByRole('searchbox', { name: 'Search expenses' })).toHaveValue('swiggy')
   await expect(page.getByText('spent across 2 expenses')).toBeVisible()
+
+  await ask.getByRole('button', { name: 'Clear' }).click()
+  await expect(ask.getByRole('textbox', { name: 'Your question' })).toHaveValue('')
+  await expect(ask.getByRole('status')).toHaveCount(0)
 })
 
 test('Ask Fifty30 says so when a question is not about spending', async ({ page }) => {
