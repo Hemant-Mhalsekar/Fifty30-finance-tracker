@@ -27,12 +27,20 @@ test('filters, drop and restore, bought it, and taking money out', async ({ page
   const cards = page.locator('.goal-grid > article')
   await expect(cards).toHaveCount(3)
 
-  await filters.getByRole('button', { name: /^High priority/ }).click()
+  // Priority is its own picker: Any, High, Medium, Low.
+  const priority = page.getByRole('combobox', { name: 'Priority' })
+  await priority.selectOption('HIGH')
   await expect(cards).toHaveCount(1)
   await expect(cards.first()).toHaveAccessibleName('Phone')
   await filters.getByRole('button', { name: /^Almost there/ }).click()
   await expect(cards.first()).toHaveAccessibleName('Phone')
+  await priority.selectOption('LOW')
+  await expect(filters.getByRole('button', { name: /^Almost there/ })).toContainText('0')
   await filters.getByRole('button', { name: /^All/ }).click()
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toHaveAccessibleName('Bike')
+  await priority.selectOption('ANY')
+  await expect(cards).toHaveCount(3)
 
   // Drop Trip: it leaves All and shows under Dropped, with Restore.
   const trip = page.getByRole('article', { name: 'Trip' })

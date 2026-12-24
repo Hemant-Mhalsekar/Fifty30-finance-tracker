@@ -33,6 +33,7 @@ import {
   shownGoals,
   whatIf,
   type GoalFilter,
+  type PriorityFilter,
   type GoalSort,
 } from '../goalPlanning'
 import Meter from '../components/Meter'
@@ -56,6 +57,7 @@ export default function Goals() {
   const [reached, setReached] = useState<GoalView | null>(null)
   const [filter, setFilter] = useState<GoalFilter>('ALL')
   const [sort, setSort] = useState<GoalSort>('PLAN')
+  const [priority, setPriority] = useState<PriorityFilter>('ANY')
   // The current pay cycle's last day: plans finish at the end of a cycle.
   const [cycleEnd, setCycleEnd] = useState<string | null>(null)
 
@@ -137,7 +139,17 @@ export default function Goals() {
         </>
       )}
 
-      {data.goals.length > 0 && <GoalFilters goals={data.goals} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />}
+      {data.goals.length > 0 && (
+        <GoalFilters
+          goals={data.goals}
+          filter={filter}
+          sort={sort}
+          priority={priority}
+          onFilter={setFilter}
+          onSort={setSort}
+          onPriority={setPriority}
+        />
+      )}
 
       {adding && (
         <article className="card goal-form">
@@ -155,11 +167,11 @@ export default function Goals() {
         </article>
       )}
 
-      {data.goals.length > 0 && shownGoals(data.goals, filter, sort).length === 0 && (
+      {data.goals.length > 0 && shownGoals(data.goals, filter, sort, priority).length === 0 && (
         <p className="muted goals-none">No goals here. Try another filter.</p>
       )}
       <div className="goal-grid">
-      {shownGoals(data.goals, filter, sort).map((goal) =>
+      {shownGoals(data.goals, filter, sort, priority).map((goal) =>
         editing === goal.id ? (
           <article key={goal.id} className="card">
             <h2>Change {goal.name}</h2>
@@ -196,11 +208,16 @@ export default function Goals() {
 const FILTERS: { value: GoalFilter; label: string }[] = [
   { value: 'ALL', label: 'All' },
   { value: 'ACTIVE', label: 'Active' },
-  { value: 'HIGH', label: 'High priority' },
-  { value: 'LOW', label: 'Low priority' },
   { value: 'ALMOST', label: 'Almost there' },
   { value: 'COMPLETED', label: 'Completed' },
   { value: 'DROPPED', label: 'Dropped' },
+]
+
+const PRIORITY_PICKS: { value: PriorityFilter; label: string }[] = [
+  { value: 'ANY', label: 'Any priority' },
+  { value: 'HIGH', label: 'High priority' },
+  { value: 'MEDIUM', label: 'Medium priority' },
+  { value: 'LOW', label: 'Low priority' },
 ]
 
 const SORTS: { value: GoalSort; label: string }[] = [
@@ -213,16 +230,20 @@ function GoalFilters({
   goals,
   filter,
   sort,
+  priority,
   onFilter,
   onSort,
+  onPriority,
 }: {
   goals: GoalView[]
   filter: GoalFilter
   sort: GoalSort
+  priority: PriorityFilter
   onFilter: (f: GoalFilter) => void
   onSort: (s: GoalSort) => void
+  onPriority: (p: PriorityFilter) => void
 }) {
-  const counts = goalCounts(goals)
+  const counts = goalCounts(goals, priority)
   return (
     <div className="goal-filters">
       <div className="chip-row" role="group" aria-label="Show goals">
@@ -239,13 +260,26 @@ function GoalFilters({
           </button>
         ))}
       </div>
-      <select aria-label="Sort goals" value={sort} onChange={(e) => onSort(e.target.value as GoalSort)}>
-        {SORTS.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
-          </option>
-        ))}
-      </select>
+      <div className="goal-pickers">
+        <select
+          aria-label="Priority"
+          value={priority}
+          onChange={(e) => onPriority(e.target.value as PriorityFilter)}
+        >
+          {PRIORITY_PICKS.map((p) => (
+            <option key={p.value} value={p.value}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Sort goals" value={sort} onChange={(e) => onSort(e.target.value as GoalSort)}>
+          {SORTS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
     </div>
   )
 }

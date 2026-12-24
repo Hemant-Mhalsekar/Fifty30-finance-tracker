@@ -28,6 +28,7 @@ class GoalsScreen extends ConsumerStatefulWidget {
 
 class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   GoalFilter _filter = GoalFilter.all;
+  PriorityFilter _priority = PriorityFilter.any;
   GoalSort _sort = GoalSort.plan;
 
   Future<void> _open(BuildContext context, WidgetRef ref, [Goal? goal]) async {
@@ -95,13 +96,15 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                     goals: data.goals,
                     filter: _filter,
                     sort: _sort,
+                    priority: _priority,
+                    onPriority: (v) => setState(() => _priority = v),
                     onFilter: (f) => setState(() => _filter = f),
                     onSort: (v) => setState(() => _sort = v),
                   ),
-                  if (shownGoals(data.goals, _filter, _sort).isEmpty)
+                  if (shownGoals(data.goals, _filter, _sort, _priority).isEmpty)
                     const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('No goals here. Try another filter.')),
                 ],
-                for (final goal in shownGoals(data.goals, _filter, _sort)) ...[
+                for (final goal in shownGoals(data.goals, _filter, _sort, _priority)) ...[
                   _GoalCard(
                     goal: goal,
                     cycleEnd: cycleEnd,
