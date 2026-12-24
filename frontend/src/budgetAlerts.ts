@@ -1,4 +1,4 @@
-import type { BudgetType, CycleReport } from './api'
+import type { BudgetType, Category, CycleReport } from './api'
 import { formatPaise } from './money'
 
 // Needs and wants warn at 80% of their plan and again when the plan is used up.
@@ -78,4 +78,57 @@ export function crossedText(type: AlertType, level: AlertLevel, spentPaise: numb
   if (level === 'reached') return `Heads up: that uses up the ${name} plan for this cycle.`
   const percent = Math.floor((spentPaise * 100) / allocatedPaise)
   return `Heads up: ${name} are at ${percent}% of the plan, ${formatPaise(allocatedPaise - spentPaise)} left.`
+}
+
+// ---- a category's own limit ("Dining ₹3,000 a cycle") ----
+
+export type CategoryAlert = {
+  categoryId: string
+  name: string
+  level: AlertLevel
+  limitPaise: number
+  spentPaise: number
+  percent: number
+  over: boolean
+}
+
+/** What a category has had this cycle; Other can show up once per type, so its rows add up. */
+export function categorySpent(report: CycleReport, categoryId: string): number {
+  return report.categories.filter((c) => c.categoryId === categoryId).reduce((t, c) => t + c.spentPaise, 0)
+}
+
+/** Categories at 80% or more of their limit, the fullest first. */
+export function categoryAlerts(report: CycleReport, categories: Category[]): CategoryAlert[] {
+  const alerts: CategoryAlert[] = []
+  for (const c of categories) {
+    if (!c.limitPaise || c.archived) continue
+    const spent = categorySpent(report, c.id)
+    const level = alertLevel(spent, c.limitPaise)
+    if (!level) continue
+    alerts.push({
+      categoryId: c.id,
+      name: c.name,
+      level,
+      limitPaise: c.limitPaise,
+      spentPaise: spent,
+      percent: Math.floor((spent * 100) / c.limitPaise),
+      over: spent > c.limitPaise,
+    })
+  }
+  return alerts.sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name))
+}
+
+/** Dashboard sentence. daysLeft counts today. */
+export function categoryAlertText(alert: CategoryAlert, daysLeft: number): string {
+  const days = `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}`
+  if (alert.over) return `${alert.name} is ${formatPaise(alert.spentPaise - alert.limitPaise)} over its ${formatPaise(alert.limitPaise)} limit.`
+  if (alert.level === 'reached') return `${alert.name}: the whole ${formatPaise(alert.limitPaise)} limit is used, with ${days} to go.`
+  return `${alert.name}: ${alert.percent}% of its ${formatPaise(alert.limitPaise)} limit used, with ${days} to go.`
+}
+
+/** Added to "Saved" when an expense takes its category across 80% or 100% of its limit. */
+export function crossedCategoryText(name: string, level: AlertLevel, spentPaise: number, limitPaise: number): string {
+  if (spentPaise > limitPaise) return `${name} is now ${formatPaise(spentPaise - limitPaise)} over its limit.`
+  if (level === 'reached') return `That uses up the ${name} limit for this cycle.`
+  return `${name} is at ${Math.floor((spentPaise * 100) / limitPaise)}% of its limit.`
 }

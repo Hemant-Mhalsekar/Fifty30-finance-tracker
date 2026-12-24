@@ -18,6 +18,7 @@ import '../../widgets/cycle_summary_card.dart';
 import '../../widgets/expense_row.dart';
 import '../../widgets/meter.dart';
 import '../../widgets/no_spend_streak_card.dart';
+import '../add/add_expense_screen.dart';
 
 /// Home: what you can spend today, the three buckets, payments due, and recent expenses.
 class DashboardScreen extends ConsumerWidget {
@@ -79,6 +80,7 @@ class DashboardScreen extends ConsumerWidget {
                 _TodayCard(report: r),
                 const SizedBox(height: 12),
                 _BucketRows(report: r),
+                _CategoryLimitAlerts(report: r),
                 // Below the budget, so the figures that matter stay on the first screen.
                 const _FirstTips(topGap: 12),
                 const NoSpendStreakCard(),
@@ -196,6 +198,50 @@ class _TodayCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Categories at 80% or more of their own limit ("Dining: 83% of its ₹3,000 limit used").
+class _CategoryLimitAlerts extends ConsumerWidget {
+  const _CategoryLimitAlerts({required this.report});
+
+  final CycleReport report;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final alerts = categoryAlerts(report, ref.watch(categoriesProvider).value ?? const []);
+    if (alerts.isEmpty) return const SizedBox.shrink();
+    final p = Palette.of(context);
+    final daysLeft = report.daysRemaining + 1;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Semantics(
+        container: true,
+        label: 'Category limits',
+        child: Column(
+          children: [
+            for (final a in alerts)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: a.level == AlertLevel.reached ? p.dangerSoft : p.warnBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: a.level == AlertLevel.reached ? p.danger : p.warnBorder),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, size: 18, color: a.level == AlertLevel.reached ? p.danger : p.wantText),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(categoryAlertText(a, daysLeft), style: const TextStyle(fontSize: 14))),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -622,7 +668,10 @@ class _FirstTips extends ConsumerWidget {
                     TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
                     TextSpan(text: body),
                   ]));
-                  final button = TextButton(onPressed: () => context.push(path), child: Text(action));
+                  final button = TextButton(
+                    onPressed: () => path == '/add' ? showAddExpenseSheet(context) : context.push(path),
+                    child: Text(action),
+                  );
                   return largeText(context)
                       ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [tip, button])
                       : Row(children: [Expanded(child: tip), button]);

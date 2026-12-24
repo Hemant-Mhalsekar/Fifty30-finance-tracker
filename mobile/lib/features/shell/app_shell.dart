@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../state/session.dart';
+import '../add/add_expense_screen.dart';
 
 /// The bottom bar (Home, Expenses, More) and the Add button, around every main screen.
 class AppShell extends ConsumerStatefulWidget {
@@ -110,7 +111,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     return Scaffold(
       body: demo ? _DemoFrame(child: widget.child) : widget.child,
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/add'),
+        // A sheet over the screen you're on, so adding feels instant.
+        onPressed: () => showAddExpenseSheet(context),
         icon: const Icon(Icons.add),
         label: const Text('Add expense'),
       ),

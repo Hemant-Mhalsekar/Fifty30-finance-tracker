@@ -26,7 +26,7 @@ import Meter from '../components/Meter'
 import SalaryCheck from '../components/SalaryCheck'
 import UpcomingRecurring from '../components/UpcomingRecurring'
 import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyIcon } from '../components/icons'
-import { alertText, budgetAlerts } from '../budgetAlerts'
+import { alertText, budgetAlerts, categoryAlertText, categoryAlerts } from '../budgetAlerts'
 import { addDays, formatRange, todayIst } from '../dates'
 import { donutSlices, firstName, greeting, initial, paceStatus, percentOf } from '../display'
 import { formatPaise, formatPaiseCompact, formatPaiseShort } from '../money'
@@ -201,7 +201,7 @@ export default function Dashboard({ me }: { me: Me }) {
       )}
 
       {isCurrent && !isPhone && <FirstTips recentCount={recent?.length ?? null} />}
-      {isCurrent && <BudgetAlerts report={report} />}
+      {isCurrent && <BudgetAlerts report={report} categories={categories} />}
       <Warnings report={report} isCurrent={isCurrent} />
       {/* The first week of a new cycle: how the last one went. */}
       {isCurrent && report.days.elapsed <= SUMMARY_DAYS && <CycleSummaryCard />}
@@ -399,9 +399,10 @@ function BucketRows({ report, isCurrent }: { report: CycleReport; isCurrent: boo
 
 // Needs or wants at 80% of the plan (amber) or used up (red). Only for the cycle under way:
 // a finished cycle has nothing left to act on, and its cards already show any overspending.
-function BudgetAlerts({ report }: { report: CycleReport }) {
+function BudgetAlerts({ report, categories }: { report: CycleReport; categories: Category[] | null }) {
   const alerts = budgetAlerts(report)
-  if (alerts.length === 0) return null
+  const limits = categoryAlerts(report, categories ?? [])
+  if (alerts.length === 0 && limits.length === 0) return null
   const daysLeft = report.days.remaining + 1
   const { periodStart, periodEnd } = report.cycle
   return (
@@ -414,6 +415,18 @@ function BudgetAlerts({ report }: { report: CycleReport }) {
             {alertText(alert, daysLeft)}{' '}
             <Link to={`/expenses?${new URLSearchParams({ type: alert.type, from: periodStart, to: periodEnd })}`}>
               See {alert.type === 'NEED' ? 'needs' : 'wants'}
+            </Link>
+          </span>
+        </li>
+      ))}
+      {limits.map((alert) => (
+        <li key={alert.categoryId} className={alert.level}>
+          <AlertIcon />
+          <span>
+            <strong>{alert.level === 'near' ? 'Close to the limit. ' : 'Limit reached. '}</strong>
+            {categoryAlertText(alert, daysLeft)}{' '}
+            <Link to={`/expenses?${new URLSearchParams({ categoryId: alert.categoryId, from: periodStart, to: periodEnd })}`}>
+              See {alert.name}
             </Link>
           </span>
         </li>

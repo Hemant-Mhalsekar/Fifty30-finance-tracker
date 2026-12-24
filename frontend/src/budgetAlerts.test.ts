@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { CycleReport } from './api'
-import { alertLevel, alertText, budgetAlerts, crossedLevel, crossedText } from './budgetAlerts'
+import type { Category, CycleReport } from './api'
+import {
+  alertLevel,
+  alertText,
+  budgetAlerts,
+  categoryAlertText,
+  categoryAlerts,
+  categorySpent,
+  crossedCategoryText,
+  crossedLevel,
+  crossedText,
+} from './budgetAlerts'
 
 function report(needsSpent: number, wantsSpent: number): CycleReport {
   const line = (allocated: number, spent: number) => ({
@@ -57,5 +67,38 @@ describe('crossedLevel', () => {
       'Heads up: that uses up the needs plan for this cycle.',
     )
     expect(crossedText('NEED', 'reached', 10_100_00, 10_000_00)).toBe('Heads up: needs are now ₹100.00 over plan.')
+  })
+})
+
+describe('category limits', () => {
+  const report = {
+    categories: [
+      { categoryId: 'dining', name: 'Dining', archived: false, type: 'WANT', spentPaise: 250_000, expenseCount: 5 },
+      { categoryId: 'other', name: 'Other', archived: false, type: 'NEED', spentPaise: 30_000, expenseCount: 1 },
+      { categoryId: 'other', name: 'Other', archived: false, type: 'WANT', spentPaise: 80_000, expenseCount: 2 },
+      { categoryId: 'fuel', name: 'Fuel', archived: false, type: 'NEED', spentPaise: 100_000, expenseCount: 2 },
+    ],
+  } as unknown as CycleReport
+  const categories: Category[] = [
+    { id: 'dining', name: 'Dining', type: 'WANT', archived: false, limitPaise: 300_000 },
+    { id: 'other', name: 'Other', type: null, archived: false, limitPaise: 100_000 },
+    { id: 'fuel', name: 'Fuel', type: 'NEED', archived: false, limitPaise: 500_000 },
+    { id: 'gym', name: 'Gym', type: 'WANT', archived: false },
+  ]
+
+  it('adds up Other across types, and lists those at 80% or more, the fullest first', () => {
+    expect(categorySpent(report, 'other')).toBe(110_000)
+    const alerts = categoryAlerts(report, categories)
+    expect(alerts.map((a) => [a.name, a.level, a.percent, a.over])).toEqual([
+      ['Other', 'reached', 110, true],
+      ['Dining', 'near', 83, false],
+    ])
+    expect(categoryAlertText(alerts[0], 3)).toBe('Other is ₹100.00 over its ₹1,000.00 limit.')
+    expect(categoryAlertText(alerts[1], 1)).toBe('Dining: 83% of its ₹3,000.00 limit used, with 1 day to go.')
+  })
+
+  it('says when one expense takes a category across a line', () => {
+    expect(crossedCategoryText('Dining', 'near', 250_000, 300_000)).toBe('Dining is at 83% of its limit.')
+    expect(crossedCategoryText('Dining', 'reached', 300_000, 300_000)).toBe('That uses up the Dining limit for this cycle.')
   })
 })

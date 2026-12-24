@@ -43,6 +43,10 @@ public class Category {
     @Column
     private String emoji;
 
+    // Optional limit per pay cycle (V23), alerted at 80% and 100%. Null: none.
+    @Column(name = "limit_paise")
+    private Long limitPaise;
+
     protected Category() {
         // required by JPA
     }
@@ -96,6 +100,14 @@ public class Category {
 
     public void setEmoji(String emoji) {
         this.emoji = emoji;
+    }
+
+    public Long getLimitPaise() {
+        return limitPaise;
+    }
+
+    public void setLimitPaise(Long limitPaise) {
+        this.limitPaise = limitPaise;
     }
 }
 

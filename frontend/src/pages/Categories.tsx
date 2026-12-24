@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { createCategory, deleteCategory, listCategories, updateCategory, type BudgetType, type Category } from '../api'
 import EmojiPicker from '../components/EmojiPicker'
+import LimitField from '../components/LimitField'
+import { formatPaiseShort } from '../money'
 import { CategoryIcon } from '../components/icons'
 import { typeClass } from '../display'
 import { TYPE_COLORS, TYPE_LABELS } from '../labels'
@@ -118,6 +120,10 @@ export default function Categories() {
                     onChange={(e) => {
                       void updateCategory(c.id, { emoji: e ?? '' }).then(replace, () => {})
                     }}
+                  />
+                  <LimitField
+                    limitPaise={c.limitPaise}
+                    onSave={async (paise) => replace(await updateCategory(c.id, { limitPaise: paise }))}
                   />
                 </li>
               ))}
@@ -256,6 +262,9 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
             <CategoryIcon name={category.name} type={category.type} emoji={category.emoji} size={18} />
           </span>
           {category.name}
+          {category.limitPaise ? (
+            <span className="muted limit-note">limit {formatPaiseShort(category.limitPaise)}</span>
+          ) : null}
         </span>
         <button
           type="button"
@@ -295,6 +304,12 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
               onChange={(e) => run(async () => onChanged(await updateCategory(category.id, { emoji: e ?? '' })))}
             />
           </div>
+
+          <LimitField
+            limitPaise={category.limitPaise}
+            disabled={busy}
+            onSave={(paise) => run(async () => onChanged(await updateCategory(category.id, { limitPaise: paise })))}
+          />
 
           <div className="field">
             <label htmlFor={`${panelId}-type`}>Type</label>

@@ -586,7 +586,14 @@ function handle(req, res, body) {
     if (state.categories.some((c) => c.name.toLowerCase() === body.name.toLowerCase())) {
       return fail(res, 409, 'A category with this name already exists')
     }
-    const category = { id: state.id('c'), name: body.name, type: body.type, archived: false, emoji: body.emoji || null }
+    const category = {
+      id: state.id('c'),
+      name: body.name,
+      type: body.type,
+      archived: false,
+      emoji: body.emoji || null,
+      limitPaise: body.limitPaise || null,
+    }
     state.categories.push(category)
     return send(res, 201, category)
   }
@@ -594,10 +601,14 @@ function handle(req, res, body) {
   if (match) {
     const category = state.categories.find((c) => c.id === match[1])
     if (!category) return fail(res, 404, 'Category not found')
-    // Other can only get an emoji.
-    const onlyEmoji = method === 'PATCH' && Object.keys(body).every((k) => k === 'emoji')
+    // Other can only get an emoji and a limit.
+    const onlyEmoji = method === 'PATCH' && Object.keys(body).every((k) => k === 'emoji' || k === 'limitPaise')
     if (category.type === null && !onlyEmoji) return fail(res, 409, 'This category cannot be changed')
+    if (body.limitPaise !== undefined && body.limitPaise !== 0 && !(body.limitPaise >= 100 && body.limitPaise <= 10_000_000_000)) {
+      return fail(res, 400, 'Limit must be between ₹1 and ₹10,00,00,000')
+    }
     if (body.emoji !== undefined) category.emoji = body.emoji || null
+    if (body.limitPaise !== undefined) category.limitPaise = body.limitPaise || null
     if (method === 'DELETE') {
       if (state.expenses.some((e) => e.categoryId === category.id)) {
         return fail(res, 409, 'This category has expenses.')

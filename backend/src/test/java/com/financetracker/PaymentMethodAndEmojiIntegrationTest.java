@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -101,5 +102,37 @@ class PaymentMethodAndEmojiIntegrationTest extends AbstractIntegrationTest {
 
         mockMvc.perform(get("/api/categories").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void aCategoryCanHaveALimitPerCycleAndLoseItAgain() throws Exception {
+        String token = registerUserAndGetToken();
+        onboardUser(token, 5_000_000L, 1);
+        UUID dining = findCategoryIdByName(token, "Dining");
+        UUID other = findCategoryIdByName(token, "Other");
+
+        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 300000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.limitPaise").value(300_000));
+        // Other can have one too, like an emoji.
+        mockMvc.perform(patch("/api/categories/" + other).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 100000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.limitPaise").value(100_000));
+        // Less than ₹1 is refused; 0 removes the limit.
+        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 50}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.limitPaise").value(Matchers.nullValue()));
+        // A new category can start with one.
+        mockMvc.perform(post("/api/categories").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Books\", \"type\": \"WANT\", \"limitPaise\": 150000}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.limitPaise").value(150_000));
     }
 }

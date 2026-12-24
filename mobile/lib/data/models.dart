@@ -348,7 +348,14 @@ class CycleTotals {
 }
 
 class Category {
-  const Category({required this.id, required this.name, required this.type, required this.archived, this.emoji});
+  const Category({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.archived,
+    this.emoji,
+    this.limitPaise,
+  });
 
   factory Category.fromJson(Map<String, dynamic> json) => Category(
         id: json['id'] as String,
@@ -356,10 +363,18 @@ class Category {
         type: BudgetType.tryParse(json['type']),
         archived: json['archived'] as bool? ?? false,
         emoji: json['emoji'] as String?,
+        limitPaise: (json['limitPaise'] as num?)?.toInt(),
       );
 
   Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived, 'emoji': emoji};
+      {
+        'id': id,
+        'name': name,
+        'type': type?.apiName,
+        'archived': archived,
+        'emoji': emoji,
+        'limitPaise': limitPaise,
+      };
 
   final String id;
   final String name;
@@ -370,6 +385,9 @@ class Category {
 
   /// The person's own emoji for it, shown in place of the type icon; null until they pick one.
   final String? emoji;
+
+  /// A limit per pay cycle, alerted at 80% and 100%; null: none.
+  final int? limitPaise;
 }
 
 /// How an expense was paid; optional on every expense.

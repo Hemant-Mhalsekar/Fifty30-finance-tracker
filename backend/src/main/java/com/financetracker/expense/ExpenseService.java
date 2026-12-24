@@ -106,7 +106,8 @@ public class ExpenseService {
         expense.setPaymentMethod(paymentMethod);
         ExpenseView saved = ExpenseView.from(expenseRepository.saveAndFlush(expense));
         // Heard only after the transaction commits (budget alerts); a rollback sends nothing.
-        events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate()));
+        events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate(),
+                saved.categoryId()));
         return saved;
     }
 

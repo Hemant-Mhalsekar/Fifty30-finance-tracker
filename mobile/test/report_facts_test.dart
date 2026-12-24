@@ -1,3 +1,4 @@
+import 'package:fifty30/core/budget.dart';
 import 'package:fifty30/core/report_facts.dart';
 import 'package:fifty30/core/reports.dart';
 import 'package:fifty30/data/models.dart';
@@ -192,5 +193,29 @@ void main() {
     expect([for (final r in rows) r.totalPaise], [50000, 10000, 50000]);
     expect([for (final r in rows) r.count], [2, 1, 1]);
     expect([for (final r in rows) r.sharePct], [45, 9, 45]);
+  });
+
+  test('categoryAlerts: Other adds up across types, at 80% or more, the fullest first', () {
+    final r = report(10, 31, 0, 0, [
+      cat('Dining', BudgetType.want, 250000, 5),
+      const CategorySpend(
+          categoryId: 'other', name: 'Other', archived: false, type: BudgetType.need, spentPaise: 30000, expenseCount: 1),
+      const CategorySpend(
+          categoryId: 'other', name: 'Other', archived: false, type: BudgetType.want, spentPaise: 80000, expenseCount: 2),
+      cat('Fuel', BudgetType.need, 100000, 2),
+    ]);
+    const cats = [
+      Category(id: 'dining', name: 'Dining', type: BudgetType.want, archived: false, limitPaise: 300000),
+      Category(id: 'other', name: 'Other', type: null, archived: false, limitPaise: 100000),
+      Category(id: 'fuel', name: 'Fuel', type: BudgetType.need, archived: false, limitPaise: 500000),
+      Category(id: 'gym', name: 'Gym', type: BudgetType.want, archived: false),
+    ];
+    expect(categorySpent(r, 'other'), 110000);
+    final alerts = categoryAlerts(r, cats);
+    expect([for (final a in alerts) (a.category.name, a.level, a.percent, a.over)], [
+      ('Other', AlertLevel.reached, 110, true),
+      ('Dining', AlertLevel.near, 83, false),
+    ]);
+    expect(categoryAlertText(alerts[1], 1), 'Dining: 83% of its ₹3,000 limit used, with 1 day to go.');
   });
 }

@@ -173,6 +173,55 @@ public class Reminders {
         if (expense.expenseDate().isBefore(cycle.periodStart()) || expense.expenseDate().isAfter(cycle.periodEnd())) {
             return false;
         }
+        // Both can be true at once: one expense can cross the wants plan and Dining's limit.
+        boolean category = categoryAlert(expense, report);
+        return bucketAlert(expense, report) || category;
+    }
+
+    // "Dining at 80% of its limit": a category's own limit per pay cycle, if it has one.
+    boolean categoryAlert(ExpenseCreated expense, CycleReport report) {
+        if (expense.categoryId() == null) {
+            return false;
+        }
+        CycleView cycle = report.cycle();
+        Optional<ReminderQueries.CategoryLimit> found = queries.categoryLimit(expense.userId(), expense.categoryId(),
+                cycle.periodStart(), cycle.periodEnd());
+        if (found.isEmpty()) {
+            return false;
+        }
+        ReminderQueries.CategoryLimit limit = found.get();
+        String level = crossed(limit.spentPaise(), expense.amountPaise(), limit.limitPaise());
+        if (level == null) {
+            return false;
+        }
+        String name = clip(limit.name(), 40);
+        long days = report.days().remaining() + 1;
+        String dayText = days + (days == 1 ? " day" : " days");
+        String title;
+        String body;
+        if (limit.spentPaise() > limit.limitPaise()) {
+            title = name + " is over its limit";
+            body = Rupees.format(limit.spentPaise() - limit.limitPaise()) + " more than its "
+                    + Rupees.format(limit.limitPaise()) + " limit, with " + dayText + " to go.";
+        } else if (level.equals("reached")) {
+            title = name + " limit used up";
+            body = "All " + Rupees.format(limit.limitPaise()) + " spent, with " + dayText + " to go.";
+        } else {
+            title = name + " at " + (limit.spentPaise() * 100 / limit.limitPaise()) + "% of its limit";
+            body = Rupees.format(limit.spentPaise()) + " of " + Rupees.format(limit.limitPaise()) + ", with "
+                    + dayText + " to go.";
+        }
+        String url = "/expenses?categoryId=" + expense.categoryId() + "&from=" + cycle.periodStart() + "&to="
+                + cycle.periodEnd();
+        // notification_log keys are at most 40 characters: the cycle plus the id's first 20 hex digits.
+        String shortId = expense.categoryId().toString().replace("-", "").substring(0, 20);
+        return send(expense.userId(), "cat-" + level, cycle.periodStart() + ":" + shortId,
+                new PushMessage(title, body, url, "category-" + shortId, 12 * 3600, PushMessage.Urgency.HIGH));
+    }
+
+    // Needs or wants crossing 80% or 100% of this cycle's plan.
+    boolean bucketAlert(ExpenseCreated expense, CycleReport report) {
+        CycleView cycle = report.cycle();
         boolean needs = expense.type() == BudgetType.NEED;
         CycleReport.Budget line = needs ? report.needs() : report.wants();
         String level = crossed(line.spentPaise(), expense.amountPaise(), line.allocatedPaise());

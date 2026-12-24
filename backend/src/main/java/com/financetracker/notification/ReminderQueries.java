@@ -18,6 +18,10 @@ public class ReminderQueries {
     public record Spending(long paise, int count) {
     }
 
+    /** A category with a limit per pay cycle, and what it has had in the cycle so far. */
+    public record CategoryLimit(String name, long limitPaise, long spentPaise) {
+    }
+
     private final JdbcTemplate jdbc;
 
     public ReminderQueries(JdbcTemplate jdbc) {
@@ -71,6 +75,18 @@ public class ReminderQueries {
     }
 
     /** Claims a send: true only for the first caller with this user, kind and period. */
+    /** Empty when the category has no limit (or isn't the person's). */
+    public java.util.Optional<CategoryLimit> categoryLimit(UUID userId, UUID categoryId, LocalDate from,
+            LocalDate to) {
+        return jdbc.query("""
+                select c.name, c.limit_paise, coalesce((select sum(e.amount_paise) from expenses e
+                        where e.user_id = c.user_id and e.category_id = c.id
+                          and e.expense_date between ? and ?), 0)
+                from categories c where c.id = ? and c.user_id = ? and c.limit_paise is not null
+                """, (rs, n) -> new CategoryLimit(rs.getString(1), rs.getLong(2), rs.getLong(3)),
+                from, to, categoryId, userId).stream().findFirst();
+    }
+
     public boolean claim(UUID userId, String kind, String periodKey) {
         return jdbc.update("""
                 insert into notification_log (user_id, kind, period_key) values (?, ?, ?)
