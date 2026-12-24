@@ -74,10 +74,19 @@ public class NotificationService {
     @Transactional
     public NotificationSettings updateSettings(UUID userId, Boolean recurringDue, Boolean eveningReminder,
             Boolean budgetAlerts, Boolean cycleSummary) {
+        return updateSettings(userId, recurringDue, eveningReminder, budgetAlerts, cycleSummary, null);
+    }
+
+    /** goalMilestones may be left out (an older app doesn't know it): it then stays as it is. */
+    @Transactional
+    public NotificationSettings updateSettings(UUID userId, Boolean recurringDue, Boolean eveningReminder,
+            Boolean budgetAlerts, Boolean cycleSummary, Boolean goalMilestones) {
         if (recurringDue == null || eveningReminder == null || budgetAlerts == null || cycleSummary == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "All four settings are required");
         }
-        NotificationSettings next = new NotificationSettings(recurringDue, eveningReminder, budgetAlerts, cycleSummary);
+        boolean milestones = goalMilestones != null ? goalMilestones : settings(userId).goalMilestones();
+        NotificationSettings next = new NotificationSettings(recurringDue, eveningReminder, budgetAlerts, cycleSummary,
+                milestones);
         if (settings.save(userId, next) == 0) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unauthorized");
         }

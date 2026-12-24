@@ -15,6 +15,7 @@ import java.util.OptionalLong;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -49,7 +50,8 @@ import com.financetracker.user.UserRepository;
 @Service
 public class GoalService {
 
-    public enum Status { ACTIVE, DONE, PAST_DUE }
+    /** DONE: the target is saved, or it was marked bought. DROPPED: given up for now, kept to restore. */
+    public enum Status { ACTIVE, DONE, PAST_DUE, DROPPED }
 
     /**
      * Whether the goal is realistic on this income: FITS in the savings plan (after goals due
@@ -73,12 +75,18 @@ public class GoalService {
     public record GoalView(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate,
             long remainingPaise, int cyclesLeft, long perCyclePaise, int percent, Status status, Fit fit,
             int incomePercent, long fromSavingsPaise, LocalDate realisticDate, int realisticCycles,
-            Priority priority, Horizon horizon, boolean horizonChosen, Long plannedPaise, LocalDate plannedDate) {
+            Priority priority, Horizon horizon, boolean horizonChosen, Long plannedPaise, LocalDate plannedDate,
+            OffsetDateTime droppedAt, OffsetDateTime completedAt) {
 
         GoalView assessed(Fit fit, int incomePercent, long fromSavings, LocalDate realisticDate, int realisticCycles) {
             return new GoalView(id, name, targetPaise, savedPaise, targetDate, remainingPaise, cyclesLeft,
                     perCyclePaise, percent, status, fit, incomePercent, fromSavings, realisticDate, realisticCycles,
-                    priority, horizon, horizonChosen, plannedPaise, plannedDate);
+                    priority, horizon, horizonChosen, plannedPaise, plannedDate, droppedAt, completedAt);
+        }
+
+        /** Still being saved for: not reached, bought or dropped. */
+        boolean open() {
+            return status == Status.ACTIVE || status == Status.PAST_DUE;
         }
     }
 
@@ -93,15 +101,30 @@ public class GoalService {
     public record Coach(List<String> lines, boolean usedAi) {
     }
 
-    /** One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT. */
+    /**
+     * One line of a goal's history: START (saved when it was made), ADD ("Put aside"), EDIT
+     * (changed by hand) or WITHDRAW (taken out, negative).
+     */
     public record Contribution(long amountPaise, String kind, OffsetDateTime createdAt) {
     }
 
+    /** What "Put aside across goals" put into each goal. */
+    public record Split(UUID id, String name, long amountPaise) {
+    }
+
+    public record SplitResult(List<Split> added, Overview overview) {
+    }
+
     record Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate, Priority priority,
-            Horizon horizon, Long plannedPaise) {
+            Horizon horizon, Long plannedPaise, OffsetDateTime droppedAt, OffsetDateTime completedAt) {
 
         Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate) {
             this(id, name, targetPaise, savedPaise, targetDate, Priority.MEDIUM, null, null);
+        }
+
+        Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate, Priority priority,
+                Horizon horizon, Long plannedPaise) {
+            this(id, name, targetPaise, savedPaise, targetDate, priority, horizon, plannedPaise, null, null);
         }
     }
 
@@ -132,6 +155,9 @@ public class GoalService {
     public static final String NOT_FOUND = "Goal not found";
     public static final String LIMIT = "Goal limit reached";
     public static final String NO_GOALS = "Add a goal first";
+    public static final String DROPPED = "This goal is dropped. Restore it first";
+    public static final String WITHDRAW_TOO_MUCH = "That is more than this goal has saved";
+    public static final String NOTHING_TO_SPLIT = "No goal is waiting for money";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
@@ -145,10 +171,13 @@ public class GoalService {
     private final RateLimiter limiter;
     private final Clock clock;
     private final int dailyLimit;
+    private final ApplicationEventPublisher events;
 
     public GoalService(JdbcTemplate jdbc, CycleService cycleService, CycleRepository cycles,
             CycleReportService reports, ExpenseRepository expenses, UserRepository users, AiClient ai,
-            RateLimiter limiter, Clock clock, @Value("${app.ai.daily-limit}") int dailyLimit) {
+            RateLimiter limiter, Clock clock, @Value("${app.ai.daily-limit}") int dailyLimit,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.jdbc = jdbc;
         this.cycleService = cycleService;
         this.cycles = cycles;
@@ -193,7 +222,7 @@ public class GoalService {
     static List<GoalView> assess(List<GoalView> goals, long income, long plan, long wantsPlan, LocalDate today,
             int payDay) {
         List<GoalView> order = goals.stream()
-                .filter(g -> g.status() != Status.DONE)
+                .filter(GoalView::open)
                 .sorted(FIRST)
                 .toList();
         java.util.Map<UUID, GoalView> done = new java.util.HashMap<>();
@@ -228,7 +257,9 @@ public class GoalService {
     static GoalView view(Goal g, LocalDate today, int payDay) {
         long remaining = Math.max(0, g.targetPaise() - g.savedPaise());
         int left = cyclesLeft(today, g.targetDate(), payDay);
-        Status status = remaining == 0 ? Status.DONE : g.targetDate().isBefore(today) ? Status.PAST_DUE : Status.ACTIVE;
+        Status status = g.droppedAt() != null ? Status.DROPPED
+                : remaining == 0 || g.completedAt() != null ? Status.DONE
+                : g.targetDate().isBefore(today) ? Status.PAST_DUE : Status.ACTIVE;
         // Whole rupees, rounded up: "put aside ₹5,334", never "₹5,333.34".
         long perCycle = status == Status.ACTIVE ? ((remaining + left - 1) / left + 99) / 100 * 100
                 : status == Status.PAST_DUE ? remaining : 0;
@@ -236,13 +267,13 @@ public class GoalService {
         Horizon horizon = g.horizon() != null ? g.horizon()
                 : g.targetDate().isAfter(today.plusYears(1)) ? Horizon.LONG : Horizon.SHORT;
         LocalDate planned = null;
-        if (g.plannedPaise() != null && remaining > 0) {
+        if (g.plannedPaise() != null && remaining > 0 && (status == Status.ACTIVE || status == Status.PAST_DUE)) {
             long cycles = (remaining + g.plannedPaise() - 1) / g.plannedPaise();
             planned = cycles <= MAX_REALISTIC_CYCLES ? endOfCycle(today, (int) cycles, payDay) : null;
         }
         return new GoalView(g.id(), g.name(), g.targetPaise(), g.savedPaise(), g.targetDate(), remaining,
                 status == Status.ACTIVE ? left : 0, perCycle, percent, status, null, 0, 0, null, 0,
-                g.priority(), horizon, g.horizon() != null, g.plannedPaise(), planned);
+                g.priority(), horizon, g.horizon() != null, g.plannedPaise(), planned, g.droppedAt(), g.completedAt());
     }
 
     /** Pay cycles from the one containing today up to the one containing the date (at least 1). */
@@ -262,7 +293,9 @@ public class GoalService {
     public GoalView create(UUID userId, Fields f) {
         cycleService.getCurrent(userId);
         Goal fields = validate(userId, null, f);
-        Integer count = jdbc.queryForObject("select count(*) from saving_goals where user_id = ?", Integer.class, userId);
+        // Dropped and bought goals don't count: they are kept for the record.
+        Integer count = jdbc.queryForObject("select count(*) from saving_goals where user_id = ? and dropped_at is null"
+                + " and completed_at is null", Integer.class, userId);
         if (count != null && count >= MAX_GOALS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, LIMIT);
         }
@@ -291,6 +324,7 @@ public class GoalService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         record(id, fields.savedPaise() - before, "EDIT");
+        milestone(userId, find(userId, id), before, fields.savedPaise());
         return assessedOne(userId, id);
     }
 
@@ -324,11 +358,114 @@ public class GoalService {
         if (before == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
+        Goal goal = find(userId, id);
+        if (goal.droppedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, DROPPED);
+        }
         long after = Math.min(before + amountPaise, MAX_PAISE);
         jdbc.update("update saving_goals set saved_paise = ? where id = ? and user_id = ?", after, id, userId);
         // What really went in: never past the limit.
         record(id, after - before, "ADD");
+        milestone(userId, goal, before, after);
         return assessedOne(userId, id);
+    }
+
+    /** Takes money out of a goal again ("I needed it"): never more than it has. */
+    @Transactional
+    public GoalView withdraw(UUID userId, UUID id, Long amountPaise) {
+        if (amountPaise == null || amountPaise < 1 || amountPaise > MAX_PAISE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, AMOUNT_RANGE);
+        }
+        Long before = savedNow(userId, id);
+        if (before == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
+        }
+        if (amountPaise > before) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, WITHDRAW_TOO_MUCH);
+        }
+        jdbc.update("update saving_goals set saved_paise = ? where id = ? and user_id = ?", before - amountPaise, id,
+                userId);
+        record(id, -amountPaise, "WITHDRAW");
+        return assessedOne(userId, id);
+    }
+
+    /** Gives a goal up for now: it leaves the plan but keeps its money and history, to restore later. */
+    @Transactional
+    public GoalView drop(UUID userId, UUID id) {
+        return setTime(userId, id, "dropped_at = now()");
+    }
+
+    /** "Bought it": done, with today's date, even if less was saved than planned. */
+    @Transactional
+    public GoalView bought(UUID userId, UUID id) {
+        return setTime(userId, id, "completed_at = now(), dropped_at = null");
+    }
+
+    /** Back into the plan: undoes Drop and "Bought it". */
+    @Transactional
+    public GoalView restore(UUID userId, UUID id) {
+        Goal goal = find(userId, id);
+        if (goal.droppedAt() == null && goal.completedAt() == null) {
+            return assessedOne(userId, id);
+        }
+        Integer open = jdbc.queryForObject("select count(*) from saving_goals where user_id = ? and dropped_at is null"
+                + " and completed_at is null", Integer.class, userId);
+        if (open != null && open >= MAX_GOALS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, LIMIT);
+        }
+        return setTime(userId, id, "dropped_at = null, completed_at = null");
+    }
+
+    // The column assignments are fixed strings from this class, never input.
+    private GoalView setTime(UUID userId, UUID id, String assignments) {
+        if (jdbc.update("update saving_goals set " + assignments + " where id = ? and user_id = ?", id, userId) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
+        }
+        return assessedOne(userId, id);
+    }
+
+    /**
+     * Pay day: puts an amount aside across the open goals in plan order (higher priority, then the
+     * sooner date), each up to what it needs this cycle, and records each one in its history.
+     */
+    @Transactional
+    public SplitResult putAsideAll(UUID userId, Long amountPaise) {
+        if (amountPaise == null || amountPaise < 1 || amountPaise > MAX_PAISE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, AMOUNT_RANGE);
+        }
+        List<GoalView> order = overview(userId).goals().stream()
+                .filter(g -> g.open() && g.perCyclePaise() > 0)
+                .sorted(FIRST)
+                .toList();
+        if (order.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, NOTHING_TO_SPLIT);
+        }
+        List<Split> added = new ArrayList<>();
+        long left = amountPaise;
+        for (GoalView g : order) {
+            long share = Math.min(Math.min(g.perCyclePaise(), g.remainingPaise()), left);
+            if (share <= 0) {
+                break;
+            }
+            Long before = savedNow(userId, g.id());
+            if (before == null) {
+                continue;
+            }
+            jdbc.update("update saving_goals set saved_paise = ? where id = ? and user_id = ?", before + share,
+                    g.id(), userId);
+            record(g.id(), share, "ADD");
+            milestone(userId, find(userId, g.id()), before, before + share);
+            added.add(new Split(g.id(), g.name(), share));
+            left -= share;
+        }
+        return new SplitResult(added, overview(userId));
+    }
+
+    private void milestone(UUID userId, Goal goal, long before, long after) {
+        int step = GoalMilestone.crossed(before, after, goal.targetPaise());
+        if (step > 0) {
+            events.publishEvent(new GoalMilestone(userId, goal.id(), goal.name(), step, after, goal.targetPaise()));
+        }
     }
 
     /** Newest first; the latest 100. */
@@ -433,7 +570,7 @@ public class GoalService {
         int payDay = payDay(userId);
         List<GoalView> goals = assess(goals(userId).stream().map(g -> view(g, today(), payDay)).toList(),
                 current.incomePaise(), current.savingsPaise(), current.wantsPaise(), today(), payDay).stream()
-                .filter(g -> g.status() != Status.DONE)
+                .filter(GoalView::open)
                 .sorted(FIRST)
                 .toList();
         if (goals.isEmpty()) {
@@ -578,14 +715,16 @@ public class GoalService {
 
     private List<Goal> goals(UUID userId) {
         return jdbc.query("""
-                select id, name, target_paise, saved_paise, target_date, priority, horizon, planned_paise
+                select id, name, target_paise, saved_paise, target_date, priority, horizon, planned_paise,
+                       dropped_at, completed_at
                 from saving_goals where user_id = ? order by target_date, created_at
                 """, GoalService::goal, userId);
     }
 
     private Goal find(UUID userId, UUID id) {
         return jdbc.query("""
-                select id, name, target_paise, saved_paise, target_date, priority, horizon, planned_paise
+                select id, name, target_paise, saved_paise, target_date, priority, horizon, planned_paise,
+                       dropped_at, completed_at
                 from saving_goals where id = ? and user_id = ?
                 """, GoalService::goal, id, userId).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
@@ -598,7 +737,8 @@ public class GoalService {
         return new Goal(rs.getObject("id", UUID.class), rs.getString("name"), rs.getLong("target_paise"),
                 rs.getLong("saved_paise"), rs.getObject("target_date", LocalDate.class),
                 Priority.valueOf(rs.getString("priority")), horizon == null ? null : Horizon.valueOf(horizon),
-                plannedPaise);
+                plannedPaise, rs.getObject("dropped_at", OffsetDateTime.class),
+                rs.getObject("completed_at", OffsetDateTime.class));
     }
 
     private OptionalLong averageSaved(UUID userId, CycleView current) {

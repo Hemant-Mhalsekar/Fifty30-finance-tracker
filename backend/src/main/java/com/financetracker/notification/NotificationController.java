@@ -29,7 +29,7 @@ public class NotificationController {
     }
 
     public record SettingsRequest(Boolean recurringDue, Boolean eveningReminder, Boolean budgetAlerts,
-            Boolean cycleSummary) {
+            Boolean cycleSummary, Boolean goalMilestones) {
     }
 
     private final NotificationService service;
@@ -75,12 +75,13 @@ public class NotificationController {
         return service.settings(userId(jwt));
     }
 
-    @Operation(summary = "Choose which notifications you get", description = "All four values are required.")
+    @Operation(summary = "Choose which notifications you get",
+            description = "The first four values are required; goalMilestones stays as it is when left out.")
     @PutMapping("/settings")
     public NotificationSettings updateSettings(@AuthenticationPrincipal Jwt jwt,
             @RequestBody SettingsRequest request) {
         return service.updateSettings(userId(jwt), request.recurringDue(), request.eveningReminder(),
-                request.budgetAlerts(), request.cycleSummary());
+                request.budgetAlerts(), request.cycleSummary(), request.goalMilestones());
     }
 
     private static UUID userId(Jwt jwt) {

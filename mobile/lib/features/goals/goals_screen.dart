@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/dates.dart';
+import '../../core/goal_planning.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
@@ -14,11 +15,20 @@ import '../../widgets/appear.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/goal_celebration.dart';
 import '../../widgets/meter.dart';
+import 'goal_planning_widgets.dart';
 
 /// Saving goals: "Goa trip, ₹40,000 by May". Fifty30 works out what to put aside each pay cycle and
 /// compares it with the savings plan and what was actually saved; "Get tips" asks the coach.
-class GoalsScreen extends ConsumerWidget {
+class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
+
+  @override
+  ConsumerState<GoalsScreen> createState() => _GoalsScreenState();
+}
+
+class _GoalsScreenState extends ConsumerState<GoalsScreen> {
+  GoalFilter _filter = GoalFilter.all;
+  GoalSort _sort = GoalSort.plan;
 
   Future<void> _open(BuildContext context, WidgetRef ref, [Goal? goal]) async {
     // true when saved; the goal itself when this save reached it.
@@ -34,8 +44,10 @@ class GoalsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final goals = ref.watch(goalsProvider);
+    // Plans finish at the end of a pay cycle; the planner and timeline wait for it.
+    final cycleEnd = ref.watch(reportProvider).value?.cycle.periodEnd;
     return Scaffold(
       appBar: AppBar(title: const Text('Saving goals')),
       floatingActionButton: FloatingActionButton.extended(
@@ -66,16 +78,33 @@ class GoalsScreen extends ConsumerWidget {
                     onAction: () => _open(context, ref),
                   )
                 else ...[
+                  LeftoverSweepCard(goals: data.goals),
                   _Overview(data: data),
                   const SizedBox(height: 12),
-                  if (data.goals.any((g) => g.status != GoalStatus.done)) ...[
+                  if (data.goals.any((g) => g.open)) ...[
                     _Coach(key: ValueKey(data.perCyclePaise)),
                     const SizedBox(height: 12),
                   ],
+                  if (cycleEnd != null && data.goals.any((g) => g.open)) ...[
+                    GoalTimelineCard(goals: data.goals, cycleEnd: cycleEnd),
+                    const SizedBox(height: 12),
+                    GoalPlannerCard(data: data, cycleEnd: cycleEnd),
+                    const SizedBox(height: 12),
+                  ],
+                  GoalFiltersBar(
+                    goals: data.goals,
+                    filter: _filter,
+                    sort: _sort,
+                    onFilter: (f) => setState(() => _filter = f),
+                    onSort: (v) => setState(() => _sort = v),
+                  ),
+                  if (shownGoals(data.goals, _filter, _sort).isEmpty)
+                    const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('No goals here. Try another filter.')),
                 ],
-                for (final goal in inPlanOrder(data.goals)) ...[
+                for (final goal in shownGoals(data.goals, _filter, _sort)) ...[
                   _GoalCard(
                     goal: goal,
+                    cycleEnd: cycleEnd,
                     // Within reach on its own: other goals are what squeeze it.
                     crowded: goal.perCyclePaise <= data.plannedSavingsPaise + data.wantsPlanPaise ~/ 2,
                     onEdit: () => _open(context, ref, goal),
@@ -91,18 +120,6 @@ class GoalsScreen extends ConsumerWidget {
   }
 }
 
-/// The order the savings plan goes to goals: high priority first, then the sooner date; reached ones last.
-List<Goal> inPlanOrder(List<Goal> goals) {
-  int rank(GoalPriority p) => GoalPriority.values.indexOf(p);
-  return [...goals]..sort((a, b) {
-      final done = (a.status == GoalStatus.done ? 1 : 0) - (b.status == GoalStatus.done ? 1 : 0);
-      if (done != 0) return done;
-      final priority = rank(a.priority) - rank(b.priority);
-      if (priority != 0) return priority;
-      return a.targetDate.compareTo(b.targetDate);
-    });
-}
-
 class _Overview extends StatelessWidget {
   const _Overview({required this.data});
 
@@ -115,9 +132,11 @@ class _Overview extends StatelessWidget {
     final base = data.averageSavedPaise ?? data.plannedSavingsPaise;
     final gap = data.perCyclePaise - base;
     final against = data.averageSavedPaise != null ? "what you've saved lately" : 'your savings plan';
-    final saved = data.goals.fold<int>(0, (t, g) => t + (g.savedPaise < g.targetPaise ? g.savedPaise : g.targetPaise));
-    final target = data.goals.fold<int>(0, (t, g) => t + g.targetPaise);
-    final reached = data.goals.where((g) => g.status == GoalStatus.done).length;
+    // Dropped goals are out of the plan, so out of the totals too.
+    final kept = [for (final g in data.goals) if (g.status != GoalStatus.dropped) g];
+    final saved = kept.fold<int>(0, (t, g) => t + (g.savedPaise < g.targetPaise ? g.savedPaise : g.targetPaise));
+    final target = kept.fold<int>(0, (t, g) => t + g.targetPaise);
+    final reached = kept.where((g) => g.status == GoalStatus.done).length;
     // The bar is the larger of the two: what fits in the plan is green, the rest red.
     final scale = [data.perCyclePaise, base, 1].reduce((a, b) => a > b ? a : b);
     final fits = (data.perCyclePaise < base ? data.perCyclePaise : base) / scale;
@@ -163,7 +182,7 @@ class _Overview extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${data.goals.length} ${data.goals.length == 1 ? 'goal' : 'goals'}${reached > 0 ? ', $reached reached' : ''}',
+            '${kept.length} ${kept.length == 1 ? 'goal' : 'goals'}${reached > 0 ? ', $reached reached' : ''}',
             style: TextStyle(color: p.muted, fontSize: 13),
           ),
           const SizedBox(height: 14),
@@ -251,10 +270,13 @@ class _CoachState extends ConsumerState<_Coach> {
 }
 
 class _GoalCard extends ConsumerStatefulWidget {
-  const _GoalCard({required this.goal, required this.crowded, required this.onEdit});
+  const _GoalCard({required this.goal, required this.crowded, required this.onEdit, this.cycleEnd});
 
   final Goal goal;
   final bool crowded;
+
+  /// For "what if": plans finish at the end of a pay cycle. Null until the cycle is loaded.
+  final String? cycleEnd;
   final VoidCallback onEdit;
 
   @override
@@ -292,8 +314,28 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
       if (mounted && after.status == GoalStatus.done) {
         unawaited(showGoalReached(context, after));
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${formatPaiseShort(paise)} put aside for ${widget.goal.name}.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('${formatPaiseShort(paise)} put aside for ${widget.goal.name}.'
+                '${_milestone(widget.goal.name, widget.goal.percent, after.percent)}')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restore() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(repositoryProvider).setGoalState(widget.goal.id, 'restore');
+      ref.invalidate(goalsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('${widget.goal.name} is back in your plan.')));
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -351,6 +393,7 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
     final text = Theme.of(context).textTheme;
     final g = widget.goal;
     final done = g.status == GoalStatus.done;
+    final dropped = g.status == GoalStatus.dropped;
     final (Color bg, Color fg, Color dot) = done || g.fit == GoalFit.fits
         ? (p.saveSoft, p.saveText, p.save)
         : g.fit == GoalFit.stretch
@@ -358,8 +401,10 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
             : g.fit == GoalFit.outOfReach
                 ? (p.dangerSoft, p.danger, p.danger)
                 : (p.surface2, p.text, p.muted);
-    final verdict = done
-        ? 'Reached. Well done!'
+    final verdict = dropped
+        ? 'Dropped${g.droppedAt == null ? '' : ' on ${formatDate(g.droppedAt!.substring(0, 10))}'}. Its money and history are kept.'
+        : done
+        ? (g.completedAt == null ? 'Reached. Well done!' : 'Bought on ${formatDate(g.completedAt!.substring(0, 10))}. Well done!')
         : switch (g.fit) {
             GoalFit.fits => 'Fits in your savings plan',
             GoalFit.stretch => 'A stretch: ${formatPaiseShort(g.perCyclePaise - g.fromSavingsPaise)} a cycle from wants',
@@ -484,7 +529,7 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
               ],
             ),
           ),
-          if (!done) ...[
+          if (g.open) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -510,6 +555,27 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
               ],
             ),
           ],
+          if (g.open && widget.cycleEnd != null) ...[
+            const SizedBox(height: 10),
+            GoalWhatIf(goal: g, cycleEnd: widget.cycleEnd!),
+          ],
+          const SizedBox(height: 8),
+          if (g.open)
+            OutlinedButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final message = await showGoalActions(context, ref, g);
+                      if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
+                    },
+              child: const Text('Take out, bought it, drop'),
+            )
+          else
+            OutlinedButton(
+              onPressed: _busy ? null : _restore,
+              child: Text(dropped ? 'Restore' : 'Back into the plan'),
+            ),
           if (_error != null) ...[const SizedBox(height: 8), ErrorText(_error!)],
           const SizedBox(height: 4),
           Align(
@@ -562,6 +628,11 @@ class _HistorySheetState extends ConsumerState<_HistorySheet> {
                 Text('${widget.goal.name}: history',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
+                if (error == null && items != null && items.isNotEmpty) ...[
+                  GoalProgressChart(
+                      history: items, targetPaise: widget.goal.targetPaise, targetDate: widget.goal.targetDate),
+                  const SizedBox(height: 12),
+                ],
                 if (error != null)
                   ErrorText(error is ApiException ? error.message : 'Could not load the history')
                 else if (items == null)
@@ -885,6 +956,31 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
           children: [
             Text(editing ? 'Change goal' : 'New goal', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
+            if (!editing)
+              if (ref.watch(goalsProvider).value case final overview? when overview.incomePaise > 0) ...[
+                Text('Start from', style: TextStyle(color: p.muted, fontSize: 13)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final t in goalTemplates(overview, todayIst()))
+                    ActionChip(
+                      label: Text(t.label),
+                      onPressed: () {
+                        _name.text = t.label;
+                        _target.text = '${t.targetPaise ~/ 100}';
+                        _planned.clear();
+                        setState(() {
+                          _date = t.targetDate;
+                          _priority = t.priority;
+                          _horizon = t.horizon;
+                        });
+                        _changed();
+                      },
+                    ),
+                ]),
+                const SizedBox(height: 4),
+                Text('Sized to your income; change anything before saving.', style: TextStyle(color: p.muted, fontSize: 12)),
+                const SizedBox(height: 12),
+              ],
             TextField(
               controller: _name,
               maxLength: 60,
@@ -979,4 +1075,16 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
       ),
     );
   }
+}
+
+/// " Halfway to Laptop!" when putting money in takes a goal past 25%, 50% or 75%.
+String _milestone(String name, int before, int after) {
+  for (final (step, words) in const [
+    (75, 'Three quarters of the way to'),
+    (50, 'Halfway to'),
+    (25, 'A quarter of the way to'),
+  ]) {
+    if (before < step && after >= step) return ' $words $name!';
+  }
+  return '';
 }

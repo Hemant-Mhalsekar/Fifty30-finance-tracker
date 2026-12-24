@@ -16,6 +16,7 @@ class DevicePrefs {
     this.vibrateHintShown = false,
     this.appLock = false,
     this.tipsDismissed = false,
+    this.sweptCycles = const [],
   });
 
   /// The eye on Home's top card: hides that card's amounts only.
@@ -28,6 +29,9 @@ class DevicePrefs {
   final bool appLock;
   final bool tipsDismissed;
 
+  /// Cycles whose leftover Wants money was moved to a goal or waved away (their start dates).
+  final List<String> sweptCycles;
+
   DevicePrefs copyWith({
     bool? hideCardAmounts,
     bool? swipeActions,
@@ -35,6 +39,7 @@ class DevicePrefs {
     bool? vibrateHintShown,
     bool? appLock,
     bool? tipsDismissed,
+    List<String>? sweptCycles,
   }) =>
       DevicePrefs(
         hideCardAmounts: hideCardAmounts ?? this.hideCardAmounts,
@@ -43,9 +48,11 @@ class DevicePrefs {
         vibrateHintShown: vibrateHintShown ?? this.vibrateHintShown,
         appLock: appLock ?? this.appLock,
         tipsDismissed: tipsDismissed ?? this.tipsDismissed,
+        sweptCycles: sweptCycles ?? this.sweptCycles,
       );
 
   Map<String, Object> toJson() => {
+        'sweptCycles': sweptCycles,
         'hideCardAmounts': hideCardAmounts,
         'swipeActions': swipeActions,
         'vibrate': vibrate,
@@ -63,6 +70,9 @@ class DevicePrefs {
       vibrateHintShown: flag('vibrateHintShown', false),
       appLock: flag('appLock', false),
       tipsDismissed: flag('tipsDismissed', false),
+      sweptCycles: [
+        for (final c in json['sweptCycles'] is List ? json['sweptCycles'] as List : const []) if (c is String) c,
+      ],
     );
   }
 }

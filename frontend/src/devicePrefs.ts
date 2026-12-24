@@ -12,10 +12,12 @@ export type DevicePrefs = {
   // "Don't like the vibration?" is shown once, after the first save.
   vibrateHintShown: boolean
   tipsDismissed: boolean
+  // Cycles whose leftover Wants money was moved to a goal or waved away (their start dates).
+  sweptCycles: string[]
 }
 
 const KEY = 'fifty30.devicePrefs'
-const DEFAULTS: DevicePrefs = { hideCardAmounts: false, vibrate: true, vibrateHintShown: false, tipsDismissed: false }
+const DEFAULTS: DevicePrefs = { hideCardAmounts: false, vibrate: true, vibrateHintShown: false, tipsDismissed: false, sweptCycles: [] }
 
 let current: DevicePrefs = read()
 const listeners = new Set<() => void>()

@@ -183,7 +183,13 @@ function reset({ onboarded = true, salaryConfirmed = true, year = false } = {}) 
     recurring: [],
     dismissedSuggestions: [],
     goals: [],
-    notificationSettings: { recurringDue: true, eveningReminder: true, budgetAlerts: true, cycleSummary: true },
+    notificationSettings: {
+      recurringDue: true,
+      eveningReminder: true,
+      budgetAlerts: true,
+      cycleSummary: true,
+      goalMilestones: true,
+    },
     pushSubscriptions: [],
   }
   if (year && onboarded) addYear(id, categoryId)
@@ -484,7 +490,11 @@ function handle(req, res, body) {
   if (path === '/api/notifications/settings' && method === 'PUT') {
     const keys = ['recurringDue', 'eveningReminder', 'budgetAlerts', 'cycleSummary']
     if (!keys.every((k) => typeof body[k] === 'boolean')) return fail(res, 400, 'All four settings are required')
-    state.notificationSettings = Object.fromEntries(keys.map((k) => [k, body[k]]))
+    state.notificationSettings = {
+      ...Object.fromEntries(keys.map((k) => [k, body[k]])),
+      // Left out by an older client: stays as it was.
+      goalMilestones: typeof body.goalMilestones === 'boolean' ? body.goalMilestones : state.notificationSettings.goalMilestones,
+    }
     return send(res, 200, state.notificationSettings)
   }
   if (path === '/api/notifications/subscribe') {
@@ -680,7 +690,13 @@ function handle(req, res, body) {
     const [y1, m1] = today().split('-').map(Number)
     const [y2, m2] = g.targetDate.split('-').map(Number)
     const left = Math.max(1, (y2 - y1) * 12 + (m2 - m1) + 1)
-    const status = remaining === 0 ? 'DONE' : g.targetDate < today() ? 'PAST_DUE' : 'ACTIVE'
+    const status = g.droppedAt
+      ? 'DROPPED'
+      : remaining === 0 || g.completedAt
+        ? 'DONE'
+        : g.targetDate < today()
+          ? 'PAST_DUE'
+          : 'ACTIVE'
     return {
       ...g,
       remainingPaise: remaining,
@@ -693,6 +709,8 @@ function handle(req, res, body) {
       horizonChosen: Boolean(g.horizon),
       plannedPaise: g.plannedPaise ?? null,
       plannedDate: g.plannedPaise ? monthEnd(Math.ceil(remaining / g.plannedPaise)) : null,
+      droppedAt: g.droppedAt ?? null,
+      completedAt: g.completedAt ?? null,
     }
   }
   // The last day of the n-th month from this one (1 = this month), like the end of a pay cycle.
@@ -733,7 +751,7 @@ function handle(req, res, body) {
     const plan = cycle.savingsPaise
     const views = goals.map(goalView)
     const order = views
-      .filter((g) => g.status !== 'DONE')
+      .filter((g) => g.status === 'ACTIVE' || g.status === 'PAST_DUE')
       .sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.targetDate.localeCompare(b.targetDate))
     let left = plan
     let before = 0
@@ -781,7 +799,37 @@ function handle(req, res, body) {
       usedAi: false,
     })
   }
-  match = path.match(/^\/api\/goals\/([^/]+)(\/add|\/history)?$/)
+  if (path === '/api/goals/put-aside-all' && method === 'POST') {
+    if (!(body.amountPaise >= 1)) return fail(res, 400, 'Amount must be between ₹0.01 and ₹10,00,00,000')
+    const order = assessGoals()
+      .filter((g) => (g.status === 'ACTIVE' || g.status === 'PAST_DUE') && g.perCyclePaise > 0)
+      .sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.targetDate.localeCompare(b.targetDate))
+    if (order.length === 0) return fail(res, 409, 'No goal is waiting for money')
+    let left = body.amountPaise
+    const added = []
+    for (const g of order) {
+      const share = Math.min(g.perCyclePaise, g.remainingPaise, left)
+      if (share <= 0) break
+      const goal = state.goals.find((x) => x.id === g.id)
+      goal.savedPaise += share
+      ;(goal.history ??= []).unshift({ amountPaise: share, kind: 'ADD', createdAt: new Date().toISOString() })
+      added.push({ id: g.id, name: g.name, amountPaise: share })
+      left -= share
+    }
+    const goals = assessGoals()
+    return send(res, 200, {
+      added,
+      overview: {
+        goals,
+        perCyclePaise: goals.reduce((t, g) => t + g.perCyclePaise, 0),
+        plannedSavingsPaise: currentCycle().savingsPaise,
+        averageSavedPaise: null,
+        incomePaise: currentCycle().salaryPaise,
+        wantsPlanPaise: currentCycle().wantsPaise,
+      },
+    })
+  }
+  match = path.match(/^\/api\/goals\/([^/]+)(\/add|\/history|\/withdraw|\/drop|\/bought|\/restore)?$/)
   if (match) {
     const goal = state.goals.find((g) => g.id === match[1])
     if (!goal) return fail(res, 404, 'Goal not found')
@@ -789,6 +837,28 @@ function handle(req, res, body) {
       if (amountPaise !== 0) (goal.history ??= []).unshift({ amountPaise, kind, createdAt: new Date().toISOString() })
     }
     if (match[2] === '/history') return send(res, 200, goal.history ?? [])
+    const one = () => send(res, 200, assessGoals().find((g) => g.id === goal.id))
+    if (match[2] === '/withdraw') {
+      if (body.amountPaise > goal.savedPaise) return fail(res, 400, 'That is more than this goal has saved')
+      goal.savedPaise -= body.amountPaise
+      note(-body.amountPaise, 'WITHDRAW')
+      return one()
+    }
+    if (match[2] === '/drop') {
+      goal.droppedAt = new Date().toISOString()
+      return one()
+    }
+    if (match[2] === '/bought') {
+      goal.completedAt = new Date().toISOString()
+      goal.droppedAt = null
+      return one()
+    }
+    if (match[2] === '/restore') {
+      goal.droppedAt = null
+      goal.completedAt = null
+      return one()
+    }
+    if (match[2] === '/add' && goal.droppedAt) return fail(res, 409, 'This goal is dropped. Restore it first')
     if (match[2] && method === 'POST') {
       goal.savedPaise += body.amountPaise
       note(body.amountPaise, 'ADD')
@@ -799,7 +869,7 @@ function handle(req, res, body) {
       if (problem) return fail(res, 400, problem)
       const before = goal.savedPaise
       const history = goal.history
-      Object.assign(goal, goalFrom(body, goal.id), { history })
+      Object.assign(goal, goalFrom(body, goal.id), { history, droppedAt: goal.droppedAt, completedAt: goal.completedAt })
       note(goal.savedPaise - before, 'EDIT')
       return send(res, 200, assessGoals().find((g) => g.id === goal.id))
     }

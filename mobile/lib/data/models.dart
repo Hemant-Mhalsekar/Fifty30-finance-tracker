@@ -804,9 +804,11 @@ class AskResult {
   final List<AskPart> breakdown;
 }
 
-enum GoalStatus { active, done, pastDue }
+/// done: saved, or marked bought. dropped: given up for now, kept with its history to restore.
+enum GoalStatus { active, done, pastDue, dropped }
 
-/// One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT.
+/// One line of a goal's history: START (saved when it was made), ADD ("Put aside"), EDIT or
+/// WITHDRAW (taken out, negative).
 class GoalContribution {
   const GoalContribution({required this.amountPaise, required this.kind, required this.createdAt});
 
@@ -822,7 +824,12 @@ class GoalContribution {
   /// ISO time; its first 10 characters are the date.
   final String createdAt;
 
-  String get label => switch (kind) { 'START' => 'Already saved', 'EDIT' => 'Changed by hand', _ => 'Put aside' };
+  String get label => switch (kind) {
+        'START' => 'Already saved',
+        'EDIT' => 'Changed by hand',
+        'WITHDRAW' => 'Taken out',
+        _ => 'Put aside',
+      };
 }
 
 /// Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach.
@@ -878,6 +885,8 @@ class Goal {
     this.horizonChosen = false,
     this.plannedPaise,
     this.plannedDate,
+    this.droppedAt,
+    this.completedAt,
   });
 
   factory Goal.fromJson(Map<String, dynamic> json) => Goal(
@@ -893,6 +902,7 @@ class Goal {
         status: switch (json['status']) {
           'DONE' => GoalStatus.done,
           'PAST_DUE' => GoalStatus.pastDue,
+          'DROPPED' => GoalStatus.dropped,
           _ => GoalStatus.active,
         },
         fit: switch (json['fit']) {
@@ -910,6 +920,8 @@ class Goal {
         horizonChosen: json['horizonChosen'] as bool? ?? false,
         plannedPaise: json['plannedPaise'] == null ? null : _int(json['plannedPaise']),
         plannedDate: json['plannedDate'] as String?,
+        droppedAt: json['droppedAt'] as String?,
+        completedAt: json['completedAt'] as String?,
       );
 
   final String id;
@@ -942,6 +954,13 @@ class Goal {
   /// What the person plans to put aside each cycle, and when that reaches the target.
   final int? plannedPaise;
   final String? plannedDate;
+
+  /// When it was dropped or marked bought (ISO time); null otherwise.
+  final String? droppedAt;
+  final String? completedAt;
+
+  /// Still being saved for: not reached, bought or dropped.
+  bool get open => status == GoalStatus.active || status == GoalStatus.pastDue;
 }
 
 /// What the goal form sends. [targetDate] may be null when [plannedPaise] is given; a null
