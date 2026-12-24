@@ -99,5 +99,5 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "$apk"
           gh release create "$GITHUB_REF_NAME" "$apk" \
             --title "Fifty30 for Android ${GITHUB_REF_NAME#app-}" \
-            --prerelease \
+            --latest \
             --notes "Open this page on your Android phone, tap $apk to download it, then open it to install (allow installs from your browser when Android asks). It installs over the previous version (from v0.4.0 on; an older debug-signed copy has to be uninstalled once)."
