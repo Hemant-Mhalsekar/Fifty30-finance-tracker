@@ -33,7 +33,7 @@ import Donut from '../components/Donut'
 import { SLICE_COLORS } from '../display'
 import { byWeekday, categoryChanges, daysCovered, heatLevel, paymentBreakdown, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
 import { addDays, formatDate, formatRange, todayIst } from '../dates'
-import { formatPaiseCompact, formatPaiseShort, maskAmounts } from '../money'
+import { formatPaiseCompact, formatPaiseShort } from '../money'
 import {
   categoryExpensesLink,
   categoryInsights,
@@ -214,7 +214,7 @@ function Insights({ lines }: { lines: string[] }) {
     <section className="card insights" aria-label="Highlights">
       <ul>
         {lines.map((line) => (
-          <li key={line}>{maskAmounts(line)}</li>
+          <li key={line}>{line}</li>
         ))}
       </ul>
     </section>
@@ -824,7 +824,7 @@ function YearReviewBody({ year, items, today }: { year: number; items: CycleHist
       </div>
       <ul className="review-lines">
         {yearReviewLines(review).map((line) => (
-          <li key={line}>{maskAmounts(line)}</li>
+          <li key={line}>{line}</li>
         ))}
       </ul>
       {top.length > 0 && (
@@ -1557,7 +1557,7 @@ function SmartInsights({ lines, chances }: { lines: string[]; chances: SavingCha
       )}
       <ul>
         {(worded ?? lines).map((line) => (
-          <li key={line}>{maskAmounts(line)}</li>
+          <li key={line}>{line}</li>
         ))}
       </ul>
     </section>

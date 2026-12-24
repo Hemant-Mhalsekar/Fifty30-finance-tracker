@@ -58,7 +58,7 @@ class GoalsScreen extends ConsumerWidget {
               children: [
                 if (data.goals.isEmpty)
                   EmptyState(
-                    emoji: '🎯',
+                    icon: Icons.savings_outlined,
                     title: 'No saving goals yet',
                     body: 'Saving up for a trip, a phone or an emergency fund? Add a goal with the amount and the '
                         'date, and Fifty30 works out how much to put aside each pay cycle.',
@@ -237,7 +237,7 @@ class _CoachState extends ConsumerState<_Coach> {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Text('•  ', style: TextStyle(color: p.muted)), Expanded(child: Text(maskAmounts(line)))],
+                  children: [Text('•  ', style: TextStyle(color: p.muted)), Expanded(child: Text(line))],
                 ),
               ),
             if (coach.usedAi)

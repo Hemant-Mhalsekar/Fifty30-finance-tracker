@@ -1,20 +1,20 @@
 import { setPrefs, usePrefs } from '../devicePrefs'
 import { EyeIcon, EyeOffIcon } from './icons'
 
-/** Hides or shows every amount in the app, on this device. */
+/** The eye on Home's black card: hides or shows that card's amounts, on this device. */
 export default function HideAmountsButton({ className = 'icon-plain' }: { className?: string }) {
-  const { hideAmounts } = usePrefs()
-  const label = hideAmounts ? 'Show amounts' : 'Hide amounts'
+  const { hideCardAmounts } = usePrefs()
+  const label = hideCardAmounts ? 'Show amounts' : 'Hide amounts'
   return (
     <button
       type="button"
       className={className}
-      aria-pressed={hideAmounts}
+      aria-pressed={hideCardAmounts}
       aria-label={label}
       title={label}
-      onClick={() => setPrefs({ hideAmounts: !hideAmounts })}
+      onClick={() => setPrefs({ hideCardAmounts: !hideCardAmounts })}
     >
-      {hideAmounts ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+      {hideCardAmounts ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
     </button>
   )
 }

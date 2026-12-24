@@ -21,7 +21,7 @@ import Meter from '../components/Meter'
 import PageSkeleton from '../components/PageSkeleton'
 import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from '../components/icons'
 import { formatDate, todayIst, addDays } from '../dates'
-import { formatPaiseShort as formatPaise, maskAmounts, paiseToInput, parseRupeesToPaise } from '../money'
+import { formatPaiseShort as formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
 
 /**
  * Saving goals: "Goa trip, ₹40,000 by May". Fifty30 works out what to put aside each pay cycle and
@@ -279,7 +279,7 @@ function Coach() {
         <>
           <ul>
             {coach.lines.map((line) => (
-              <li key={line}>{maskAmounts(line)}</li>
+              <li key={line}>{line}</li>
             ))}
           </ul>
           {coach.usedAi && <p className="hint">Written with AI from your own numbers.</p>}

@@ -5,9 +5,12 @@ import 'appear.dart';
 
 /// A rounded bar filled in one or more colours, each a share (0..1) of the whole width.
 class Meter extends StatelessWidget {
-  const Meter({super.key, required this.parts, this.height = 8, this.semanticLabel});
+  const Meter({super.key, required this.parts, this.height = 8, this.semanticLabel, this.track});
 
   final List<({double share, Color color})> parts;
+
+  /// The empty part; the palette's track unless given (a dark card uses a darker one).
+  final Color? track;
   final double height;
   final String? semanticLabel;
 
@@ -34,7 +37,7 @@ class Meter extends StatelessWidget {
       excludeSemantics: semanticLabel != null,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(height),
-        child: Container(height: height, color: p.track, child: Row(children: children)),
+        child: Container(height: height, color: track ?? p.track, child: Row(children: children)),
       ),
     );
   }

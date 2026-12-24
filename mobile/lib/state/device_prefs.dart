@@ -4,14 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/money.dart';
 import 'data.dart';
 
-/// Choices that belong to this phone rather than the account, like the website's: hiding amounts,
+/// Choices that belong to this phone rather than the account, like the website's: hiding the top card's amounts,
 /// swiping expense rows, vibrating on save, the app lock, and the first-run tips.
 class DevicePrefs {
   const DevicePrefs({
-    this.hideAmounts = false,
+    this.hideCardAmounts = false,
     this.swipeActions = true,
     this.vibrate = true,
     this.vibrateHintShown = false,
@@ -19,7 +18,8 @@ class DevicePrefs {
     this.tipsDismissed = false,
   });
 
-  final bool hideAmounts;
+  /// The eye on Home's top card: hides that card's amounts only.
+  final bool hideCardAmounts;
   final bool swipeActions;
   final bool vibrate;
 
@@ -29,7 +29,7 @@ class DevicePrefs {
   final bool tipsDismissed;
 
   DevicePrefs copyWith({
-    bool? hideAmounts,
+    bool? hideCardAmounts,
     bool? swipeActions,
     bool? vibrate,
     bool? vibrateHintShown,
@@ -37,7 +37,7 @@ class DevicePrefs {
     bool? tipsDismissed,
   }) =>
       DevicePrefs(
-        hideAmounts: hideAmounts ?? this.hideAmounts,
+        hideCardAmounts: hideCardAmounts ?? this.hideCardAmounts,
         swipeActions: swipeActions ?? this.swipeActions,
         vibrate: vibrate ?? this.vibrate,
         vibrateHintShown: vibrateHintShown ?? this.vibrateHintShown,
@@ -46,7 +46,7 @@ class DevicePrefs {
       );
 
   Map<String, Object> toJson() => {
-        'hideAmounts': hideAmounts,
+        'hideCardAmounts': hideCardAmounts,
         'swipeActions': swipeActions,
         'vibrate': vibrate,
         'vibrateHintShown': vibrateHintShown,
@@ -57,7 +57,7 @@ class DevicePrefs {
   factory DevicePrefs.fromJson(Map<String, dynamic> json) {
     bool flag(String key, bool fallback) => json[key] is bool ? json[key] as bool : fallback;
     return DevicePrefs(
-      hideAmounts: flag('hideAmounts', false),
+      hideCardAmounts: flag('hideCardAmounts', false),
       swipeActions: flag('swipeActions', true),
       vibrate: flag('vibrate', true),
       vibrateHintShown: flag('vibrateHintShown', false),
@@ -90,23 +90,7 @@ class DevicePrefsController extends Notifier<DevicePrefs> {
     await ref.read(keyValueStoreProvider).write(_key, jsonEncode(state.toJson()));
   }
 
-  void _apply(DevicePrefs next) {
-    final redraw = next.hideAmounts != amountsHidden;
-    amountsHidden = next.hideAmounts;
-    state = next;
-    if (redraw) redrawEverything();
-  }
-}
-
-/// Every amount is drawn from [amountsHidden] while building, so after it changes the whole app is
-/// built again, the screens under the current one included.
-void redrawEverything() {
-  void mark(Element element) {
-    element.markNeedsBuild();
-    element.visitChildren(mark);
-  }
-
-  WidgetsBinding.instance.rootElement?.visitChildren(mark);
+  void _apply(DevicePrefs next) => state = next;
 }
 
 /// After an expense is saved: a short buzz when vibration is on, and once, where to turn it off.

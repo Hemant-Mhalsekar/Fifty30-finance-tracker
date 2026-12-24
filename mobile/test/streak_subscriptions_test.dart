@@ -94,4 +94,37 @@ void main() {
     expect(s.yearlyPaise, 1968700);
     expect(s.monthlyPaise, 164100);
   });
+
+  test('subscriptions: filters, search, sort, coming up and by category', () {
+    const cats = [
+      Category(id: 'fun', name: 'Entertainment', type: BudgetType.want, archived: false),
+      Category(id: 'fit', name: 'Fitness', type: BudgetType.want, archived: false),
+    ];
+    RecurringExpense at(String id, String cat, int amount, Frequency f, String next, {bool paused = false}) =>
+        RecurringExpense(
+          id: id,
+          categoryId: cat,
+          amountPaise: amount,
+          description: id,
+          nextDueDate: next,
+          paused: paused,
+          due: false,
+          schedule: Schedule(frequency: f, dayOfMonth: 5),
+        );
+    final data = subscriptions([
+      at('Netflix', 'fun', 64900, Frequency.monthly, '2027-01-05'),
+      at('Prime', 'fun', 149900, Frequency.yearly, '2027-03-01'),
+      at('Yoga', 'fit', 30000, Frequency.weekly, '2026-12-27'),
+      at('Gym', 'fit', 150000, Frequency.monthly, '2027-01-01', paused: true),
+    ], cats);
+    List<String> names(List<Subscription> rows) => [for (final r in rows) r.item.description];
+    expect(names(shownSubscriptions(data, SubsFilter.all, SubsSort.cost, '')), ['Yoga', 'Netflix', 'Prime', 'Gym']);
+    expect(names(shownSubscriptions(data, SubsFilter.monthly, SubsSort.cost, '')), ['Netflix']);
+    expect(names(shownSubscriptions(data, SubsFilter.paused, SubsSort.cost, '')), ['Gym']);
+    expect(names(shownSubscriptions(data, SubsFilter.all, SubsSort.name, 'fit')), ['Yoga', 'Gym']);
+    expect(filterCounts(data)[SubsFilter.weekly], 1);
+    expect(names(comingUp(data, '2026-12-25', '2027-01-24')), ['Yoga', 'Netflix']);
+    expect([for (final g in byCategory(data)) (g.name, g.yearlyPaise, g.count)],
+        [('Fitness', 1560000, 1), ('Entertainment', 928700, 2)]);
+  });
 }

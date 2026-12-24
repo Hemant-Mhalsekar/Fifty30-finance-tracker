@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react'
 
-// Choices that belong to this device rather than the account: hiding amounts, vibrating on save,
+// Choices that belong to this device rather than the account: hiding the black card's amounts,
+// vibrating on save,
 // and which first-run tips were dismissed. Kept in localStorage; when it can't be used (private
 // mode), the defaults apply for the visit.
 
 export type DevicePrefs = {
-  hideAmounts: boolean
+  // The eye on Home's black card: its amounts only, nothing else in the app.
+  hideCardAmounts: boolean
   vibrate: boolean
   // "Don't like the vibration?" is shown once, after the first save.
   vibrateHintShown: boolean
@@ -13,7 +15,7 @@ export type DevicePrefs = {
 }
 
 const KEY = 'fifty30.devicePrefs'
-const DEFAULTS: DevicePrefs = { hideAmounts: false, vibrate: true, vibrateHintShown: false, tipsDismissed: false }
+const DEFAULTS: DevicePrefs = { hideCardAmounts: false, vibrate: true, vibrateHintShown: false, tipsDismissed: false }
 
 let current: DevicePrefs = read()
 const listeners = new Set<() => void>()

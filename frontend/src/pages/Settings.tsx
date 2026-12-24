@@ -616,15 +616,10 @@ function AppearanceSettings() {
   )
 }
 
-// Choices kept on this device only: hiding amounts and vibrating on save.
+// Choices kept on this device only. Hiding amounts is the eye on Home's card, where the amounts are.
 function DeviceSettings() {
   const prefs = usePrefs()
-  const rows: { key: 'hideAmounts' | 'vibrate'; label: string; hint: string }[] = [
-    {
-      key: 'hideAmounts',
-      label: 'Hide amounts',
-      hint: 'Shows ₹•••• instead of every amount, for using Fifty30 in public. The eye button does the same.',
-    },
+  const rows: { key: 'vibrate'; label: string; hint: string }[] = [
     {
       key: 'vibrate',
       label: 'Vibrate when you add an expense',

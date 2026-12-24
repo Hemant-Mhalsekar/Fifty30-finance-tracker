@@ -68,7 +68,7 @@ class RecurringScreen extends ConsumerWidget {
                 if (categories.isNotEmpty) RecurringSuggestions(categories: categories),
                 if (items.isEmpty)
                   EmptyState(
-                    emoji: '🔁',
+                    icon: Icons.event_repeat_outlined,
                     title: 'No recurring payments yet',
                     body: 'Add rent, SIPs, EMIs, subscriptions or a weekly payment. When one is due, Home asks you '
                         'to add it (with the amount you actually paid) or skip it. Nothing is logged without a tap.',

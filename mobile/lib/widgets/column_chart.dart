@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../core/money.dart';
 import '../core/theme.dart';
 import 'app_card.dart';
 
@@ -330,7 +329,7 @@ class Insights extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2, right: 8),
                     child: Icon(Icons.auto_awesome, size: 14, color: p.saveText),
                   ),
-                  Expanded(child: Text(maskAmounts(line))),
+                  Expanded(child: Text(line)),
                 ],
               ),
             ),

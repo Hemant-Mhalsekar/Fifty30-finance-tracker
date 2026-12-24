@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { GoalView } from '../api'
 import { formatPaiseShort } from '../money'
+import { CheckCircleIcon } from './icons'
 
 const COLORS = ['var(--need)', 'var(--want)', 'var(--save)', 'var(--purple)', 'var(--amber)']
 
@@ -31,8 +32,8 @@ export default function GoalCelebration({ goal, onClose }: { goal: GoalView; onC
         ))}
       </div>
       <div className="card celebrate-card" onClick={(e) => e.stopPropagation()}>
-        <span className="celebrate-emoji" aria-hidden="true">
-          🎉
+        <span className="celebrate-icon" aria-hidden="true">
+          <CheckCircleIcon size={36} />
         </span>
         <h2 id="celebrate-title">You reached {goal.name}!</h2>
         <p className="muted">

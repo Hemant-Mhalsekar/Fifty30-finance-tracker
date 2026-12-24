@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getWeekly } from '../api'
+import { FlameIcon } from './icons'
 import { todayIst } from '../dates'
 import { noSpendStreak, type DayState, type NoSpendStreak } from '../streak'
 
@@ -41,8 +42,8 @@ export default function NoSpendStreakCard({ reloadKey = 0 }: { reloadKey?: numbe
   return (
     <article className="card streak-card" aria-labelledby="streak-title">
       <div className="streak-top">
-        <span className="streak-flame" aria-hidden="true">
-          {days > 0 ? '🔥' : '🌱'}
+        <span className={`streak-flame ${days > 0 ? 'lit' : ''}`} aria-hidden="true">
+          <FlameIcon size={22} />
         </span>
         <div>
           <h2 id="streak-title">{headline}</h2>

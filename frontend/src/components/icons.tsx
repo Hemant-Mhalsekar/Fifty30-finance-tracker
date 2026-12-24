@@ -320,6 +320,29 @@ const TYPE_FALLBACK: Record<BudgetType, (p: IconProps) => ReactNode> = {
 
 /** Picks an icon from the category's name, falling back to one for its type. */
 /** The category's own emoji when it has one, otherwise an icon picked from its name or type. */
+
+// ---- states ----
+
+export const FlameIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 3.5c.8 2.8 4.8 4.6 4.8 9.3a4.8 4.8 0 0 1-9.6 0c0-2.3 1.3-3.4 1.9-4.8.9 1.3 1.8 1.8 2.7 1.8-.8-1.9-.5-4.3.2-6.3z" />
+  </Icon>
+)
+
+export const CheckCircleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="m8.2 12.2 2.6 2.6 5-5.3" />
+  </Icon>
+)
+
+export const TagsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 12.2V5.5A1.5 1.5 0 0 1 5.5 4h6.7l7.5 7.5a1.5 1.5 0 0 1 0 2.1l-6.1 6.1a1.5 1.5 0 0 1-2.1 0z" />
+    <path d="M8.5 8.5h.01" />
+  </Icon>
+)
+
 export function CategoryIcon({
   name,
   type,

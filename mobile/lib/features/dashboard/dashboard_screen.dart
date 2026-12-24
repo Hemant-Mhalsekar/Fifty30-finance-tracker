@@ -50,15 +50,8 @@ class DashboardScreen extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(name == null ? greeting() : '${greeting()}, $name',
-                      style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                ),
-                const HideAmountsButton(),
-              ],
-            ),
+            Text(name == null ? greeting() : '${greeting()}, $name',
+                style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
             if (report.value case final r?)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -148,14 +141,17 @@ class _LoadError extends StatelessWidget {
   }
 }
 
-class _TodayCard extends StatelessWidget {
+/// The black card at the top of Home, like the website's. Its eye hides this card's amounts only.
+class _TodayCard extends ConsumerWidget {
   const _TodayCard({required this.report});
 
   final CycleReport report;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = Palette.of(context);
+    final hidden = ref.watch(devicePrefsProvider.select((d) => d.hideCardAmounts));
+    String money(int paise) => hidden ? hiddenAmount : formatPaiseShort(paise);
     final text = Theme.of(context).textTheme;
     final budget = report.needs.allocatedPaise + report.wants.allocatedPaise;
     final left = report.needs.remainingPaise + report.wants.remainingPaise;
@@ -167,31 +163,38 @@ class _TodayCard extends StatelessWidget {
       Tone.bad => (p.dangerSoft, p.danger),
     };
     return AppCard(
+      color: p.hero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(child: Text('You can spend today', style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+              Expanded(
+                child: Text('You can spend today',
+                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: p.heroMuted)),
+              ),
               Pill(status.label, background: pillBg, foreground: pillFg),
+              const HideAmountsButton(),
             ],
           ),
           const SizedBox(height: 8),
-          Text(formatPaiseShort(dailyAllowancePaise(report)),
-              style: text.displaySmall?.copyWith(fontWeight: FontWeight.w800, color: left < 0 ? p.danger : null)),
+          Text(money(dailyAllowancePaise(report)),
+              style: text.displaySmall
+                  ?.copyWith(fontWeight: FontWeight.w800, color: left < 0 ? const Color(0xFFFF8A80) : p.heroText)),
           const SizedBox(height: 4),
           Text(
             left < 0
-                ? 'Over your needs and wants plan by ${formatPaise(-left)}'
-                : '${formatPaiseShort(left)} of ${formatPaiseShort(budget)} left for needs and wants, '
+                ? 'Over your needs and wants plan by ${money(-left)}'
+                : '${money(left)} of ${money(budget)} left for needs and wants, '
                     '$daysLeft ${daysLeft == 1 ? 'day' : 'days'} to go',
-            style: TextStyle(color: left < 0 ? p.danger : p.muted),
+            style: TextStyle(color: left < 0 ? const Color(0xFFFF8A80) : p.heroMuted),
           ),
           const SizedBox(height: 14),
           Meter(
             height: 10,
-            semanticLabel: 'Needs ${formatPaiseShort(report.needs.spentPaise)} and wants '
-                '${formatPaiseShort(report.wants.spentPaise)} spent of ${formatPaiseShort(budget)}',
+            track: const Color(0xFF333338),
+            semanticLabel: 'Needs ${money(report.needs.spentPaise)} and wants '
+                '${money(report.wants.spentPaise)} spent of ${money(budget)}',
             parts: [
               (share: budget > 0 ? report.needs.spentPaise / budget : 0.0, color: p.need),
               (share: budget > 0 ? report.wants.spentPaise / budget : 0.0, color: p.want),
@@ -604,19 +607,22 @@ class _RecentExpenses extends ConsumerWidget {
   }
 }
 
-/// The eye button: hides or shows every amount in the app, on this phone.
+/// The eye on Home's top card: hides or shows that card's amounts, on this phone.
 class HideAmountsButton extends ConsumerWidget {
   const HideAmountsButton({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final hidden = ref.watch(devicePrefsProvider.select((p) => p.hideAmounts));
+    final p = Palette.of(context);
+    final hidden = ref.watch(devicePrefsProvider.select((d) => d.hideCardAmounts));
     return IconButton(
       tooltip: hidden ? 'Show amounts' : 'Hide amounts',
       isSelected: hidden,
+      color: p.heroMuted,
+      selectedIcon: Icon(Icons.visibility_off_outlined, color: p.heroText),
       icon: const Icon(Icons.visibility_outlined),
-      selectedIcon: const Icon(Icons.visibility_off_outlined),
-      onPressed: () => ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(hideAmounts: !hidden)),
+      onPressed: () =>
+          ref.read(devicePrefsProvider.notifier).update((d) => d.copyWith(hideCardAmounts: !hidden)),
     );
   }
 }

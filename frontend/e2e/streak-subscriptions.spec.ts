@@ -51,10 +51,23 @@ test('Subscriptions: empty at first, then every recurring want with its yearly c
 
   await page.reload()
   await expect(page.getByText('₹9,287', { exact: true })).toBeVisible()
-  const rows = page.getByRole('list', { name: 'Running subscriptions' }).getByRole('listitem')
+  // One row each (the column titles are hidden from screen readers).
+  const rows = page.getByRole('list', { name: 'Subscriptions' }).getByRole('listitem')
   await expect(rows).toHaveCount(2)
   await expect(rows.first()).toContainText('Netflix')
   await expect(rows.first()).toContainText('₹7,788')
   await expect(page.locator('main')).not.toContainText('House rent')
-  await expect(page.getByText(/The biggest is Netflix/)).toBeVisible()
+  await expect(page.getByText(/Stopping Netflix keeps/)).toBeVisible()
+
+  // Filters, search and sort.
+  await page.getByRole('button', { name: /^Yearly/ }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Prime')
+  await page.getByRole('button', { name: /^All/ }).click()
+  await page.getByLabel('Search subscriptions').fill('net')
+  await expect(rows).toHaveCount(1)
+  await page.getByLabel('Search subscriptions').fill('')
+  await page.getByLabel('Sort').selectOption('NAME')
+  await expect(rows.first()).toContainText('Netflix')
+  await expect(rows.nth(1)).toContainText('Prime')
 })

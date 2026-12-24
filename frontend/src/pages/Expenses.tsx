@@ -15,7 +15,7 @@ import {
 import AskFifty30 from '../components/AskFifty30'
 import ExpenseForm from '../components/ExpenseForm'
 import ExpenseRow from '../components/ExpenseRow'
-import { CalendarIcon, DownloadIcon, PencilIcon, SearchIcon, TrashIcon } from '../components/icons'
+import { CalendarIcon, DownloadIcon, PencilIcon, ReceiptIcon, SearchIcon, TrashIcon } from '../components/icons'
 import { formatRange, todayIst } from '../dates'
 import { dayLabel } from '../display'
 import { formatPaiseShort } from '../money'
@@ -421,7 +421,7 @@ export default function Expenses() {
         (page.items.length === 0 ? (
           query.categoryId || query.type || query.q ? (
             <EmptyState
-              emoji="🔍"
+              icon={<SearchIcon size={26} />}
               title="Nothing matches these filters"
               action={
                 <button
@@ -440,7 +440,7 @@ export default function Expenses() {
             </EmptyState>
           ) : rangeIsCycle ? (
             <EmptyState
-              emoji="🧾"
+              icon={<ReceiptIcon size={26} />}
               title="No expenses this cycle yet"
               action={
                 <Link className="button" to="/add">
@@ -452,7 +452,7 @@ export default function Expenses() {
             </EmptyState>
           ) : (
             <EmptyState
-              emoji="📅"
+              icon={<CalendarIcon size={26} />}
               title="No expenses in these dates"
               action={
                 <button type="button" className="secondary" onClick={() => updateFilter(cycleRange)}>

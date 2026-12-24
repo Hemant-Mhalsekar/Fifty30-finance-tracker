@@ -75,7 +75,12 @@ class _CelebrationState extends State<_Celebration> with SingleTickerProviderSta
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const ExcludeSemantics(child: Text('🎉', style: TextStyle(fontSize: 48))),
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(color: p.saveSoft, shape: BoxShape.circle),
+                      child: Icon(Icons.check_circle_outline, color: p.saveText, size: 40),
+                    ),
                     const SizedBox(height: 10),
                     Semantics(
                       header: true,

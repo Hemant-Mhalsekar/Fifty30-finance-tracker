@@ -31,19 +31,11 @@ String groupIndian(int value) {
   return '${parts.join(',')},$last3';
 }
 
-/// "Hide amounts" (set from the phone's saved choice): every amount shows as [hiddenAmount].
-bool amountsHidden = false;
-
+/// What Home's top card shows in place of an amount while its eye is closed.
 const hiddenAmount = '₹••••';
-
-/// Text from the server (AI lines, answers) with its amounts hidden while "Hide amounts" is on.
-String maskAmounts(String text) => amountsHidden
-    ? text.replaceAll(RegExp(r'[−-]?₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:k|L|Cr)\b)?'), hiddenAmount)
-    : text;
 
 /// 12345678 -> "₹1,23,456.78", -500 -> "-₹5.00".
 String formatPaise(int paise) {
-  if (amountsHidden) return hiddenAmount;
   final sign = paise < 0 ? '-' : '';
   final abs = paise.abs();
   return '$sign₹${groupIndian(abs ~/ 100)}.${(abs % 100).toString().padLeft(2, '0')}';
@@ -51,7 +43,6 @@ String formatPaise(int paise) {
 
 /// Like formatPaise without ".00" on whole rupees: 2500000 -> "₹25,000".
 String formatPaiseShort(int paise) {
-  if (amountsHidden) return hiddenAmount;
   final full = formatPaise(paise);
   return paise % 100 == 0 ? full.substring(0, full.length - 3) : full;
 }
@@ -65,7 +56,6 @@ String formatPaiseShort(int paise) {
 
 /// "₹12k", "₹1.5L", "₹2Cr": a short amount for the top of a chart column, like the website.
 String formatPaiseCompact(int paise) {
-  if (amountsHidden) return '₹••';
   final sign = paise < 0 ? '−' : '';
   final rupees = paise.abs() / 100;
   String unit(double value, String suffix) {

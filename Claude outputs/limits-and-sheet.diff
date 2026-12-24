@@ -1,0 +1,1666 @@
+diff --git a/backend/src/main/java/com/financetracker/category/Category.java b/backend/src/main/java/com/financetracker/category/Category.java
+index 49e9627..cc60c41 100644
+--- a/backend/src/main/java/com/financetracker/category/Category.java
++++ b/backend/src/main/java/com/financetracker/category/Category.java
+@@ -43,6 +43,10 @@ public class Category {
+     @Column
+     private String emoji;
+ 
++    // Optional limit per pay cycle (V23), alerted at 80% and 100%. Null: none.
++    @Column(name = "limit_paise")
++    private Long limitPaise;
++
+     protected Category() {
+         // required by JPA
+     }
+@@ -97,5 +101,13 @@ public class Category {
+     public void setEmoji(String emoji) {
+         this.emoji = emoji;
+     }
++
++    public Long getLimitPaise() {
++        return limitPaise;
++    }
++
++    public void setLimitPaise(Long limitPaise) {
++        this.limitPaise = limitPaise;
++    }
+ }
+ 
+diff --git a/backend/src/main/java/com/financetracker/category/CategoryController.java b/backend/src/main/java/com/financetracker/category/CategoryController.java
+index 1dc3623..b6659bc 100644
+--- a/backend/src/main/java/com/financetracker/category/CategoryController.java
++++ b/backend/src/main/java/com/financetracker/category/CategoryController.java
+@@ -41,7 +41,10 @@ public class CategoryController {
+             BudgetType type,
+ 
+             // Optional; blank means none.
+-            String emoji) {
++            String emoji,
++
++            // Optional limit per pay cycle.
++            Long limitPaise) {
+ 
+         public CreateCategoryRequest {
+             if (name != null) {
+@@ -50,8 +53,9 @@ public class CategoryController {
+         }
+     }
+ 
+-    // Left-out fields stay as they are. emoji "" removes it.
+-    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived, String emoji) {
++    // Left-out fields stay as they are. emoji "" removes it, limitPaise 0 removes the limit.
++    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived, String emoji,
++            Long limitPaise) {
+     }
+ 
+     private final CategoryService categoryService;
+@@ -75,12 +79,14 @@ public class CategoryController {
+             @AuthenticationPrincipal Jwt jwt,
+             @Valid @RequestBody CreateCategoryRequest request) {
+         UUID userId = UUID.fromString(jwt.getSubject());
+-        CategoryView created = categoryService.create(userId, request.name(), request.type(), request.emoji());
++        CategoryView created = categoryService.create(userId, request.name(), request.type(), request.emoji(),
++                request.limitPaise());
+         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+     }
+ 
+-    @Operation(summary = "Rename, retype, archive or restore a category, or give it an emoji",
+-            description = "The Other category can only get an emoji. emoji \"\" removes it.")
++    @Operation(summary = "Rename, retype, archive or restore a category, or give it an emoji or a limit",
++            description = "The Other category can only get an emoji and a limit. emoji \"\" removes the emoji,"
++                    + " limitPaise 0 the limit (a limit per pay cycle, alerted at 80% and 100%).")
+     @PatchMapping("/{id}")
+     public CategoryView update(
+             @AuthenticationPrincipal Jwt jwt,
+@@ -93,7 +99,8 @@ public class CategoryController {
+                 request.name(),
+                 request.type(),
+                 request.archived(),
+-                request.emoji());
++                request.emoji(),
++                request.limitPaise());
+     }
+ 
+     @Operation(summary = "Delete a category",
+diff --git a/backend/src/main/java/com/financetracker/category/CategoryService.java b/backend/src/main/java/com/financetracker/category/CategoryService.java
+index 6088f16..6300489 100644
+--- a/backend/src/main/java/com/financetracker/category/CategoryService.java
++++ b/backend/src/main/java/com/financetracker/category/CategoryService.java
+@@ -60,8 +60,14 @@ public class CategoryService {
+ 
+     @Transactional
+     public CategoryView create(UUID userId, String name, BudgetType type, String emoji) {
++        return create(userId, name, type, emoji, null);
++    }
++
++    @Transactional
++    public CategoryView create(UUID userId, String name, BudgetType type, String emoji, Long limitPaise) {
+         String trimmedName = validateAndTrimName(name);
+         String cleanEmoji = validateEmoji(emoji);
++        Long limit = limitPaise == null ? null : validateLimit(limitPaise);
+         if (type == null) {
+             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type is required");
+         }
+@@ -76,6 +82,7 @@ public class CategoryService {
+         try {
+             Category created = new Category(userId, trimmedName, type);
+             created.setEmoji(cleanEmoji);
++            created.setLimitPaise(limit);
+             category = categoryRepository.saveAndFlush(created);
+         } catch (DataIntegrityViolationException e) {
+             throw duplicateName();
+@@ -90,19 +97,28 @@ public class CategoryService {
+ 
+     @Transactional
+     public CategoryView update(UUID userId, UUID id, String name, BudgetType type, Boolean archived, String emoji) {
+-        if (name == null && type == null && archived == null && emoji == null) {
++        return update(userId, id, name, type, archived, emoji, null);
++    }
++
++    @Transactional
++    public CategoryView update(UUID userId, UUID id, String name, BudgetType type, Boolean archived, String emoji,
++            Long limitPaise) {
++        if (name == null && type == null && archived == null && emoji == null && limitPaise == null) {
+             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing to update");
+         }
+ 
+         Category category = categoryRepository.findByIdAndUserId(id, userId)
+                 .orElseThrow(CategoryService::notFound);
+-        // Other can't be renamed, retyped or archived, but it can get an emoji like any category.
++        // Other can't be renamed, retyped or archived, but it can get an emoji and a limit like any category.
+         if (category.getType() == null && (name != null || type != null || archived != null)) {
+             throw new ResponseStatusException(HttpStatus.CONFLICT, PROTECTED_CATEGORY_MESSAGE);
+         }
+         if (emoji != null) {
+             category.setEmoji(validateEmoji(emoji));
+         }
++        if (limitPaise != null) {
++            category.setLimitPaise(limitPaise == 0 ? null : validateLimit(limitPaise));
++        }
+ 
+         if (name != null) {
+             String trimmedName = validateAndTrimName(name);
+@@ -150,6 +166,16 @@ public class CategoryService {
+ 
+     static final String EMOJI_TOO_LONG = "Choose one emoji";
+ 
++    public static final String LIMIT_RANGE = "Limit must be between ₹1 and ₹10,00,00,000";
++
++    // A limit per pay cycle: whole paise, ₹1 up to the largest amount anywhere in Fifty30.
++    private static long validateLimit(long limitPaise) {
++        if (limitPaise < 100 || limitPaise > 10_000_000_000L) {
++            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LIMIT_RANGE);
++        }
++        return limitPaise;
++    }
++
+     /** Blank means none; otherwise one emoji (up to 16 characters, for skin tones and joined emoji). */
+     static String validateEmoji(String emoji) {
+         if (emoji == null || emoji.isBlank()) {
+diff --git a/backend/src/main/java/com/financetracker/category/CategoryView.java b/backend/src/main/java/com/financetracker/category/CategoryView.java
+index ecb88de..ce1afe7 100644
+--- a/backend/src/main/java/com/financetracker/category/CategoryView.java
++++ b/backend/src/main/java/com/financetracker/category/CategoryView.java
+@@ -4,8 +4,9 @@ import java.util.UUID;
+ 
+ import com.financetracker.common.BudgetType;
+ 
+-// type is null for the protected Other category. emoji is null until the person picks one.
+-public record CategoryView(UUID id, String name, BudgetType type, boolean archived, String emoji) {
++// type is null for the protected Other category. emoji is null until the person picks one, and
++// limitPaise (a limit per pay cycle) until one is set.
++public record CategoryView(UUID id, String name, BudgetType type, boolean archived, String emoji, Long limitPaise) {
+ 
+     public static CategoryView from(Category category) {
+         return new CategoryView(
+@@ -13,7 +14,8 @@ public record CategoryView(UUID id, String name, BudgetType type, boolean archiv
+                 category.getName(),
+                 category.getType(),
+                 category.isArchived(),
+-                category.getEmoji());
++                category.getEmoji(),
++                category.getLimitPaise());
+     }
+ }
+ 
+diff --git a/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java b/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java
+index 6da1019..081696b 100644
+--- a/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java
++++ b/backend/src/main/java/com/financetracker/config/ApiResponsesConfig.java
+@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Bean;
+ import org.springframework.context.annotation.Configuration;
+ import org.springframework.http.HttpStatus;
+ 
++import com.financetracker.category.CategoryService;
+ import com.financetracker.demo.DemoReadOnlyInterceptor;
+ import com.financetracker.demo.DemoService;
+ 
+@@ -209,10 +210,10 @@ public class ApiResponsesConfig {
+             // Categories
+             doc("GET /api/categories", 200, "Categories, archived ones only when asked."),
+             doc("POST /api/categories", 201, "Created.",
+-                    err(400, "Name is required", NAME_LENGTH, "Type is required"),
++                    err(400, "Name is required", NAME_LENGTH, "Type is required", CategoryService.LIMIT_RANGE),
+                     err(409, DUPLICATE_CATEGORY, "Category limit reached")),
+             doc("PATCH /api/categories/{id}", 200, "The changed category.",
+-                    err(400, "Nothing to update", "Name is required", NAME_LENGTH),
++                    err(400, "Nothing to update", "Name is required", NAME_LENGTH, CategoryService.LIMIT_RANGE),
+                     err(404, "Category not found"),
+                     err(409, "This category cannot be changed", DUPLICATE_CATEGORY)),
+             doc("DELETE /api/categories/{id}", 204, "Deleted.",
+diff --git a/backend/src/main/java/com/financetracker/expense/ExpenseCreated.java b/backend/src/main/java/com/financetracker/expense/ExpenseCreated.java
+index 04d1a2c..7fef24b 100644
+--- a/backend/src/main/java/com/financetracker/expense/ExpenseCreated.java
++++ b/backend/src/main/java/com/financetracker/expense/ExpenseCreated.java
+@@ -6,5 +6,5 @@ import java.util.UUID;
+ import com.financetracker.common.BudgetType;
+ 
+ /** Published when a new expense is stored (not when a retry returns one already stored). */
+-public record ExpenseCreated(UUID userId, BudgetType type, long amountPaise, LocalDate expenseDate) {
++public record ExpenseCreated(UUID userId, BudgetType type, long amountPaise, LocalDate expenseDate, UUID categoryId) {
+ }
+diff --git a/backend/src/main/java/com/financetracker/expense/ExpenseService.java b/backend/src/main/java/com/financetracker/expense/ExpenseService.java
+index cb3b793..8eb7f8d 100644
+--- a/backend/src/main/java/com/financetracker/expense/ExpenseService.java
++++ b/backend/src/main/java/com/financetracker/expense/ExpenseService.java
+@@ -106,7 +106,8 @@ public class ExpenseService {
+         expense.setPaymentMethod(paymentMethod);
+         ExpenseView saved = ExpenseView.from(expenseRepository.saveAndFlush(expense));
+         // Heard only after the transaction commits (budget alerts); a rollback sends nothing.
+-        events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate()));
++        events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate(),
++                saved.categoryId()));
+         return saved;
+     }
+ 
+diff --git a/backend/src/main/java/com/financetracker/notification/ReminderQueries.java b/backend/src/main/java/com/financetracker/notification/ReminderQueries.java
+index 4a9f2fb..1ced133 100644
+--- a/backend/src/main/java/com/financetracker/notification/ReminderQueries.java
++++ b/backend/src/main/java/com/financetracker/notification/ReminderQueries.java
+@@ -18,6 +18,10 @@ public class ReminderQueries {
+     public record Spending(long paise, int count) {
+     }
+ 
++    /** A category with a limit per pay cycle, and what it has had in the cycle so far. */
++    public record CategoryLimit(String name, long limitPaise, long spentPaise) {
++    }
++
+     private final JdbcTemplate jdbc;
+ 
+     public ReminderQueries(JdbcTemplate jdbc) {
+@@ -71,6 +75,18 @@ public class ReminderQueries {
+     }
+ 
+     /** Claims a send: true only for the first caller with this user, kind and period. */
++    /** Empty when the category has no limit (or isn't the person's). */
++    public java.util.Optional<CategoryLimit> categoryLimit(UUID userId, UUID categoryId, LocalDate from,
++            LocalDate to) {
++        return jdbc.query("""
++                select c.name, c.limit_paise, coalesce((select sum(e.amount_paise) from expenses e
++                        where e.user_id = c.user_id and e.category_id = c.id
++                          and e.expense_date between ? and ?), 0)
++                from categories c where c.id = ? and c.user_id = ? and c.limit_paise is not null
++                """, (rs, n) -> new CategoryLimit(rs.getString(1), rs.getLong(2), rs.getLong(3)),
++                from, to, categoryId, userId).stream().findFirst();
++    }
++
+     public boolean claim(UUID userId, String kind, String periodKey) {
+         return jdbc.update("""
+                 insert into notification_log (user_id, kind, period_key) values (?, ?, ?)
+diff --git a/backend/src/main/java/com/financetracker/notification/Reminders.java b/backend/src/main/java/com/financetracker/notification/Reminders.java
+index 399a8b2..b0bcbb2 100644
+--- a/backend/src/main/java/com/financetracker/notification/Reminders.java
++++ b/backend/src/main/java/com/financetracker/notification/Reminders.java
+@@ -173,6 +173,55 @@ public class Reminders {
+         if (expense.expenseDate().isBefore(cycle.periodStart()) || expense.expenseDate().isAfter(cycle.periodEnd())) {
+             return false;
+         }
++        // Both can be true at once: one expense can cross the wants plan and Dining's limit.
++        boolean category = categoryAlert(expense, report);
++        return bucketAlert(expense, report) || category;
++    }
++
++    // "Dining at 80% of its limit": a category's own limit per pay cycle, if it has one.
++    boolean categoryAlert(ExpenseCreated expense, CycleReport report) {
++        if (expense.categoryId() == null) {
++            return false;
++        }
++        CycleView cycle = report.cycle();
++        Optional<ReminderQueries.CategoryLimit> found = queries.categoryLimit(expense.userId(), expense.categoryId(),
++                cycle.periodStart(), cycle.periodEnd());
++        if (found.isEmpty()) {
++            return false;
++        }
++        ReminderQueries.CategoryLimit limit = found.get();
++        String level = crossed(limit.spentPaise(), expense.amountPaise(), limit.limitPaise());
++        if (level == null) {
++            return false;
++        }
++        String name = clip(limit.name(), 40);
++        long days = report.days().remaining() + 1;
++        String dayText = days + (days == 1 ? " day" : " days");
++        String title;
++        String body;
++        if (limit.spentPaise() > limit.limitPaise()) {
++            title = name + " is over its limit";
++            body = Rupees.format(limit.spentPaise() - limit.limitPaise()) + " more than its "
++                    + Rupees.format(limit.limitPaise()) + " limit, with " + dayText + " to go.";
++        } else if (level.equals("reached")) {
++            title = name + " limit used up";
++            body = "All " + Rupees.format(limit.limitPaise()) + " spent, with " + dayText + " to go.";
++        } else {
++            title = name + " at " + (limit.spentPaise() * 100 / limit.limitPaise()) + "% of its limit";
++            body = Rupees.format(limit.spentPaise()) + " of " + Rupees.format(limit.limitPaise()) + ", with "
++                    + dayText + " to go.";
++        }
++        String url = "/expenses?categoryId=" + expense.categoryId() + "&from=" + cycle.periodStart() + "&to="
++                + cycle.periodEnd();
++        // notification_log keys are at most 40 characters: the cycle plus the id's first 20 hex digits.
++        String shortId = expense.categoryId().toString().replace("-", "").substring(0, 20);
++        return send(expense.userId(), "cat-" + level, cycle.periodStart() + ":" + shortId,
++                new PushMessage(title, body, url, "category-" + shortId, 12 * 3600, PushMessage.Urgency.HIGH));
++    }
++
++    // Needs or wants crossing 80% or 100% of this cycle's plan.
++    boolean bucketAlert(ExpenseCreated expense, CycleReport report) {
++        CycleView cycle = report.cycle();
+         boolean needs = expense.type() == BudgetType.NEED;
+         CycleReport.Budget line = needs ? report.needs() : report.wants();
+         String level = crossed(line.spentPaise(), expense.amountPaise(), line.allocatedPaise());
+diff --git a/backend/src/main/resources/db/migration/V23__category_limits.sql b/backend/src/main/resources/db/migration/V23__category_limits.sql
+new file mode 100644
+index 0000000..10a2270
+--- /dev/null
++++ b/backend/src/main/resources/db/migration/V23__category_limits.sql
+@@ -0,0 +1,4 @@
++-- An optional limit per pay cycle for one category ("Dining ₹3,000"), alerted at 80% and 100%
++-- like the needs and wants plans. Null: no limit.
++ALTER TABLE categories
++    ADD COLUMN limit_paise BIGINT CHECK (limit_paise BETWEEN 100 AND 10000000000);
+diff --git a/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java b/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java
+index 992a937..6b3686f 100644
+--- a/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java
+@@ -11,6 +11,7 @@ import java.util.HashMap;
+ import java.util.Map;
+ import java.util.UUID;
+ 
++import org.hamcrest.Matchers;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.http.HttpHeaders;
+ import org.springframework.http.MediaType;
+@@ -102,4 +103,36 @@ class PaymentMethodAndEmojiIntegrationTest extends AbstractIntegrationTest {
+         mockMvc.perform(get("/api/categories").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                 .andExpect(status().isOk());
+     }
++
++    @Test
++    void aCategoryCanHaveALimitPerCycleAndLoseItAgain() throws Exception {
++        String token = registerUserAndGetToken();
++        onboardUser(token, 5_000_000L, 1);
++        UUID dining = findCategoryIdByName(token, "Dining");
++        UUID other = findCategoryIdByName(token, "Other");
++
++        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 300000}"))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.limitPaise").value(300_000));
++        // Other can have one too, like an emoji.
++        mockMvc.perform(patch("/api/categories/" + other).header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 100000}"))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.limitPaise").value(100_000));
++        // Less than ₹1 is refused; 0 removes the limit.
++        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 50}"))
++                .andExpect(status().isBadRequest());
++        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON).content("{\"limitPaise\": 0}"))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.limitPaise").value(Matchers.nullValue()));
++        // A new category can start with one.
++        mockMvc.perform(post("/api/categories").header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"name\": \"Books\", \"type\": \"WANT\", \"limitPaise\": 150000}"))
++                .andExpect(status().isCreated())
++                .andExpect(jsonPath("$.limitPaise").value(150_000));
++    }
+ }
+diff --git a/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java b/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
+index 5ec8fb5..44e681f 100644
+--- a/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
+@@ -3,6 +3,7 @@ package com.financetracker;
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+@@ -247,6 +248,35 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
+         assertEquals(2, to(phone).size());
+     }
+ 
++    @Test
++    void categoryLimitAlertsAtEightyAndOneHundredPercentOfItsOwnLimit() throws Exception {
++        String token = registerUserAndGetToken();
++        // ₹1,00,000 salary: the wants plan (₹30,000) stays far away, so only Dining's limit speaks.
++        onboardUser(token, 10_000_000L, LocalDate.now(clock).getDayOfMonth());
++        String phone = subscribe(token);
++        UUID dining = findCategoryIdByName(token, "Dining");
++        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"limitPaise\": 300000}"))
++                .andExpect(status().isOk());
++
++        logNeed(token, dining, 250_000);
++        waitFor(phone, 1);
++        assertEquals("Dining at 83% of its limit", to(phone).getFirst().title());
++        assertTrue(to(phone).getFirst().body().startsWith("₹2,500 of ₹3,000, with "), to(phone).getFirst().body());
++        assertTrue(to(phone).getFirst().url().startsWith("/expenses?categoryId=" + dining + "&from="));
++
++        logNeed(token, dining, 60_000);
++        waitFor(phone, 2);
++        assertEquals("Dining is over its limit", to(phone).get(1).title());
++        assertTrue(to(phone).get(1).body().startsWith("₹100 more than its ₹3,000 limit"), to(phone).get(1).body());
++
++        // Past both lines this cycle: nothing more.
++        logNeed(token, dining, 1_000);
++        Thread.sleep(1_000);
++        assertEquals(2, to(phone).size());
++    }
++
+     // ---- helpers ----
+ 
+     private static ZonedDateTime at(LocalDate date, int hour, int minute) {
+diff --git a/frontend/e2e/category-limits.spec.ts b/frontend/e2e/category-limits.spec.ts
+new file mode 100644
+index 0000000..6a845ed
+--- /dev/null
++++ b/frontend/e2e/category-limits.spec.ts
+@@ -0,0 +1,44 @@
++import { expect, test } from '@playwright/test'
++import { resetApi } from './helpers'
++
++test.beforeEach(async ({ request }) => {
++  await resetApi(request)
++})
++
++test('a category limit is set on Categories, warns on Home and shows on Budgets, and can be removed', async ({
++  page,
++}) => {
++  await page.goto('/categories')
++  await page.getByRole('button', { name: 'Edit Dining' }).click()
++  const dining = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Close Dining' }) })
++  const limit = dining.getByLabel('Limit per pay cycle')
++  await expect(limit).toHaveValue('')
++  // Dining already has more than ₹1,000 this cycle in the sample data.
++  await limit.fill('1000')
++  await dining.getByRole('button', { name: 'Save limit' }).click()
++  await expect(page.getByText('limit ₹1,000', { exact: true })).toBeVisible()
++
++  await page.goto('/')
++  const alerts = page.getByRole('list', { name: 'Budget alerts' })
++  await expect(alerts).toContainText(/Dining is ₹[\d,.]+ over its ₹1,000\.00 limit\./)
++  await expect(alerts.getByRole('link', { name: 'See Dining' })).toHaveAttribute('href', /categoryId=/)
++
++  await page.goto('/budgets')
++  await expect(page.getByText(/over its ₹1,000 limit/)).toBeVisible()
++
++  await page.goto('/categories')
++  await page.getByRole('button', { name: 'Edit Dining' }).click()
++  await dining.getByLabel('Limit per pay cycle').fill('')
++  await dining.getByRole('button', { name: 'Remove limit' }).click()
++  await expect(page.getByText('limit ₹1,000', { exact: true })).toHaveCount(0)
++  await page.goto('/')
++  await expect(page.getByText(/over its ₹1,000\.00 limit/)).toHaveCount(0)
++})
++
++test('Other can have a limit too', async ({ page }) => {
++  await page.goto('/categories')
++  const other = page.getByRole('listitem').filter({ hasText: 'Built in' })
++  await other.getByLabel('Limit per pay cycle').fill('500')
++  await other.getByRole('button', { name: 'Save limit' }).click()
++  await expect(other.getByText("₹500 a cycle. You're told at 80% and when it's used up.")).toBeVisible()
++})
+diff --git a/frontend/e2e/mock-api.mjs b/frontend/e2e/mock-api.mjs
+index 72eb766..ca73b08 100644
+--- a/frontend/e2e/mock-api.mjs
++++ b/frontend/e2e/mock-api.mjs
+@@ -586,7 +586,14 @@ function handle(req, res, body) {
+     if (state.categories.some((c) => c.name.toLowerCase() === body.name.toLowerCase())) {
+       return fail(res, 409, 'A category with this name already exists')
+     }
+-    const category = { id: state.id('c'), name: body.name, type: body.type, archived: false, emoji: body.emoji || null }
++    const category = {
++      id: state.id('c'),
++      name: body.name,
++      type: body.type,
++      archived: false,
++      emoji: body.emoji || null,
++      limitPaise: body.limitPaise || null,
++    }
+     state.categories.push(category)
+     return send(res, 201, category)
+   }
+@@ -594,10 +601,14 @@ function handle(req, res, body) {
+   if (match) {
+     const category = state.categories.find((c) => c.id === match[1])
+     if (!category) return fail(res, 404, 'Category not found')
+-    // Other can only get an emoji.
+-    const onlyEmoji = method === 'PATCH' && Object.keys(body).every((k) => k === 'emoji')
++    // Other can only get an emoji and a limit.
++    const onlyEmoji = method === 'PATCH' && Object.keys(body).every((k) => k === 'emoji' || k === 'limitPaise')
+     if (category.type === null && !onlyEmoji) return fail(res, 409, 'This category cannot be changed')
++    if (body.limitPaise !== undefined && body.limitPaise !== 0 && !(body.limitPaise >= 100 && body.limitPaise <= 10_000_000_000)) {
++      return fail(res, 400, 'Limit must be between ₹1 and ₹10,00,00,000')
++    }
+     if (body.emoji !== undefined) category.emoji = body.emoji || null
++    if (body.limitPaise !== undefined) category.limitPaise = body.limitPaise || null
+     if (method === 'DELETE') {
+       if (state.expenses.some((e) => e.categoryId === category.id)) {
+         return fail(res, 409, 'This category has expenses.')
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index 17c93b1..5e08779 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -658,7 +658,15 @@ export function getHistory(date?: string, count = 6): Promise<CycleHistoryItem[]
+ }
+ 
+ // emoji is the person's own, shown in place of the icon; null until they pick one.
+-export type Category = { id: string; name: string; type: BudgetType | null; archived: boolean; emoji?: string | null }
++export type Category = {
++  id: string
++  name: string
++  type: BudgetType | null
++  archived: boolean
++  emoji?: string | null
++  /** A limit per pay cycle, alerted at 80% and 100%; null or missing: none. */
++  limitPaise?: number | null
++}
+ 
+ export function listCategories(includeArchived = false): Promise<Category[]> {
+   return requestJson<Category[]>(`/api/categories${includeArchived ? '?includeArchived=true' : ''}`)
+@@ -668,10 +676,13 @@ export function createCategory(name: string, type: BudgetType, emoji?: string |
+   return sendJson<Category>('/api/categories', 'POST', { name, type, ...(emoji ? { emoji } : {}) })
+ }
+ 
+-/** Only the fields given are changed. Other (type null) can only get an emoji. emoji "" removes it. */
++/**
++ * Only the fields given are changed. Other (type null) can only get an emoji and a limit.
++ * emoji "" removes the emoji, limitPaise 0 the limit.
++ */
+ export function updateCategory(
+   id: string,
+-  changes: { name?: string; type?: BudgetType; archived?: boolean; emoji?: string },
++  changes: { name?: string; type?: BudgetType; archived?: boolean; emoji?: string; limitPaise?: number },
+ ): Promise<Category> {
+   return sendJson<Category>(`/api/categories/${encodeURIComponent(id)}`, 'PATCH', changes)
+ }
+diff --git a/frontend/src/budgetAlerts.test.ts b/frontend/src/budgetAlerts.test.ts
+index 58c9b2b..2bed7cc 100644
+--- a/frontend/src/budgetAlerts.test.ts
++++ b/frontend/src/budgetAlerts.test.ts
+@@ -1,6 +1,16 @@
+ import { describe, expect, it } from 'vitest'
+-import type { CycleReport } from './api'
+-import { alertLevel, alertText, budgetAlerts, crossedLevel, crossedText } from './budgetAlerts'
++import type { Category, CycleReport } from './api'
++import {
++  alertLevel,
++  alertText,
++  budgetAlerts,
++  categoryAlertText,
++  categoryAlerts,
++  categorySpent,
++  crossedCategoryText,
++  crossedLevel,
++  crossedText,
++} from './budgetAlerts'
+ 
+ function report(needsSpent: number, wantsSpent: number): CycleReport {
+   const line = (allocated: number, spent: number) => ({
+@@ -59,3 +69,36 @@ describe('crossedLevel', () => {
+     expect(crossedText('NEED', 'reached', 10_100_00, 10_000_00)).toBe('Heads up: needs are now ₹100.00 over plan.')
+   })
+ })
++
++describe('category limits', () => {
++  const report = {
++    categories: [
++      { categoryId: 'dining', name: 'Dining', archived: false, type: 'WANT', spentPaise: 250_000, expenseCount: 5 },
++      { categoryId: 'other', name: 'Other', archived: false, type: 'NEED', spentPaise: 30_000, expenseCount: 1 },
++      { categoryId: 'other', name: 'Other', archived: false, type: 'WANT', spentPaise: 80_000, expenseCount: 2 },
++      { categoryId: 'fuel', name: 'Fuel', archived: false, type: 'NEED', spentPaise: 100_000, expenseCount: 2 },
++    ],
++  } as unknown as CycleReport
++  const categories: Category[] = [
++    { id: 'dining', name: 'Dining', type: 'WANT', archived: false, limitPaise: 300_000 },
++    { id: 'other', name: 'Other', type: null, archived: false, limitPaise: 100_000 },
++    { id: 'fuel', name: 'Fuel', type: 'NEED', archived: false, limitPaise: 500_000 },
++    { id: 'gym', name: 'Gym', type: 'WANT', archived: false },
++  ]
++
++  it('adds up Other across types, and lists those at 80% or more, the fullest first', () => {
++    expect(categorySpent(report, 'other')).toBe(110_000)
++    const alerts = categoryAlerts(report, categories)
++    expect(alerts.map((a) => [a.name, a.level, a.percent, a.over])).toEqual([
++      ['Other', 'reached', 110, true],
++      ['Dining', 'near', 83, false],
++    ])
++    expect(categoryAlertText(alerts[0], 3)).toBe('Other is ₹100.00 over its ₹1,000.00 limit.')
++    expect(categoryAlertText(alerts[1], 1)).toBe('Dining: 83% of its ₹3,000.00 limit used, with 1 day to go.')
++  })
++
++  it('says when one expense takes a category across a line', () => {
++    expect(crossedCategoryText('Dining', 'near', 250_000, 300_000)).toBe('Dining is at 83% of its limit.')
++    expect(crossedCategoryText('Dining', 'reached', 300_000, 300_000)).toBe('That uses up the Dining limit for this cycle.')
++  })
++})
+diff --git a/frontend/src/budgetAlerts.ts b/frontend/src/budgetAlerts.ts
+index b73acde..85f37b1 100644
+--- a/frontend/src/budgetAlerts.ts
++++ b/frontend/src/budgetAlerts.ts
+@@ -1,4 +1,4 @@
+-import type { BudgetType, CycleReport } from './api'
++import type { BudgetType, Category, CycleReport } from './api'
+ import { formatPaise } from './money'
+ 
+ // Needs and wants warn at 80% of their plan and again when the plan is used up.
+@@ -79,3 +79,56 @@ export function crossedText(type: AlertType, level: AlertLevel, spentPaise: numb
+   const percent = Math.floor((spentPaise * 100) / allocatedPaise)
+   return `Heads up: ${name} are at ${percent}% of the plan, ${formatPaise(allocatedPaise - spentPaise)} left.`
+ }
++
++// ---- a category's own limit ("Dining ₹3,000 a cycle") ----
++
++export type CategoryAlert = {
++  categoryId: string
++  name: string
++  level: AlertLevel
++  limitPaise: number
++  spentPaise: number
++  percent: number
++  over: boolean
++}
++
++/** What a category has had this cycle; Other can show up once per type, so its rows add up. */
++export function categorySpent(report: CycleReport, categoryId: string): number {
++  return report.categories.filter((c) => c.categoryId === categoryId).reduce((t, c) => t + c.spentPaise, 0)
++}
++
++/** Categories at 80% or more of their limit, the fullest first. */
++export function categoryAlerts(report: CycleReport, categories: Category[]): CategoryAlert[] {
++  const alerts: CategoryAlert[] = []
++  for (const c of categories) {
++    if (!c.limitPaise || c.archived) continue
++    const spent = categorySpent(report, c.id)
++    const level = alertLevel(spent, c.limitPaise)
++    if (!level) continue
++    alerts.push({
++      categoryId: c.id,
++      name: c.name,
++      level,
++      limitPaise: c.limitPaise,
++      spentPaise: spent,
++      percent: Math.floor((spent * 100) / c.limitPaise),
++      over: spent > c.limitPaise,
++    })
++  }
++  return alerts.sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name))
++}
++
++/** Dashboard sentence. daysLeft counts today. */
++export function categoryAlertText(alert: CategoryAlert, daysLeft: number): string {
++  const days = `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}`
++  if (alert.over) return `${alert.name} is ${formatPaise(alert.spentPaise - alert.limitPaise)} over its ${formatPaise(alert.limitPaise)} limit.`
++  if (alert.level === 'reached') return `${alert.name}: the whole ${formatPaise(alert.limitPaise)} limit is used, with ${days} to go.`
++  return `${alert.name}: ${alert.percent}% of its ${formatPaise(alert.limitPaise)} limit used, with ${days} to go.`
++}
++
++/** Added to "Saved" when an expense takes its category across 80% or 100% of its limit. */
++export function crossedCategoryText(name: string, level: AlertLevel, spentPaise: number, limitPaise: number): string {
++  if (spentPaise > limitPaise) return `${name} is now ${formatPaise(spentPaise - limitPaise)} over its limit.`
++  if (level === 'reached') return `That uses up the ${name} limit for this cycle.`
++  return `${name} is at ${Math.floor((spentPaise * 100) / limitPaise)}% of its limit.`
++}
+diff --git a/frontend/src/components/LimitField.tsx b/frontend/src/components/LimitField.tsx
+new file mode 100644
+index 0000000..4a42929
+--- /dev/null
++++ b/frontend/src/components/LimitField.tsx
+@@ -0,0 +1,65 @@
++import { useId, useState, type FormEvent } from 'react'
++import { formatPaiseShort, paiseToInput, parseRupeesToPaise } from '../money'
++
++/**
++ * A category's limit per pay cycle: an amount and Save, or Remove. Alerts come at 80% and 100%.
++ * onSave gets paise, or 0 to remove the limit.
++ */
++export default function LimitField({
++  limitPaise,
++  disabled,
++  onSave,
++}: {
++  limitPaise: number | null | undefined
++  disabled?: boolean
++  onSave: (paise: number) => Promise<void>
++}) {
++  const id = useId()
++  const [text, setText] = useState(limitPaise ? paiseToInput(limitPaise) : '')
++  const [error, setError] = useState<string | null>(null)
++  const typed = text.trim() ? parseRupeesToPaise(text) : null
++  const changed = (typed ?? 0) !== (limitPaise ?? 0)
++
++  async function save(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault()
++    if (text.trim() && (typed === null || typed < 100)) {
++      setError('Enter an amount of at least ₹1')
++      return
++    }
++    setError(null)
++    await onSave(typed ?? 0)
++  }
++
++  return (
++    <form className="field" onSubmit={(e) => void save(e)} noValidate>
++      <label htmlFor={id}>Limit per pay cycle</label>
++      <div className="inline-fields">
++        <div className="amount-mini">
++          <span aria-hidden="true">₹</span>
++          <input
++            id={id}
++            inputMode="decimal"
++            placeholder="No limit"
++            value={text}
++            disabled={disabled}
++            onChange={(e) => setText(e.target.value)}
++          />
++        </div>
++        <button type="submit" className="secondary" disabled={disabled || !changed}>
++          {limitPaise && !text.trim() ? 'Remove limit' : 'Save limit'}
++        </button>
++      </div>
++      {error ? (
++        <p className="error" role="alert">
++          {error}
++        </p>
++      ) : (
++        <p className="hint">
++          {limitPaise
++            ? `${formatPaiseShort(limitPaise)} a cycle. You're told at 80% and when it's used up.`
++            : "Optional. You're told at 80% of it and when it's used up."}
++        </p>
++      )}
++    </form>
++  )
++}
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index 7faeb6d..51ab4e2 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -6170,3 +6170,25 @@ button,
+   font-size: 0.875rem;
+   color: var(--muted);
+ }
++
++.limit-note {
++  font-weight: 400;
++  font-size: 0.8125rem;
++}
++
++.limit-line {
++  display: block;
++  margin-top: 0.15rem;
++  color: var(--muted);
++  font-size: 0.8125rem;
++}
++
++.limit-line.near {
++  color: var(--want-text);
++  font-weight: 600;
++}
++
++.limit-line.reached {
++  color: var(--danger);
++  font-weight: 600;
++}
+diff --git a/frontend/src/pages/AddExpense.tsx b/frontend/src/pages/AddExpense.tsx
+index 4957be4..5cfdd44 100644
+--- a/frontend/src/pages/AddExpense.tsx
++++ b/frontend/src/pages/AddExpense.tsx
+@@ -10,7 +10,7 @@ import {
+   type Expense,
+   type NewExpense,
+ } from '../api'
+-import { crossedLevel, crossedText } from '../budgetAlerts'
++import { categorySpent, crossedCategoryText, crossedLevel, crossedText } from '../budgetAlerts'
+ import { orderByRecentUse } from '../categoryOrder'
+ import ExpenseForm from '../components/ExpenseForm'
+ import QuickRepeats, { type Logged } from '../components/QuickRepeats'
+@@ -53,7 +53,7 @@ export default function AddExpense() {
+   async function send(expense: NewExpense, category: Category): Promise<Logged> {
+     const saved = await createExpense(expense)
+     buzz()
+-    const alert = await budgetNote(saved)
++    const alert = await budgetNote(saved, category)
+     return {
+       message: `Saved ${formatPaise(saved.amountPaise)} in ${category.name}.${alert ? ` ${alert}` : ''}${vibrationHint()}`,
+       undo: () => deleteExpense(saved.id),
+@@ -62,7 +62,7 @@ export default function AddExpense() {
+ 
+   // One extra request after saving (the save cleared the cached report, so it is fresh; the
+   // dashboard then opens from this answer). Any failure just leaves the note out.
+-  async function budgetNote(saved: Expense): Promise<string | null> {
++  async function budgetNote(saved: Expense, category: Category): Promise<string | null> {
+     if (saved.type === 'INVESTMENT') return null
+     const report = await getCurrentReport().catch(() => null)
+     if (!report) return null
+@@ -70,7 +70,14 @@ export default function AddExpense() {
+     if (saved.expenseDate < periodStart || saved.expenseDate > periodEnd) return null
+     const line = saved.type === 'NEED' ? report.needs : report.wants
+     const level = crossedLevel(line.spentPaise, saved.amountPaise, line.allocatedPaise)
+-    return level ? crossedText(saved.type, level, line.spentPaise, line.allocatedPaise) : null
++    const notes = level ? [crossedText(saved.type, level, line.spentPaise, line.allocatedPaise)] : []
++    // The category's own limit, if it has one.
++    if (category.limitPaise) {
++      const spent = categorySpent(report, category.id)
++      const crossed = crossedLevel(spent, saved.amountPaise, category.limitPaise)
++      if (crossed) notes.push(crossedCategoryText(category.name, crossed, spent, category.limitPaise))
++    }
++    return notes.length ? notes.join(' ') : null
+   }
+ 
+   const save = (expense: NewExpense, category: Category) => send(expense, category).then((r) => r.message)
+diff --git a/frontend/src/pages/Budgets.tsx b/frontend/src/pages/Budgets.tsx
+index a29f8cc..5b14e50 100644
+--- a/frontend/src/pages/Budgets.tsx
++++ b/frontend/src/pages/Budgets.tsx
+@@ -4,12 +4,14 @@ import {
+   getCurrentReport,
+   getHistory,
+   getReportForDate,
++  listCategories,
+   type BudgetType,
+   type CycleHistoryItem,
+   type CycleReport,
+ } from '../api'
+ import HistoryChart from '../components/HistoryChart'
+ import Meter from '../components/Meter'
++import { alertLevel } from '../budgetAlerts'
+ import { AlertIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/icons'
+ import { addDays, formatRange, todayIst } from '../dates'
+ import { percentOf } from '../display'
+@@ -31,6 +33,14 @@ export default function Budgets() {
+   const [error, setError] = useState<string | null>(null)
+   const [notice, setNotice] = useState<string | null>(null)
+   const [loading, setLoading] = useState(true)
++  // Only for limits; the page works without them.
++  const [limits, setLimits] = useState<Map<string, number>>(new Map())
++
++  useEffect(() => {
++    listCategories(true)
++      .then((all) => setLimits(new Map(all.filter((c) => c.limitPaise).map((c) => [c.id, c.limitPaise!]))))
++      .catch(() => {})
++  }, [])
+ 
+   useEffect(() => {
+     let cancelled = false
+@@ -186,6 +196,7 @@ export default function Budgets() {
+ 
+       <div className="dash-grid two">
+         <Breakdown
++          limits={limits}
+           title="Needs breakdown"
+           type="NEED"
+           rows={byType('NEED')}
+@@ -198,6 +209,7 @@ export default function Budgets() {
+           }
+         />
+         <Breakdown
++          limits={limits}
+           title="Wants breakdown"
+           type="WANT"
+           rows={byType('WANT')}
+@@ -211,6 +223,7 @@ export default function Budgets() {
+         />
+         {byType('INVESTMENT').length > 0 && (
+           <Breakdown
++          limits={limits}
+             title="Investments"
+             type="INVESTMENT"
+             rows={byType('INVESTMENT')}
+@@ -289,7 +302,9 @@ function Breakdown({
+   spent,
+   allocated,
+   warning,
++  limits,
+ }: {
++  limits: Map<string, number>
+   title: string
+   type: BudgetType
+   rows: CycleReport['categories']
+@@ -320,6 +335,7 @@ function Breakdown({
+                 </span>
+                 <strong>{formatPaiseShort(row.spentPaise)}</strong>
+               </div>
++              {limits.has(row.categoryId) && <LimitLine spent={row.spentPaise} limit={limits.get(row.categoryId)!} />}
+               {/* Each category as a share of the bucket's allocation, so the bars add up to the plan. */}
+               <Meter
+                 label={`${row.name} share of ${title}`}
+@@ -341,3 +357,15 @@ function Breakdown({
+     </article>
+   )
+ }
++
++/** "₹600 left of its ₹3,000 limit", amber from 80%, red once used up. */
++function LimitLine({ spent, limit }: { spent: number; limit: number }) {
++  const level = alertLevel(spent, limit)
++  return (
++    <small className={`limit-line ${level ?? ''}`}>
++      {spent > limit
++        ? `${formatPaiseShort(spent - limit)} over its ${formatPaiseShort(limit)} limit`
++        : `${formatPaiseShort(limit - spent)} left of its ${formatPaiseShort(limit)} limit`}
++    </small>
++  )
++}
+diff --git a/frontend/src/pages/Categories.tsx b/frontend/src/pages/Categories.tsx
+index ceb9aad..0e17daf 100644
+--- a/frontend/src/pages/Categories.tsx
++++ b/frontend/src/pages/Categories.tsx
+@@ -1,6 +1,8 @@
+ import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
+ import { createCategory, deleteCategory, listCategories, updateCategory, type BudgetType, type Category } from '../api'
+ import EmojiPicker from '../components/EmojiPicker'
++import LimitField from '../components/LimitField'
++import { formatPaiseShort } from '../money'
+ import { CategoryIcon } from '../components/icons'
+ import { typeClass } from '../display'
+ import { TYPE_COLORS, TYPE_LABELS } from '../labels'
+@@ -119,6 +121,10 @@ export default function Categories() {
+                       void updateCategory(c.id, { emoji: e ?? '' }).then(replace, () => {})
+                     }}
+                   />
++                  <LimitField
++                    limitPaise={c.limitPaise}
++                    onSave={async (paise) => replace(await updateCategory(c.id, { limitPaise: paise }))}
++                  />
+                 </li>
+               ))}
+             </ul>
+@@ -256,6 +262,9 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
+             <CategoryIcon name={category.name} type={category.type} emoji={category.emoji} size={18} />
+           </span>
+           {category.name}
++          {category.limitPaise ? (
++            <span className="muted limit-note">limit {formatPaiseShort(category.limitPaise)}</span>
++          ) : null}
+         </span>
+         <button
+           type="button"
+@@ -296,6 +305,12 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
+             />
+           </div>
+ 
++          <LimitField
++            limitPaise={category.limitPaise}
++            disabled={busy}
++            onSave={(paise) => run(async () => onChanged(await updateCategory(category.id, { limitPaise: paise })))}
++          />
++
+           <div className="field">
+             <label htmlFor={`${panelId}-type`}>Type</label>
+             <select
+diff --git a/frontend/src/pages/Dashboard.tsx b/frontend/src/pages/Dashboard.tsx
+index 9f7af1d..0dfafdc 100644
+--- a/frontend/src/pages/Dashboard.tsx
++++ b/frontend/src/pages/Dashboard.tsx
+@@ -26,7 +26,7 @@ import Meter from '../components/Meter'
+ import SalaryCheck from '../components/SalaryCheck'
+ import UpcomingRecurring from '../components/UpcomingRecurring'
+ import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyIcon } from '../components/icons'
+-import { alertText, budgetAlerts } from '../budgetAlerts'
++import { alertText, budgetAlerts, categoryAlertText, categoryAlerts } from '../budgetAlerts'
+ import { addDays, formatRange, todayIst } from '../dates'
+ import { donutSlices, firstName, greeting, initial, paceStatus, percentOf } from '../display'
+ import { formatPaise, formatPaiseCompact, formatPaiseShort } from '../money'
+@@ -201,7 +201,7 @@ export default function Dashboard({ me }: { me: Me }) {
+       )}
+ 
+       {isCurrent && !isPhone && <FirstTips recentCount={recent?.length ?? null} />}
+-      {isCurrent && <BudgetAlerts report={report} />}
++      {isCurrent && <BudgetAlerts report={report} categories={categories} />}
+       <Warnings report={report} isCurrent={isCurrent} />
+       {/* The first week of a new cycle: how the last one went. */}
+       {isCurrent && report.days.elapsed <= SUMMARY_DAYS && <CycleSummaryCard />}
+@@ -399,9 +399,10 @@ function BucketRows({ report, isCurrent }: { report: CycleReport; isCurrent: boo
+ 
+ // Needs or wants at 80% of the plan (amber) or used up (red). Only for the cycle under way:
+ // a finished cycle has nothing left to act on, and its cards already show any overspending.
+-function BudgetAlerts({ report }: { report: CycleReport }) {
++function BudgetAlerts({ report, categories }: { report: CycleReport; categories: Category[] | null }) {
+   const alerts = budgetAlerts(report)
+-  if (alerts.length === 0) return null
++  const limits = categoryAlerts(report, categories ?? [])
++  if (alerts.length === 0 && limits.length === 0) return null
+   const daysLeft = report.days.remaining + 1
+   const { periodStart, periodEnd } = report.cycle
+   return (
+@@ -418,6 +419,18 @@ function BudgetAlerts({ report }: { report: CycleReport }) {
+           </span>
+         </li>
+       ))}
++      {limits.map((alert) => (
++        <li key={alert.categoryId} className={alert.level}>
++          <AlertIcon />
++          <span>
++            <strong>{alert.level === 'near' ? 'Close to the limit. ' : 'Limit reached. '}</strong>
++            {categoryAlertText(alert, daysLeft)}{' '}
++            <Link to={`/expenses?${new URLSearchParams({ categoryId: alert.categoryId, from: periodStart, to: periodEnd })}`}>
++              See {alert.name}
++            </Link>
++          </span>
++        </li>
++      ))}
+     </ul>
+   )
+ }
+diff --git a/mobile/lib/core/budget.dart b/mobile/lib/core/budget.dart
+index 0480ca7..769cf39 100644
+--- a/mobile/lib/core/budget.dart
++++ b/mobile/lib/core/budget.dart
+@@ -1,4 +1,5 @@
+ import '../data/models.dart';
++import 'money.dart';
+ 
+ enum Tone { good, warn, bad }
+ 
+@@ -33,3 +34,45 @@ AlertLevel? alertLevel(int spentPaise, int allocatedPaise) {
+ 
+ /// Whole percent of a part, for labels; 0 without a whole.
+ int percentOf(int part, int whole) => whole > 0 ? (part * 100 / whole).round() : 0;
++
++/// A category at 80% or more of its own limit per pay cycle ("Dining ₹3,000").
++class CategoryAlert {
++  const CategoryAlert(this.category, this.level, this.spentPaise);
++
++  final Category category;
++  final AlertLevel level;
++  final int spentPaise;
++
++  int get limitPaise => category.limitPaise!;
++  int get percent => spentPaise * 100 ~/ limitPaise;
++  bool get over => spentPaise > limitPaise;
++}
++
++/// What a category has had this cycle; Other can show up once per type, so its rows add up.
++int categorySpent(CycleReport report, String categoryId) =>
++    report.categories.where((c) => c.categoryId == categoryId).fold(0, (t, c) => t + c.spentPaise);
++
++/// The website's categoryAlerts: categories at 80% or more of their limit, the fullest first.
++List<CategoryAlert> categoryAlerts(CycleReport report, List<Category> categories) {
++  final alerts = <CategoryAlert>[
++    for (final c in categories)
++      if (c.limitPaise != null && !c.archived)
++        if (alertLevel(categorySpent(report, c.id), c.limitPaise!) case final level?)
++          CategoryAlert(c, level, categorySpent(report, c.id)),
++  ];
++  alerts.sort((a, b) {
++    final byPercent = b.percent - a.percent;
++    return byPercent != 0 ? byPercent : a.category.name.compareTo(b.category.name);
++  });
++  return alerts;
++}
++
++/// One line for Home, like the website's categoryAlertText. daysLeft counts today.
++String categoryAlertText(CategoryAlert a, int daysLeft) {
++  final days = '$daysLeft ${daysLeft == 1 ? 'day' : 'days'}';
++  final name = a.category.name;
++  final limit = formatPaiseShort(a.limitPaise);
++  if (a.over) return '$name is ${formatPaiseShort(a.spentPaise - a.limitPaise)} over its $limit limit.';
++  if (a.level == AlertLevel.reached) return '$name: the whole $limit limit is used, with $days to go.';
++  return '$name: ${a.percent}% of its $limit limit used, with $days to go.';
++}
+diff --git a/mobile/lib/data/finance_repository.dart b/mobile/lib/data/finance_repository.dart
+index 622d497..8d6d7a5 100644
+--- a/mobile/lib/data/finance_repository.dart
++++ b/mobile/lib/data/finance_repository.dart
+@@ -168,17 +168,21 @@ class FinanceRepository {
+           Category.fromJson(item as Map<String, dynamic>),
+       ];
+ 
+-  Future<Category> createCategory(String name, BudgetType type, {String? emoji}) async => Category.fromJson(
+-      await _api.post('/api/categories', {'name': name, 'type': type.apiName, 'emoji': ?emoji})
++  Future<Category> createCategory(String name, BudgetType type, {String? emoji, int? limitPaise}) async =>
++      Category.fromJson(await _api.post(
++          '/api/categories', {'name': name, 'type': type.apiName, 'emoji': ?emoji, 'limitPaise': ?limitPaise})
+           as Map<String, dynamic>);
+ 
+-  /// Only the fields given change. "Other" can only get an emoji. emoji "" removes it.
+-  Future<Category> updateCategory(String id, {String? name, BudgetType? type, bool? archived, String? emoji}) async =>
++  /// Only the fields given change. "Other" can only get an emoji and a limit. emoji "" removes the
++  /// emoji, limitPaise 0 the limit.
++  Future<Category> updateCategory(String id,
++          {String? name, BudgetType? type, bool? archived, String? emoji, int? limitPaise}) async =>
+       Category.fromJson(await _api.patch('/api/categories/${Uri.encodeComponent(id)}', {
+         'name': ?name,
+         'type': ?type?.apiName,
+         'archived': ?archived,
+         'emoji': ?emoji,
++        'limitPaise': ?limitPaise,
+       }) as Map<String, dynamic>);
+ 
+   /// 409 when expenses or a recurring payment use it: archive it instead.
+diff --git a/mobile/lib/data/models.dart b/mobile/lib/data/models.dart
+index 799af14..71acc7b 100644
+--- a/mobile/lib/data/models.dart
++++ b/mobile/lib/data/models.dart
+@@ -348,7 +348,14 @@ class CycleTotals {
+ }
+ 
+ class Category {
+-  const Category({required this.id, required this.name, required this.type, required this.archived, this.emoji});
++  const Category({
++    required this.id,
++    required this.name,
++    required this.type,
++    required this.archived,
++    this.emoji,
++    this.limitPaise,
++  });
+ 
+   factory Category.fromJson(Map<String, dynamic> json) => Category(
+         id: json['id'] as String,
+@@ -356,10 +363,18 @@ class Category {
+         type: BudgetType.tryParse(json['type']),
+         archived: json['archived'] as bool? ?? false,
+         emoji: json['emoji'] as String?,
++        limitPaise: (json['limitPaise'] as num?)?.toInt(),
+       );
+ 
+   Map<String, dynamic> toJson() =>
+-      {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived, 'emoji': emoji};
++      {
++        'id': id,
++        'name': name,
++        'type': type?.apiName,
++        'archived': archived,
++        'emoji': emoji,
++        'limitPaise': limitPaise,
++      };
+ 
+   final String id;
+   final String name;
+@@ -370,6 +385,9 @@ class Category {
+ 
+   /// The person's own emoji for it, shown in place of the type icon; null until they pick one.
+   final String? emoji;
++
++  /// A limit per pay cycle, alerted at 80% and 100%; null: none.
++  final int? limitPaise;
+ }
+ 
+ /// How an expense was paid; optional on every expense.
+diff --git a/mobile/lib/features/add/add_expense_screen.dart b/mobile/lib/features/add/add_expense_screen.dart
+index d534535..e464bc8 100644
+--- a/mobile/lib/features/add/add_expense_screen.dart
++++ b/mobile/lib/features/add/add_expense_screen.dart
+@@ -15,16 +15,56 @@ import '../../widgets/smart_add_panel.dart';
+ 
+ const _savedOffline = 'Saved on this phone. It will be sent when the server is reachable.';
+ 
+-/// Add expense: one-tap "Log again" chips, then the form. Works offline: the expense waits on
+-/// the phone and is sent later, never twice.
+-class AddExpenseScreen extends ConsumerStatefulWidget {
++/// Add expense as a page: what the home screen widget, notifications and links open.
++class AddExpenseScreen extends StatelessWidget {
+   const AddExpenseScreen({super.key});
+ 
+   @override
+-  ConsumerState<AddExpenseScreen> createState() => _AddExpenseScreenState();
++  Widget build(BuildContext context) => Scaffold(
++        appBar: AppBar(title: const Text('Add expense')),
++        body: const SafeArea(child: AddExpenseBody()),
++      );
+ }
+ 
+-class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
++/// Add expense over the screen you're on: the + button. It stays open for the next one; drag it
++/// down or press Back to close it. Its own messenger, so "Saved" shows on the sheet, not behind it.
++Future<void> showAddExpenseSheet(BuildContext context) => showModalBottomSheet<void>(
++      context: context,
++      isScrollControlled: true,
++      useSafeArea: true,
++      showDragHandle: true,
++      builder: (context) => Padding(
++        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
++        child: DraggableScrollableSheet(
++          expand: false,
++          initialChildSize: 0.9,
++          minChildSize: 0.5,
++          maxChildSize: 0.95,
++          builder: (context, controller) => ScaffoldMessenger(
++            child: Scaffold(
++              backgroundColor: Colors.transparent,
++              body: AddExpenseBody(scrollController: controller, inSheet: true),
++            ),
++          ),
++        ),
++      ),
++    );
++
++/// One-tap "Log again" chips, then the form (or Smart add in its place). Works offline: the
++/// expense waits on the phone and is sent later, never twice.
++class AddExpenseBody extends ConsumerStatefulWidget {
++  const AddExpenseBody({super.key, this.scrollController, this.inSheet = false});
++
++  final ScrollController? scrollController;
++
++  /// In the sheet the title sits in the list, since there is no app bar.
++  final bool inSheet;
++
++  @override
++  ConsumerState<AddExpenseBody> createState() => _AddExpenseBodyState();
++}
++
++class _AddExpenseBodyState extends ConsumerState<AddExpenseBody> {
+   String? _repeatStatus;
+   String? _repeatError;
+   bool _repeating = false;
+@@ -62,12 +102,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
+     // Recent use only orders the chips; without it they are alphabetical.
+     final recent = ref.watch(recentExpensesProvider).value ?? const <Expense>[];
+ 
+-    return Scaffold(
+-      appBar: AppBar(
+-        title: const Text('Add expense'),
+-      ),
+-      body: SafeArea(
+-        child: categories.when(
++    return categories.when(
+           loading: () => const Center(child: CircularProgressIndicator()),
+           error: (e, _) => Padding(
+             padding: const EdgeInsets.all(20),
+@@ -87,8 +122,17 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
+           data: (all) {
+             final repeats = quickRepeats(recent, all);
+             return ListView(
++              controller: widget.scrollController,
+               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+               children: [
++                if (widget.inSheet) ...[
++                  Semantics(
++                    header: true,
++                    child: Text('Add expense',
++                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
++                  ),
++                  const SizedBox(height: 12),
++                ],
+                 if (repeats.isNotEmpty) ...[
+                   Text('Log again', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                   const SizedBox(height: 8),
+@@ -140,8 +184,6 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
+               ],
+             );
+           },
+-        ),
+-      ),
+-    );
++        );
+   }
+ }
+diff --git a/mobile/lib/features/budgets/budgets_screen.dart b/mobile/lib/features/budgets/budgets_screen.dart
+index b77a3a4..267ceae 100644
+--- a/mobile/lib/features/budgets/budgets_screen.dart
++++ b/mobile/lib/features/budgets/budgets_screen.dart
+@@ -120,6 +120,11 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
+         ? 'Last cycle (${formatRange(previous.cycle.periodStart, previous.cycle.periodEnd)}) went over $bucket by ${formatPaiseShort(spent - plan)}.'
+         : null;
+ 
++    // Only for each category's limit line; the screen works without it.
++    final limits = {
++      for (final c in ref.watch(allCategoriesProvider).value ?? const <Category>[])
++        if (c.limitPaise != null) c.id: c.limitPaise!,
++    };
+     return ListView(
+       physics: const AlwaysScrollableScrollPhysics(),
+       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+@@ -161,6 +166,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
+         if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: ErrorText(_error!)),
+         const SizedBox(height: 12),
+         _BucketCard(
++          limits: limits,
+           title: 'Needs · ${cycle.needsPct}%',
+           type: BudgetType.need,
+           figures: [
+@@ -177,6 +183,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
+         ),
+         const SizedBox(height: 12),
+         _BucketCard(
++          limits: limits,
+           title: 'Wants · ${cycle.wantsPct}%',
+           type: BudgetType.want,
+           figures: [
+@@ -193,6 +200,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
+         ),
+         const SizedBox(height: 12),
+         _BucketCard(
++          limits: limits,
+           title: 'Savings · ${cycle.savingsPct}%',
+           type: BudgetType.investment,
+           figures: [
+@@ -221,6 +229,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
+ 
+ class _BucketCard extends StatelessWidget {
+   const _BucketCard({
++    required this.limits,
+     required this.title,
+     required this.type,
+     required this.figures,
+@@ -234,6 +243,7 @@ class _BucketCard extends StatelessWidget {
+     this.warning,
+   });
+ 
++  final Map<String, int> limits;
+   final String title;
+   final BudgetType type;
+   final List<(String, int)> figures;
+@@ -320,6 +330,7 @@ class _BucketCard extends StatelessWidget {
+                         Text(formatPaiseShort(row.spentPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
+                       ],
+                     ),
++                    if (limits[row.categoryId] case final limit?) _LimitLine(spent: row.spentPaise, limit: limit),
+                     const SizedBox(height: 6),
+                     // A share of the bucket's plan, so the bars add up to the plan.
+                     Meter(
+@@ -441,3 +452,29 @@ class _HistoryCard extends StatelessWidget {
+     );
+   }
+ }
++
++/// "₹600 left of its ₹3,000 limit", amber from 80%, red once used up. The website's LimitLine.
++class _LimitLine extends StatelessWidget {
++  const _LimitLine({required this.spent, required this.limit});
++
++  final int spent;
++  final int limit;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    final level = alertLevel(spent, limit);
++    final text = spent > limit
++        ? '${formatPaiseShort(spent - limit)} over its ${formatPaiseShort(limit)} limit'
++        : '${formatPaiseShort(limit - spent)} left of its ${formatPaiseShort(limit)} limit';
++    return Padding(
++      padding: const EdgeInsets.only(top: 2),
++      child: Text(text,
++          style: TextStyle(
++            fontSize: 13,
++            color: switch (level) { AlertLevel.reached => p.danger, AlertLevel.near => p.wantText, null => p.muted },
++            fontWeight: level == null ? FontWeight.w400 : FontWeight.w600,
++          )),
++    );
++  }
++}
+diff --git a/mobile/lib/features/categories/categories_screen.dart b/mobile/lib/features/categories/categories_screen.dart
+index ada961e..57749ce 100644
+--- a/mobile/lib/features/categories/categories_screen.dart
++++ b/mobile/lib/features/categories/categories_screen.dart
+@@ -1,6 +1,7 @@
+ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
++import '../../core/money.dart';
+ import '../../core/theme.dart';
+ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+@@ -101,10 +102,17 @@ class _CategoryRow extends StatelessWidget {
+               : TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
+       title: Text(category.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+       subtitle: category.type == null
+-          ? Text('Built in: you can give it an emoji', style: TextStyle(color: p.muted, fontSize: 13))
++          ? Text(
++              category.limitPaise == null
++                  ? 'Built in: you can give it an emoji and a limit'
++                  : 'Built in · limit ${formatPaiseShort(category.limitPaise!)}',
++              style: TextStyle(color: p.muted, fontSize: 13))
+           : category.archived
+               ? Text('Archived: not offered for new expenses', style: TextStyle(color: p.muted, fontSize: 13))
+-              : null,
++              : category.limitPaise != null
++                  ? Text('Limit ${formatPaiseShort(category.limitPaise!)} a cycle',
++                      style: TextStyle(color: p.muted, fontSize: 13))
++                  : null,
+       trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+     );
+   }
+@@ -123,6 +131,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+   late final TextEditingController _name;
+   BudgetType? _type;
+   String? _emoji;
++  late final TextEditingController _limit;
+   bool _busy = false;
+   bool _confirmDelete = false;
+   String? _error;
+@@ -136,6 +145,8 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+     _name = TextEditingController(text: widget.category?.name ?? '');
+     _type = widget.category?.type;
+     _emoji = widget.category?.emoji;
++    final limit = widget.category?.limitPaise;
++    _limit = TextEditingController(text: limit == null ? '' : '${limit ~/ 100}');
+   }
+ 
+   /// "Other" can only get an emoji.
+@@ -144,6 +155,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+   @override
+   void dispose() {
+     _name.dispose();
++    _limit.dispose();
+     super.dispose();
+   }
+ 
+@@ -167,11 +179,25 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+     }
+   }
+ 
++  /// What the limit box says: 0 for empty (no limit), null when it isn't an amount of at least ₹1.
++  int? get _typedLimit {
++    if (_limit.text.trim().isEmpty) return 0;
++    final paise = parseRupeesToPaise(_limit.text);
++    return paise != null && paise >= 100 ? paise : null;
++  }
++
+   Future<void> _save() async {
+     final repository = ref.read(repositoryProvider);
+     final current = widget.category;
++    final limit = _typedLimit;
++    if (limit == null) {
++      setState(() => _error = 'Enter a limit of at least ₹1, or leave it empty');
++      return;
++    }
++    final limitChanged = limit != (current?.limitPaise ?? 0);
+     if (_builtIn) {
+-      await _run(() => repository.updateCategory(current!.id, emoji: _emoji ?? ''));
++      await _run(() => repository.updateCategory(current!.id,
++          emoji: _emoji == current!.emoji ? null : (_emoji ?? ''), limitPaise: limitChanged ? limit : null));
+       return;
+     }
+     final name = _name.text.trim();
+@@ -185,13 +211,14 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+     }
+     await _run(() async {
+       if (current == null) {
+-        await repository.createCategory(name, _type!, emoji: _emoji);
++        await repository.createCategory(name, _type!, emoji: _emoji, limitPaise: limit == 0 ? null : limit);
+       } else {
+         await repository.updateCategory(
+           current.id,
+           name: name == current.name ? null : name,
+           type: _type == current.type ? null : _type,
+           emoji: _emoji == current.emoji ? null : (_emoji ?? ''),
++          limitPaise: limitChanged ? limit : null,
+         );
+       }
+     });
+@@ -201,8 +228,11 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+   Widget build(BuildContext context) {
+     final p = Palette.of(context);
+     final current = widget.category;
+-    final unchanged =
+-        current != null && _name.text.trim() == current.name && _type == current.type && _emoji == current.emoji;
++    final unchanged = current != null &&
++        _name.text.trim() == current.name &&
++        _type == current.type &&
++        _emoji == current.emoji &&
++        _typedLimit == (current.limitPaise ?? 0);
+     final repository = ref.read(repositoryProvider);
+ 
+     return Padding(
+@@ -240,6 +270,14 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+             Text('Emoji (optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+             const SizedBox(height: 8),
+             EmojiPicker(value: _emoji, onChanged: (e) => setState(() => _emoji = e)),
++            const SizedBox(height: 12),
++            TextField(
++              controller: _limit,
++              keyboardType: const TextInputType.numberWithOptions(decimal: true),
++              decoration: fieldDecoration(context, 'Limit per pay cycle (optional)',
++                  prefixText: '₹ ', hint: 'No limit', helper: "You're told at 80% and when it's used up."),
++              onChanged: (_) => setState(() {}),
++            ),
+             if (_error != null) ...[const SizedBox(height: 10), ErrorText(_error!)],
+             if (_hint != null) ...[const SizedBox(height: 4), Text(_hint!, style: TextStyle(color: p.muted))],
+             const SizedBox(height: 16),
+diff --git a/mobile/lib/features/dashboard/dashboard_screen.dart b/mobile/lib/features/dashboard/dashboard_screen.dart
+index 04997f2..2a3e8ad 100644
+--- a/mobile/lib/features/dashboard/dashboard_screen.dart
++++ b/mobile/lib/features/dashboard/dashboard_screen.dart
+@@ -18,6 +18,7 @@ import '../../widgets/cycle_summary_card.dart';
+ import '../../widgets/expense_row.dart';
+ import '../../widgets/meter.dart';
+ import '../../widgets/no_spend_streak_card.dart';
++import '../add/add_expense_screen.dart';
+ 
+ /// Home: what you can spend today, the three buckets, payments due, and recent expenses.
+ class DashboardScreen extends ConsumerWidget {
+@@ -79,6 +80,7 @@ class DashboardScreen extends ConsumerWidget {
+                 _TodayCard(report: r),
+                 const SizedBox(height: 12),
+                 _BucketRows(report: r),
++                _CategoryLimitAlerts(report: r),
+                 // Below the budget, so the figures that matter stay on the first screen.
+                 const _FirstTips(topGap: 12),
+                 const NoSpendStreakCard(),
+@@ -201,6 +203,50 @@ class _TodayCard extends StatelessWidget {
+   }
+ }
+ 
++/// Categories at 80% or more of their own limit ("Dining: 83% of its ₹3,000 limit used").
++class _CategoryLimitAlerts extends ConsumerWidget {
++  const _CategoryLimitAlerts({required this.report});
++
++  final CycleReport report;
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final alerts = categoryAlerts(report, ref.watch(categoriesProvider).value ?? const []);
++    if (alerts.isEmpty) return const SizedBox.shrink();
++    final p = Palette.of(context);
++    final daysLeft = report.daysRemaining + 1;
++    return Padding(
++      padding: const EdgeInsets.only(top: 12),
++      child: Semantics(
++        container: true,
++        label: 'Category limits',
++        child: Column(
++          children: [
++            for (final a in alerts)
++              Container(
++                margin: const EdgeInsets.only(bottom: 8),
++                padding: const EdgeInsets.all(12),
++                decoration: BoxDecoration(
++                  color: a.level == AlertLevel.reached ? p.dangerSoft : p.warnBg,
++                  borderRadius: BorderRadius.circular(12),
++                  border: Border.all(color: a.level == AlertLevel.reached ? p.danger : p.warnBorder),
++                ),
++                child: Row(
++                  crossAxisAlignment: CrossAxisAlignment.start,
++                  children: [
++                    Icon(Icons.info_outline, size: 18, color: a.level == AlertLevel.reached ? p.danger : p.wantText),
++                    const SizedBox(width: 8),
++                    Expanded(child: Text(categoryAlertText(a, daysLeft), style: const TextStyle(fontSize: 14))),
++                  ],
++                ),
++              ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
+ class _BucketRows extends StatelessWidget {
+   const _BucketRows({required this.report});
+ 
+@@ -622,7 +668,10 @@ class _FirstTips extends ConsumerWidget {
+                     TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                     TextSpan(text: body),
+                   ]));
+-                  final button = TextButton(onPressed: () => context.push(path), child: Text(action));
++                  final button = TextButton(
++                    onPressed: () => path == '/add' ? showAddExpenseSheet(context) : context.push(path),
++                    child: Text(action),
++                  );
+                   return largeText(context)
+                       ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [tip, button])
+                       : Row(children: [Expanded(child: tip), button]);
+diff --git a/mobile/lib/features/expenses/expenses_screen.dart b/mobile/lib/features/expenses/expenses_screen.dart
+index 81597ff..2bc6a85 100644
+--- a/mobile/lib/features/expenses/expenses_screen.dart
++++ b/mobile/lib/features/expenses/expenses_screen.dart
+@@ -2,7 +2,6 @@ import 'dart:async';
+ 
+ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+-import 'package:go_router/go_router.dart';
+ import 'package:share_plus/share_plus.dart';
+ 
+ import '../../core/dates.dart';
+@@ -18,6 +17,7 @@ import '../../widgets/empty_state.dart';
+ import '../../widgets/ask_sheet.dart';
+ import '../../widgets/expense_form.dart';
+ import '../../widgets/expense_row.dart';
++import '../add/add_expense_screen.dart';
+ 
+ /// Expenses, newest first, 20 at a time, grouped by day with each day's total. Search by
+ /// description, filter by type, dates and category; it opens on this pay cycle, like the website.
+@@ -389,7 +389,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+                 title: 'No expenses here yet',
+                 body: 'Log what you spend and Fifty30 shows where it goes and what you can still spend.',
+                 action: 'Add expense',
+-                onAction: () => context.push('/add'),
++                onAction: () => showAddExpenseSheet(context),
+               ),
+       ));
+     }
+diff --git a/mobile/lib/features/shell/app_shell.dart b/mobile/lib/features/shell/app_shell.dart
+index 14b61e4..80ddf1e 100644
+--- a/mobile/lib/features/shell/app_shell.dart
++++ b/mobile/lib/features/shell/app_shell.dart
+@@ -11,6 +11,7 @@ import '../../core/theme.dart';
+ import '../../data/models.dart';
+ import '../../state/data.dart';
+ import '../../state/session.dart';
++import '../add/add_expense_screen.dart';
+ 
+ /// The bottom bar (Home, Expenses, More) and the Add button, around every main screen.
+ class AppShell extends ConsumerStatefulWidget {
+@@ -110,7 +111,8 @@ class _AppShellState extends ConsumerState<AppShell> {
+     return Scaffold(
+       body: demo ? _DemoFrame(child: widget.child) : widget.child,
+       floatingActionButton: FloatingActionButton.extended(
+-        onPressed: () => context.push('/add'),
++        // A sheet over the screen you're on, so adding feels instant.
++        onPressed: () => showAddExpenseSheet(context),
+         icon: const Icon(Icons.add),
+         label: const Text('Add expense'),
+       ),
+diff --git a/mobile/test/report_facts_test.dart b/mobile/test/report_facts_test.dart
+index 5e2eadc..2864d3b 100644
+--- a/mobile/test/report_facts_test.dart
++++ b/mobile/test/report_facts_test.dart
+@@ -1,3 +1,4 @@
++import 'package:fifty30/core/budget.dart';
+ import 'package:fifty30/core/report_facts.dart';
+ import 'package:fifty30/core/reports.dart';
+ import 'package:fifty30/data/models.dart';
+@@ -193,4 +194,26 @@ void main() {
+     expect([for (final r in rows) r.count], [2, 1, 1]);
+     expect([for (final r in rows) r.sharePct], [45, 9, 45]);
+   });
++
++  test('categoryAlerts: Other adds up across types, at 80% or more, the fullest first', () {
++    final r = report(10, 31, 0, 0, [
++      cat('Dining', BudgetType.want, 250000, 5),
++      CategorySpend(categoryId: 'other', name: 'Other', archived: false, type: BudgetType.need, spentPaise: 30000, expenseCount: 1),
++      CategorySpend(categoryId: 'other', name: 'Other', archived: false, type: BudgetType.want, spentPaise: 80000, expenseCount: 2),
++      cat('Fuel', BudgetType.need, 100000, 2),
++    ]);
++    const cats = [
++      Category(id: 'dining', name: 'Dining', type: BudgetType.want, archived: false, limitPaise: 300000),
++      Category(id: 'other', name: 'Other', type: null, archived: false, limitPaise: 100000),
++      Category(id: 'fuel', name: 'Fuel', type: BudgetType.need, archived: false, limitPaise: 500000),
++      Category(id: 'gym', name: 'Gym', type: BudgetType.want, archived: false),
++    ];
++    expect(categorySpent(r, 'other'), 110000);
++    final alerts = categoryAlerts(r, cats);
++    expect([for (final a in alerts) (a.category.name, a.level, a.percent, a.over)], [
++      ('Other', AlertLevel.reached, 110, true),
++      ('Dining', AlertLevel.near, 83, false),
++    ]);
++    expect(categoryAlertText(alerts[1], 1), 'Dining: 83% of its ₹3,000 limit used, with 1 day to go.');
++  });
+ }

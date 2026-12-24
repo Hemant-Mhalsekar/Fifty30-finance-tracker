@@ -506,7 +506,7 @@ class _HighlightsState extends ConsumerState<_Highlights> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('•  '),
-                  Expanded(child: Text(maskAmounts(line))),
+                  Expanded(child: Text(line)),
                 ],
               ),
             ),

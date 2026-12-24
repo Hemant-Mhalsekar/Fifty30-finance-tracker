@@ -5,24 +5,27 @@ test.beforeEach(async ({ request }) => {
   await resetApi(request)
 })
 
-test('hide amounts: one tap hides every figure, on every page, until it is shown again', async ({ page }) => {
+test("the eye on Home's black card hides that card's amounts and nothing else", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/')
-  await expect(page.getByText('₹•••').first()).toHaveCount(0)
-  await page.getByRole('button', { name: 'Hide amounts' }).filter({ visible: true }).click()
-  await expect(page.getByText('₹••••').first()).toBeVisible()
-  await expect(page.locator('main')).not.toContainText(/₹\d/)
-
-  // It stays hidden on other pages and after a reload, until shown again.
-  await page.goto('/expenses')
-  await expect(page.locator('main')).not.toContainText(/₹\d/)
-  await page.reload()
-  await expect(page.locator('main')).not.toContainText(/₹\d/)
-  await page.goto('/settings')
-  const setting = page.getByRole('switch', { name: /Hide amounts/ })
-  await expect(setting).toBeChecked()
-  await setting.uncheck()
+  // One eye in the whole app: on the black card.
+  await expect(page.getByRole('button', { name: 'Hide amounts' })).toHaveCount(1)
+  const hero = page.getByRole('article', { name: /Pay cycle budget/ })
+  await hero.getByRole('button', { name: 'Hide amounts' }).click()
+  await expect(hero).not.toContainText(/₹\d/)
+  await expect(hero.getByText('₹••••').first()).toBeVisible()
+  // The rest of Home, and other pages, keep their amounts.
+  await expect(page.getByRole('article', { name: 'Needs' })).toContainText(/₹\d/)
   await page.goto('/expenses')
   await expect(page.locator('main')).toContainText(/₹\d/)
+  await expect(page.locator('main')).not.toContainText('₹••••')
+  // Settings has no switch for it; the card remembers after a reload.
+  await page.goto('/settings')
+  await expect(page.getByRole('switch', { name: /Hide amounts/ })).toHaveCount(0)
+  await page.goto('/')
+  await expect(hero).not.toContainText(/₹\d/)
+  await hero.getByRole('button', { name: 'Show amounts' }).click()
+  await expect(hero).toContainText(/₹\d/)
 })
 
 test('payment method: chosen when adding, kept when editing, and shown in Reports', async ({ page }) => {
