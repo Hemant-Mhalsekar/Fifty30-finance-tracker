@@ -15,16 +15,56 @@ import '../../widgets/smart_add_panel.dart';
 
 const _savedOffline = 'Saved on this phone. It will be sent when the server is reachable.';
 
-/// Add expense: one-tap "Log again" chips, then the form. Works offline: the expense waits on
-/// the phone and is sent later, never twice.
-class AddExpenseScreen extends ConsumerStatefulWidget {
+/// Add expense as a page: what the home screen widget, notifications and links open.
+class AddExpenseScreen extends StatelessWidget {
   const AddExpenseScreen({super.key});
 
   @override
-  ConsumerState<AddExpenseScreen> createState() => _AddExpenseScreenState();
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Add expense')),
+        body: const SafeArea(child: AddExpenseBody()),
+      );
 }
 
-class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
+/// Add expense over the screen you're on: the + button. It stays open for the next one; drag it
+/// down or press Back to close it. Its own messenger, so "Saved" shows on the sheet, not behind it.
+Future<void> showAddExpenseSheet(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.9,
+          minChildSize: 0.5,
+          maxChildSize: 0.95,
+          builder: (context, controller) => ScaffoldMessenger(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: AddExpenseBody(scrollController: controller, inSheet: true),
+            ),
+          ),
+        ),
+      ),
+    );
+
+/// One-tap "Log again" chips, then the form (or Smart add in its place). Works offline: the
+/// expense waits on the phone and is sent later, never twice.
+class AddExpenseBody extends ConsumerStatefulWidget {
+  const AddExpenseBody({super.key, this.scrollController, this.inSheet = false});
+
+  final ScrollController? scrollController;
+
+  /// In the sheet the title sits in the list, since there is no app bar.
+  final bool inSheet;
+
+  @override
+  ConsumerState<AddExpenseBody> createState() => _AddExpenseBodyState();
+}
+
+class _AddExpenseBodyState extends ConsumerState<AddExpenseBody> {
   String? _repeatStatus;
   String? _repeatError;
   bool _repeating = false;
@@ -62,12 +102,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
     // Recent use only orders the chips; without it they are alphabetical.
     final recent = ref.watch(recentExpensesProvider).value ?? const <Expense>[];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add expense'),
-      ),
-      body: SafeArea(
-        child: categories.when(
+    return categories.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Padding(
             padding: const EdgeInsets.all(20),
@@ -87,8 +122,17 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
           data: (all) {
             final repeats = quickRepeats(recent, all);
             return ListView(
+              controller: widget.scrollController,
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
+                if (widget.inSheet) ...[
+                  Semantics(
+                    header: true,
+                    child: Text('Add expense',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (repeats.isNotEmpty) ...[
                   Text('Log again', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
@@ -140,8 +184,6 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
               ],
             );
           },
-        ),
-      ),
-    );
+        );
   }
 }

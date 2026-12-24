@@ -41,7 +41,10 @@ public class CategoryController {
             BudgetType type,
 
             // Optional; blank means none.
-            String emoji) {
+            String emoji,
+
+            // Optional limit per pay cycle.
+            Long limitPaise) {
 
         public CreateCategoryRequest {
             if (name != null) {
@@ -50,8 +53,9 @@ public class CategoryController {
         }
     }
 
-    // Left-out fields stay as they are. emoji "" removes it.
-    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived, String emoji) {
+    // Left-out fields stay as they are. emoji "" removes it, limitPaise 0 removes the limit.
+    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived, String emoji,
+            Long limitPaise) {
     }
 
     private final CategoryService categoryService;
@@ -75,12 +79,14 @@ public class CategoryController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateCategoryRequest request) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        CategoryView created = categoryService.create(userId, request.name(), request.type(), request.emoji());
+        CategoryView created = categoryService.create(userId, request.name(), request.type(), request.emoji(),
+                request.limitPaise());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    @Operation(summary = "Rename, retype, archive or restore a category, or give it an emoji",
-            description = "The Other category can only get an emoji. emoji \"\" removes it.")
+    @Operation(summary = "Rename, retype, archive or restore a category, or give it an emoji or a limit",
+            description = "The Other category can only get an emoji and a limit. emoji \"\" removes the emoji,"
+                    + " limitPaise 0 the limit (a limit per pay cycle, alerted at 80% and 100%).")
     @PatchMapping("/{id}")
     public CategoryView update(
             @AuthenticationPrincipal Jwt jwt,
@@ -93,7 +99,8 @@ public class CategoryController {
                 request.name(),
                 request.type(),
                 request.archived(),
-                request.emoji());
+                request.emoji(),
+                request.limitPaise());
     }
 
     @Operation(summary = "Delete a category",

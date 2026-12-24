@@ -120,6 +120,11 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
         ? 'Last cycle (${formatRange(previous.cycle.periodStart, previous.cycle.periodEnd)}) went over $bucket by ${formatPaiseShort(spent - plan)}.'
         : null;
 
+    // Only for each category's limit line; the screen works without it.
+    final limits = {
+      for (final c in ref.watch(allCategoriesProvider).value ?? const <Category>[])
+        if (c.limitPaise != null) c.id: c.limitPaise!,
+    };
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
@@ -161,6 +166,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: ErrorText(_error!)),
         const SizedBox(height: 12),
         _BucketCard(
+          limits: limits,
           title: 'Needs · ${cycle.needsPct}%',
           type: BudgetType.need,
           figures: [
@@ -177,6 +183,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
         ),
         const SizedBox(height: 12),
         _BucketCard(
+          limits: limits,
           title: 'Wants · ${cycle.wantsPct}%',
           type: BudgetType.want,
           figures: [
@@ -193,6 +200,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
         ),
         const SizedBox(height: 12),
         _BucketCard(
+          limits: limits,
           title: 'Savings · ${cycle.savingsPct}%',
           type: BudgetType.investment,
           figures: [
@@ -221,6 +229,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
 
 class _BucketCard extends StatelessWidget {
   const _BucketCard({
+    required this.limits,
     required this.title,
     required this.type,
     required this.figures,
@@ -234,6 +243,7 @@ class _BucketCard extends StatelessWidget {
     this.warning,
   });
 
+  final Map<String, int> limits;
   final String title;
   final BudgetType type;
   final List<(String, int)> figures;
@@ -320,6 +330,7 @@ class _BucketCard extends StatelessWidget {
                         Text(formatPaiseShort(row.spentPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
                       ],
                     ),
+                    if (limits[row.categoryId] case final limit?) _LimitLine(spent: row.spentPaise, limit: limit),
                     const SizedBox(height: 6),
                     // A share of the bucket's plan, so the bars add up to the plan.
                     Meter(
@@ -438,6 +449,32 @@ class _HistoryCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "₹600 left of its ₹3,000 limit", amber from 80%, red once used up. The website's LimitLine.
+class _LimitLine extends StatelessWidget {
+  const _LimitLine({required this.spent, required this.limit});
+
+  final int spent;
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final level = alertLevel(spent, limit);
+    final text = spent > limit
+        ? '${formatPaiseShort(spent - limit)} over its ${formatPaiseShort(limit)} limit'
+        : '${formatPaiseShort(limit - spent)} left of its ${formatPaiseShort(limit)} limit';
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(text,
+          style: TextStyle(
+            fontSize: 13,
+            color: switch (level) { AlertLevel.reached => p.danger, AlertLevel.near => p.wantText, null => p.muted },
+            fontWeight: level == null ? FontWeight.w400 : FontWeight.w600,
+          )),
     );
   }
 }

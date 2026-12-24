@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
 import '../../data/models.dart';
@@ -101,10 +102,17 @@ class _CategoryRow extends StatelessWidget {
               : TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
       title: Text(category.name, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: category.type == null
-          ? Text('Built in: you can give it an emoji', style: TextStyle(color: p.muted, fontSize: 13))
+          ? Text(
+              category.limitPaise == null
+                  ? 'Built in: you can give it an emoji and a limit'
+                  : 'Built in · limit ${formatPaiseShort(category.limitPaise!)}',
+              style: TextStyle(color: p.muted, fontSize: 13))
           : category.archived
               ? Text('Archived: not offered for new expenses', style: TextStyle(color: p.muted, fontSize: 13))
-              : null,
+              : category.limitPaise != null
+                  ? Text('Limit ${formatPaiseShort(category.limitPaise!)} a cycle',
+                      style: TextStyle(color: p.muted, fontSize: 13))
+                  : null,
       trailing: onTap == null ? null : const Icon(Icons.chevron_right),
     );
   }
@@ -123,6 +131,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
   late final TextEditingController _name;
   BudgetType? _type;
   String? _emoji;
+  late final TextEditingController _limit;
   bool _busy = false;
   bool _confirmDelete = false;
   String? _error;
@@ -136,6 +145,8 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
     _name = TextEditingController(text: widget.category?.name ?? '');
     _type = widget.category?.type;
     _emoji = widget.category?.emoji;
+    final limit = widget.category?.limitPaise;
+    _limit = TextEditingController(text: limit == null ? '' : '${limit ~/ 100}');
   }
 
   /// "Other" can only get an emoji.
@@ -144,6 +155,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
   @override
   void dispose() {
     _name.dispose();
+    _limit.dispose();
     super.dispose();
   }
 
@@ -167,11 +179,25 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
     }
   }
 
+  /// What the limit box says: 0 for empty (no limit), null when it isn't an amount of at least ₹1.
+  int? get _typedLimit {
+    if (_limit.text.trim().isEmpty) return 0;
+    final paise = parseRupeesToPaise(_limit.text);
+    return paise != null && paise >= 100 ? paise : null;
+  }
+
   Future<void> _save() async {
     final repository = ref.read(repositoryProvider);
     final current = widget.category;
+    final limit = _typedLimit;
+    if (limit == null) {
+      setState(() => _error = 'Enter a limit of at least ₹1, or leave it empty');
+      return;
+    }
+    final limitChanged = limit != (current?.limitPaise ?? 0);
     if (_builtIn) {
-      await _run(() => repository.updateCategory(current!.id, emoji: _emoji ?? ''));
+      await _run(() => repository.updateCategory(current!.id,
+          emoji: _emoji == current.emoji ? null : (_emoji ?? ''), limitPaise: limitChanged ? limit : null));
       return;
     }
     final name = _name.text.trim();
@@ -185,13 +211,14 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
     }
     await _run(() async {
       if (current == null) {
-        await repository.createCategory(name, _type!, emoji: _emoji);
+        await repository.createCategory(name, _type!, emoji: _emoji, limitPaise: limit == 0 ? null : limit);
       } else {
         await repository.updateCategory(
           current.id,
           name: name == current.name ? null : name,
           type: _type == current.type ? null : _type,
           emoji: _emoji == current.emoji ? null : (_emoji ?? ''),
+          limitPaise: limitChanged ? limit : null,
         );
       }
     });
@@ -201,8 +228,11 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final current = widget.category;
-    final unchanged =
-        current != null && _name.text.trim() == current.name && _type == current.type && _emoji == current.emoji;
+    final unchanged = current != null &&
+        _name.text.trim() == current.name &&
+        _type == current.type &&
+        _emoji == current.emoji &&
+        _typedLimit == (current.limitPaise ?? 0);
     final repository = ref.read(repositoryProvider);
 
     return Padding(
@@ -240,6 +270,14 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
             Text('Emoji (optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             EmojiPicker(value: _emoji, onChanged: (e) => setState(() => _emoji = e)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _limit,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: fieldDecoration(context, 'Limit per pay cycle (optional)',
+                  prefixText: '₹ ', hint: 'No limit', helper: "You're told at 80% and when it's used up."),
+              onChanged: (_) => setState(() {}),
+            ),
             if (_error != null) ...[const SizedBox(height: 10), ErrorText(_error!)],
             if (_hint != null) ...[const SizedBox(height: 4), Text(_hint!, style: TextStyle(color: p.muted))],
             const SizedBox(height: 16),

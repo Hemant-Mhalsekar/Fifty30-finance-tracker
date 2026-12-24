@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/dates.dart';
@@ -18,6 +17,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/ask_sheet.dart';
 import '../../widgets/expense_form.dart';
 import '../../widgets/expense_row.dart';
+import '../add/add_expense_screen.dart';
 
 /// Expenses, newest first, 20 at a time, grouped by day with each day's total. Search by
 /// description, filter by type, dates and category; it opens on this pay cycle, like the website.
@@ -389,7 +389,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 title: 'No expenses here yet',
                 body: 'Log what you spend and Fifty30 shows where it goes and what you can still spend.',
                 action: 'Add expense',
-                onAction: () => context.push('/add'),
+                onAction: () => showAddExpenseSheet(context),
               ),
       ));
     }

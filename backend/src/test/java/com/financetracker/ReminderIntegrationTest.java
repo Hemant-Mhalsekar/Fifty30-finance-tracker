@@ -3,6 +3,7 @@ package com.financetracker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -243,6 +244,35 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
 
         // Already past both lines this cycle: no more alerts.
         logNeed(token, rent, 1_000);
+        Thread.sleep(1_000);
+        assertEquals(2, to(phone).size());
+    }
+
+    @Test
+    void categoryLimitAlertsAtEightyAndOneHundredPercentOfItsOwnLimit() throws Exception {
+        String token = registerUserAndGetToken();
+        // ₹1,00,000 salary: the wants plan (₹30,000) stays far away, so only Dining's limit speaks.
+        onboardUser(token, 10_000_000L, LocalDate.now(clock).getDayOfMonth());
+        String phone = subscribe(token);
+        UUID dining = findCategoryIdByName(token, "Dining");
+        mockMvc.perform(patch("/api/categories/" + dining).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"limitPaise\": 300000}"))
+                .andExpect(status().isOk());
+
+        logNeed(token, dining, 250_000);
+        waitFor(phone, 1);
+        assertEquals("Dining at 83% of its limit", to(phone).getFirst().title());
+        assertTrue(to(phone).getFirst().body().startsWith("₹2,500 of ₹3,000, with "), to(phone).getFirst().body());
+        assertTrue(to(phone).getFirst().url().startsWith("/expenses?categoryId=" + dining + "&from="));
+
+        logNeed(token, dining, 60_000);
+        waitFor(phone, 2);
+        assertEquals("Dining is over its limit", to(phone).get(1).title());
+        assertTrue(to(phone).get(1).body().startsWith("₹100 more than its ₹3,000 limit"), to(phone).get(1).body());
+
+        // Past both lines this cycle: nothing more.
+        logNeed(token, dining, 1_000);
         Thread.sleep(1_000);
         assertEquals(2, to(phone).size());
     }

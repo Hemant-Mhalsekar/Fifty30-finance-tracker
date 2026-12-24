@@ -4,12 +4,14 @@ import {
   getCurrentReport,
   getHistory,
   getReportForDate,
+  listCategories,
   type BudgetType,
   type CycleHistoryItem,
   type CycleReport,
 } from '../api'
 import HistoryChart from '../components/HistoryChart'
 import Meter from '../components/Meter'
+import { alertLevel } from '../budgetAlerts'
 import { AlertIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/icons'
 import { addDays, formatRange, todayIst } from '../dates'
 import { percentOf } from '../display'
@@ -31,6 +33,14 @@ export default function Budgets() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  // Only for limits; the page works without them.
+  const [limits, setLimits] = useState<Map<string, number>>(new Map())
+
+  useEffect(() => {
+    listCategories(true)
+      .then((all) => setLimits(new Map(all.filter((c) => c.limitPaise).map((c) => [c.id, c.limitPaise!]))))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -186,6 +196,7 @@ export default function Budgets() {
 
       <div className="dash-grid two">
         <Breakdown
+          limits={limits}
           title="Needs breakdown"
           type="NEED"
           rows={byType('NEED')}
@@ -198,6 +209,7 @@ export default function Budgets() {
           }
         />
         <Breakdown
+          limits={limits}
           title="Wants breakdown"
           type="WANT"
           rows={byType('WANT')}
@@ -211,6 +223,7 @@ export default function Budgets() {
         />
         {byType('INVESTMENT').length > 0 && (
           <Breakdown
+          limits={limits}
             title="Investments"
             type="INVESTMENT"
             rows={byType('INVESTMENT')}
@@ -289,7 +302,9 @@ function Breakdown({
   spent,
   allocated,
   warning,
+  limits,
 }: {
+  limits: Map<string, number>
   title: string
   type: BudgetType
   rows: CycleReport['categories']
@@ -320,6 +335,7 @@ function Breakdown({
                 </span>
                 <strong>{formatPaiseShort(row.spentPaise)}</strong>
               </div>
+              {limits.has(row.categoryId) && <LimitLine spent={row.spentPaise} limit={limits.get(row.categoryId)!} />}
               {/* Each category as a share of the bucket's allocation, so the bars add up to the plan. */}
               <Meter
                 label={`${row.name} share of ${title}`}
@@ -339,5 +355,17 @@ function Breakdown({
         </p>
       )}
     </article>
+  )
+}
+
+/** "₹600 left of its ₹3,000 limit", amber from 80%, red once used up. */
+function LimitLine({ spent, limit }: { spent: number; limit: number }) {
+  const level = alertLevel(spent, limit)
+  return (
+    <small className={`limit-line ${level ?? ''}`}>
+      {spent > limit
+        ? `${formatPaiseShort(spent - limit)} over its ${formatPaiseShort(limit)} limit`
+        : `${formatPaiseShort(limit - spent)} left of its ${formatPaiseShort(limit)} limit`}
+    </small>
   )
 }

@@ -10,7 +10,7 @@ import {
   type Expense,
   type NewExpense,
 } from '../api'
-import { crossedLevel, crossedText } from '../budgetAlerts'
+import { categorySpent, crossedCategoryText, crossedLevel, crossedText } from '../budgetAlerts'
 import { orderByRecentUse } from '../categoryOrder'
 import ExpenseForm from '../components/ExpenseForm'
 import QuickRepeats, { type Logged } from '../components/QuickRepeats'
@@ -53,7 +53,7 @@ export default function AddExpense() {
   async function send(expense: NewExpense, category: Category): Promise<Logged> {
     const saved = await createExpense(expense)
     buzz()
-    const alert = await budgetNote(saved)
+    const alert = await budgetNote(saved, category)
     return {
       message: `Saved ${formatPaise(saved.amountPaise)} in ${category.name}.${alert ? ` ${alert}` : ''}${vibrationHint()}`,
       undo: () => deleteExpense(saved.id),
@@ -62,7 +62,7 @@ export default function AddExpense() {
 
   // One extra request after saving (the save cleared the cached report, so it is fresh; the
   // dashboard then opens from this answer). Any failure just leaves the note out.
-  async function budgetNote(saved: Expense): Promise<string | null> {
+  async function budgetNote(saved: Expense, category: Category): Promise<string | null> {
     if (saved.type === 'INVESTMENT') return null
     const report = await getCurrentReport().catch(() => null)
     if (!report) return null
@@ -70,7 +70,14 @@ export default function AddExpense() {
     if (saved.expenseDate < periodStart || saved.expenseDate > periodEnd) return null
     const line = saved.type === 'NEED' ? report.needs : report.wants
     const level = crossedLevel(line.spentPaise, saved.amountPaise, line.allocatedPaise)
-    return level ? crossedText(saved.type, level, line.spentPaise, line.allocatedPaise) : null
+    const notes = level ? [crossedText(saved.type, level, line.spentPaise, line.allocatedPaise)] : []
+    // The category's own limit, if it has one.
+    if (category.limitPaise) {
+      const spent = categorySpent(report, category.id)
+      const crossed = crossedLevel(spent, saved.amountPaise, category.limitPaise)
+      if (crossed) notes.push(crossedCategoryText(category.name, crossed, spent, category.limitPaise))
+    }
+    return notes.length ? notes.join(' ') : null
   }
 
   const save = (expense: NewExpense, category: Category) => send(expense, category).then((r) => r.message)

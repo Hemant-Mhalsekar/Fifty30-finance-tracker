@@ -168,17 +168,21 @@ class FinanceRepository {
           Category.fromJson(item as Map<String, dynamic>),
       ];
 
-  Future<Category> createCategory(String name, BudgetType type, {String? emoji}) async => Category.fromJson(
-      await _api.post('/api/categories', {'name': name, 'type': type.apiName, 'emoji': ?emoji})
+  Future<Category> createCategory(String name, BudgetType type, {String? emoji, int? limitPaise}) async =>
+      Category.fromJson(await _api.post(
+          '/api/categories', {'name': name, 'type': type.apiName, 'emoji': ?emoji, 'limitPaise': ?limitPaise})
           as Map<String, dynamic>);
 
-  /// Only the fields given change. "Other" can only get an emoji. emoji "" removes it.
-  Future<Category> updateCategory(String id, {String? name, BudgetType? type, bool? archived, String? emoji}) async =>
+  /// Only the fields given change. "Other" can only get an emoji and a limit. emoji "" removes the
+  /// emoji, limitPaise 0 the limit.
+  Future<Category> updateCategory(String id,
+          {String? name, BudgetType? type, bool? archived, String? emoji, int? limitPaise}) async =>
       Category.fromJson(await _api.patch('/api/categories/${Uri.encodeComponent(id)}', {
         'name': ?name,
         'type': ?type?.apiName,
         'archived': ?archived,
         'emoji': ?emoji,
+        'limitPaise': ?limitPaise,
       }) as Map<String, dynamic>);
 
   /// 409 when expenses or a recurring payment use it: archive it instead.

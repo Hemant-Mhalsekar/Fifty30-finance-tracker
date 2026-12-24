@@ -658,7 +658,15 @@ export function getHistory(date?: string, count = 6): Promise<CycleHistoryItem[]
 }
 
 // emoji is the person's own, shown in place of the icon; null until they pick one.
-export type Category = { id: string; name: string; type: BudgetType | null; archived: boolean; emoji?: string | null }
+export type Category = {
+  id: string
+  name: string
+  type: BudgetType | null
+  archived: boolean
+  emoji?: string | null
+  /** A limit per pay cycle, alerted at 80% and 100%; null or missing: none. */
+  limitPaise?: number | null
+}
 
 export function listCategories(includeArchived = false): Promise<Category[]> {
   return requestJson<Category[]>(`/api/categories${includeArchived ? '?includeArchived=true' : ''}`)
@@ -668,10 +676,13 @@ export function createCategory(name: string, type: BudgetType, emoji?: string | 
   return sendJson<Category>('/api/categories', 'POST', { name, type, ...(emoji ? { emoji } : {}) })
 }
 
-/** Only the fields given are changed. Other (type null) can only get an emoji. emoji "" removes it. */
+/**
+ * Only the fields given are changed. Other (type null) can only get an emoji and a limit.
+ * emoji "" removes the emoji, limitPaise 0 the limit.
+ */
 export function updateCategory(
   id: string,
-  changes: { name?: string; type?: BudgetType; archived?: boolean; emoji?: string },
+  changes: { name?: string; type?: BudgetType; archived?: boolean; emoji?: string; limitPaise?: number },
 ): Promise<Category> {
   return sendJson<Category>(`/api/categories/${encodeURIComponent(id)}`, 'PATCH', changes)
 }

@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 
+import com.financetracker.category.CategoryService;
 import com.financetracker.demo.DemoReadOnlyInterceptor;
 import com.financetracker.demo.DemoService;
 
@@ -209,10 +210,10 @@ public class ApiResponsesConfig {
             // Categories
             doc("GET /api/categories", 200, "Categories, archived ones only when asked."),
             doc("POST /api/categories", 201, "Created.",
-                    err(400, "Name is required", NAME_LENGTH, "Type is required"),
+                    err(400, "Name is required", NAME_LENGTH, "Type is required", CategoryService.LIMIT_RANGE),
                     err(409, DUPLICATE_CATEGORY, "Category limit reached")),
             doc("PATCH /api/categories/{id}", 200, "The changed category.",
-                    err(400, "Nothing to update", "Name is required", NAME_LENGTH),
+                    err(400, "Nothing to update", "Name is required", NAME_LENGTH, CategoryService.LIMIT_RANGE),
                     err(404, "Category not found"),
                     err(409, "This category cannot be changed", DUPLICATE_CATEGORY)),
             doc("DELETE /api/categories/{id}", 204, "Deleted.",
