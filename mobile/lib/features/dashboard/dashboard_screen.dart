@@ -72,13 +72,14 @@ class DashboardScreen extends ConsumerWidget {
               _PendingCard(items: pending),
               const SizedBox(height: 12),
             ],
-            const _FirstTips(),
             ...report.when<List<Widget>>(
               data: (r) => [
                 if (!r.cycle.salaryConfirmed) ...[_SalaryCheck(cycle: r.cycle), const SizedBox(height: 12)],
                 _TodayCard(report: r),
                 const SizedBox(height: 12),
                 _BucketRows(report: r),
+                // Below the budget, so the figures that matter stay on the first screen.
+                const _FirstTips(topGap: 12),
                 // The first week of a new cycle: how the last one went.
                 if (r.daysElapsed <= _summaryDays) const CycleSummaryCard(topGap: 12),
               ],
@@ -574,7 +575,9 @@ class HideAmountsButton extends ConsumerWidget {
 
 /// Three short hints for a new account; gone for good on this phone after "Got it".
 class _FirstTips extends ConsumerWidget {
-  const _FirstTips();
+  const _FirstTips({this.topGap = 0});
+
+  final double topGap;
 
   static const _tips = [
     ('Log what you spend.', 'It takes a few seconds.', '/add', 'Add expense'),
@@ -590,7 +593,7 @@ class _FirstTips extends ConsumerWidget {
     if (dismissed || recent == null || recent.length >= 10) return const SizedBox.shrink();
     final p = Palette.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(top: topGap),
       child: AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

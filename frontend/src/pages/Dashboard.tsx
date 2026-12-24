@@ -198,7 +198,7 @@ export default function Dashboard({ me }: { me: Me }) {
         />
       )}
 
-      {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
+      {isCurrent && !isPhone && <FirstTips recentCount={recent?.length ?? null} />}
       {isCurrent && <BudgetAlerts report={report} />}
       <Warnings report={report} isCurrent={isCurrent} />
       {/* The first week of a new cycle: how the last one went. */}
@@ -208,6 +208,8 @@ export default function Dashboard({ me }: { me: Me }) {
         <>
           {isCurrent ? <TodayCard report={report} /> : <LeftToSpend report={report} isCurrent={false} />}
           <BucketRows report={report} isCurrent={isCurrent} />
+          {/* Below the budget on a phone, so what can be spent stays on the first screen. */}
+          {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
           {isCurrent && recurring && (
             <UpcomingRecurring
               items={recurring}
