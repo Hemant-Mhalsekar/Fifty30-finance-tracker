@@ -4,16 +4,19 @@ import {
   createGoal,
   deleteGoal,
   getGoalCoach,
+  getGoalHistory,
   listGoals,
   updateGoal,
   previewGoal,
   type GoalCoach,
+  type GoalContribution,
   type GoalHorizon,
   type GoalPriority,
   type GoalInput,
   type GoalView,
   type GoalsOverview,
 } from '../api'
+import GoalCelebration from '../components/GoalCelebration'
 import Meter from '../components/Meter'
 import PageSkeleton from '../components/PageSkeleton'
 import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from '../components/icons'
@@ -31,6 +34,8 @@ export default function Goals() {
   const [editing, setEditing] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [reloads, setReloads] = useState(0)
+  // The goal just reached, for the celebration.
+  const [reached, setReached] = useState<GoalView | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -89,6 +94,7 @@ export default function Goals() {
           {toast}
         </p>
       )}
+      {reached && <GoalCelebration goal={reached} onClose={() => setReached(null)} />}
 
       {data.goals.length > 0 && (
         <Overview data={data}>{data.goals.some((g) => g.status !== 'DONE') && <Coach key={reloads} />}</Overview>
@@ -119,7 +125,8 @@ export default function Goals() {
               submitLabel="Save changes"
               onCancel={() => setEditing(null)}
               onSubmit={async (input) => {
-                await updateGoal(goal.id, input)
+                const saved = await updateGoal(goal.id, input)
+                if (saved.status === 'DONE' && goal.status !== 'DONE') setReached(saved)
                 setEditing(null)
                 reload(`${input.name} saved.`)
               }}
@@ -133,6 +140,7 @@ export default function Goals() {
             crowded={goal.perCyclePaise <= data.plannedSavingsPaise + data.wantsPlanPaise / 2}
             onEdit={() => setEditing(goal.id)}
             onChanged={reload}
+            onReached={setReached}
           />
         ),
       )}
@@ -305,11 +313,13 @@ function GoalCard({
   crowded,
   onEdit,
   onChanged,
+  onReached,
 }: {
   goal: GoalView
   crowded: boolean
   onEdit: () => void
   onChanged: (message?: string) => void
+  onReached: (goal: GoalView) => void
 }) {
   const [amount, setAmount] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -466,7 +476,11 @@ function GoalCard({
             className="goal-add"
             onSubmit={(e) => {
               e.preventDefault()
-              if (paise !== null) void run(() => addToGoal(goal.id, paise), `${formatPaise(paise)} put aside for ${goal.name}.`)
+              if (paise === null) return
+              void run(async () => {
+                const after = await addToGoal(goal.id, paise)
+                if (after.status === 'DONE') onReached(after)
+              }, `${formatPaise(paise)} put aside for ${goal.name}.`)
             }}
           >
             <div className="amount-mini">
@@ -490,7 +504,63 @@ function GoalCard({
           {error}
         </p>
       )}
+      <GoalHistory goalId={goal.id} savedPaise={goal.savedPaise} />
     </article>
+  )
+}
+
+const KIND_WORDS: Record<GoalContribution['kind'], string> = {
+  START: 'Already saved',
+  ADD: 'Put aside',
+  EDIT: 'Changed by hand',
+}
+
+/** What went into the goal and when; loaded the first time it's opened, again after each change. */
+function GoalHistory({ goalId, savedPaise }: { goalId: string; savedPaise: number }) {
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<GoalContribution[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    getGoalHistory(goalId)
+      .then((h) => !cancelled && setItems(h))
+      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : 'Something went wrong'))
+    return () => {
+      cancelled = true
+    }
+    // savedPaise: a new "Put aside" shows straight away.
+  }, [open, goalId, savedPaise])
+
+  return (
+    <details className="goal-history" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>History</summary>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : !items ? (
+        <p className="muted">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="muted">Nothing put aside yet.</p>
+      ) : (
+        <ul aria-label="What went into this goal">
+          {items.map((c, i) => (
+            <li key={`${c.createdAt}-${i}`}>
+              <span>
+                {KIND_WORDS[c.kind]}
+                <span className="muted"> · {formatDate(c.createdAt.slice(0, 10))}</span>
+              </span>
+              <span className={`num ${c.amountPaise < 0 ? 'negative' : 'positive'}`}>
+                {c.amountPaise < 0 ? '−' : '+'}
+                {formatPaise(Math.abs(c.amountPaise))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
   )
 }
 

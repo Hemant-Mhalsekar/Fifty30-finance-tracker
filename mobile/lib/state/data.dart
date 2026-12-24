@@ -75,9 +75,16 @@ final cycleSummaryProvider = FutureProvider<CycleSummary>((ref) {
   return ref.watch(repositoryProvider).lastCycleSummary();
 });
 
+/// The last 8 weeks day by day: the no-spend streak on Home.
+final weeklyProvider = FutureProvider<WeeklyData>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).weekly(weeks: 8);
+});
+
 /// Reloads everything on the dashboard after a change made on a screen.
 void refreshAll(WidgetRef ref) {
   ref.invalidate(reportProvider);
+  ref.invalidate(weeklyProvider);
   ref.invalidate(cycleSummaryProvider);
   ref.invalidate(recurringProvider);
   ref.invalidate(recentExpensesProvider);

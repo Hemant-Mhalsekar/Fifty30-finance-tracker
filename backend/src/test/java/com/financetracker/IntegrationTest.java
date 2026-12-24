@@ -564,9 +564,11 @@ class IntegrationTest extends AbstractIntegrationTest {
                 VALUES (?, '2026-11-01', 'abc', 'Saved ₹1,000.', false)""", userId);
         jdbcTemplate.update("INSERT INTO recurring_suggestion_dismissals (user_id, description_key) VALUES (?, 'gym')",
                 userId);
-        jdbcTemplate.update("""
+        UUID goalId = jdbcTemplate.queryForObject("""
                 INSERT INTO saving_goals (user_id, name, target_paise, target_date)
-                VALUES (?, 'Goa trip', 4000000, '2027-05-31')""", userId);
+                VALUES (?, 'Goa trip', 4000000, '2027-05-31') RETURNING id""", UUID.class, userId);
+        jdbcTemplate.update("INSERT INTO goal_contributions (goal_id, amount_paise, kind) VALUES (?, 500000, 'ADD')",
+                goalId);
 
         // Delete the user directly; ON DELETE CASCADE + NO ACTION composite FK must allow this in one statement.
         int deletedUsers = jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
@@ -583,6 +585,8 @@ class IntegrationTest extends AbstractIntegrationTest {
         assertEquals(0, countForUser("cycle_summaries", userId));
         assertEquals(0, countForUser("recurring_suggestion_dismissals", userId));
         assertEquals(0, countForUser("saving_goals", userId));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM goal_contributions WHERE goal_id = ?",
+                Integer.class, goalId));
 
         // Every table in public except flyway_schema_history must have RLS enabled.
         List<String> tablesWithoutRls = jdbcTemplate.queryForList(
@@ -603,8 +607,8 @@ class IntegrationTest extends AbstractIntegrationTest {
                 Integer.class);
         // users, refresh_tokens, categories, cycles, expenses, app_meta, password_reset_tokens,
         // recurring_expenses, push_devices, notification_settings, notification_log, cycle_summaries,
-        // recurring_suggestion_dismissals, saving_goals
-        assertEquals(14, rlsTableCount);
+        // recurring_suggestion_dismissals, saving_goals, goal_contributions
+        assertEquals(15, rlsTableCount);
     }
 
     // ---- helpers ----

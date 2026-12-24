@@ -106,3 +106,30 @@ test('Goals are one tap away from More', async ({ page }) => {
   await page.getByRole('link', { name: 'Saving goals' }).click()
   await expect(page).toHaveURL(/\/goals$/)
 })
+
+test('History lists what went into a goal, and reaching it is celebrated', async ({ page, request }) => {
+  await request.post('http://localhost:8080/api/goals', {
+    data: { name: 'Bike', targetPaise: 1_000_000, savedPaise: 200_000, targetDate: monthsAhead(3) },
+  })
+  await page.goto('/goals')
+  const goal = page.getByRole('article', { name: 'Bike' })
+  await goal.getByLabel('Amount to put aside for Bike').fill('3000')
+  await goal.getByRole('button', { name: 'Put aside ₹3,000' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '₹3,000 put aside for Bike.' })).toBeVisible()
+
+  await goal.getByText('History', { exact: true }).click()
+  const history = goal.getByRole('list', { name: 'What went into this goal' }).getByRole('listitem')
+  await expect(history).toHaveCount(2)
+  await expect(history.first()).toContainText('Put aside')
+  await expect(history.first()).toContainText('+₹3,000')
+  await expect(history.last()).toContainText('Already saved')
+
+  // The last ₹5,000 reaches it.
+  await goal.getByLabel('Amount to put aside for Bike').fill('5000')
+  await goal.getByRole('button', { name: 'Put aside ₹5,000' }).click()
+  const party = page.getByRole('dialog', { name: 'You reached Bike!' })
+  await expect(party).toBeVisible()
+  await expect(party.getByRole('button', { name: 'Nice!' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(party).toHaveCount(0)
+})

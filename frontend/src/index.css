@@ -4821,7 +4821,6 @@ form.goal-add button {
 
 .overview-report .card-head h2 {
   margin: 0;
-  font-size: 1.125rem;
 }
 
 .overview-report .card-head p {
@@ -5828,4 +5827,346 @@ button,
     transform: translateY(-2px);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
   }
+}
+
+/* ---- subscriptions ---- */
+
+.subs-hero .subs-total {
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 0.15rem 0 0.35rem;
+}
+
+.subs-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.subs-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.subs-row:first-child {
+  border-top: 0;
+}
+
+.subs-what {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.subs-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  margin-top: 0.25rem;
+}
+
+.subs-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--want);
+}
+
+.subs-year {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.subs-year .muted {
+  font-weight: 400;
+  font-size: 0.8125rem;
+}
+
+/* A friendly empty page: one picture, one line, one action. */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+  padding: 2rem 1.25rem;
+}
+
+.empty-state .empty-emoji {
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.empty-state p {
+  max-width: 34ch;
+}
+
+/* ---- no-spend streak ---- */
+
+.streak-top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.streak-top h2 {
+  margin: 0;
+}
+
+.streak-flame {
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.streak-week {
+  display: flex;
+  justify-content: space-between;
+  list-style: none;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  max-width: 22rem;
+}
+
+.streak-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.streak-day .streak-dot {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+}
+
+.streak-day.clear .streak-dot {
+  background: var(--save);
+  border-color: var(--save);
+}
+
+.streak-day.spent .streak-dot {
+  background: var(--want-soft);
+  border-color: var(--want);
+}
+
+.streak-day.before .streak-dot {
+  border-style: dotted;
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .streak-day.clear .streak-dot {
+    animation: streak-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .streak-day:nth-child(2) .streak-dot { animation-delay: 40ms; }
+  .streak-day:nth-child(3) .streak-dot { animation-delay: 80ms; }
+  .streak-day:nth-child(4) .streak-dot { animation-delay: 120ms; }
+  .streak-day:nth-child(5) .streak-dot { animation-delay: 160ms; }
+  .streak-day:nth-child(6) .streak-dot { animation-delay: 200ms; }
+  .streak-day:nth-child(7) .streak-dot { animation-delay: 240ms; }
+}
+
+@keyframes streak-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+.streak-day.future .streak-dot {
+  background: transparent;
+}
+
+@media (min-width: 900px) {
+  .streak-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+  }
+
+  .streak-card .streak-week {
+    margin: 0;
+    flex: 0 1 22rem;
+  }
+}
+
+/* ---- goal history and the "goal reached" celebration ---- */
+
+.goal-history {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+.goal-history summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+}
+
+.goal-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.goal-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  font-size: 0.9375rem;
+}
+
+.goal-history .positive {
+  color: var(--save-text);
+  font-weight: 600;
+}
+
+.celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgb(0 0 0 / 35%);
+  overflow: hidden;
+}
+
+.celebrate-card {
+  position: relative;
+  max-width: 22rem;
+  width: 100%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2rem 1.5rem 1.5rem;
+}
+
+.celebrate-emoji {
+  font-size: 3rem;
+  line-height: 1;
+}
+
+.celebrate-card button {
+  margin-top: 0.5rem;
+  min-width: 8rem;
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.confetti span {
+  position: absolute;
+  top: -1rem;
+  width: 0.55rem;
+  height: 0.9rem;
+  border-radius: 2px;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .celebrate-card {
+    animation: celebrate-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .confetti span {
+    animation-name: confetti-fall;
+    animation-timing-function: cubic-bezier(0.25, 0.6, 0.4, 1);
+    animation-fill-mode: forwards;
+  }
+}
+
+@keyframes celebrate-pop {
+  from {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  100% {
+    opacity: 0.9;
+    translate: 0 105vh;
+  }
+}
+
+.empty-state h2 {
+  margin: 0.25rem 0 0;
+}
+
+.empty-state .button,
+.empty-state button {
+  margin-top: 0.5rem;
+}
+
+.empty-state.card {
+  justify-content: center;
+}
+
+/* Inside another card: lighter, no extra padding. */
+.card > .empty-state {
+  padding: 1.25rem 0.5rem 0.5rem;
+}
+
+/* ---- one card header everywhere ----
+   A title, a short muted line under it, and one action or figure on the right, the same on every
+   page (the app's CardHeader). */
+
+.card-head h2,
+.chart-head h2,
+.quick-head h2,
+.coach-head h2,
+.statement-head h2,
+.first-tips h2 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.chart-head p,
+.statement-head p {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.card-head > span:not(.pill),
+.chart-head > span:not(.pill) {
+  font-size: 0.875rem;
+}
+
+/* Settings: the line under each title explains the card, a size down from the form. */
+.settings-grid .card > h2 + p,
+.settings-grid .card > h2 + form > p.muted:first-child {
+  font-size: 0.875rem;
+  color: var(--muted);
 }

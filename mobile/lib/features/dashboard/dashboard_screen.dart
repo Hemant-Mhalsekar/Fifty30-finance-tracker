@@ -17,6 +17,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/cycle_summary_card.dart';
 import '../../widgets/expense_row.dart';
 import '../../widgets/meter.dart';
+import '../../widgets/no_spend_streak_card.dart';
 
 /// Home: what you can spend today, the three buckets, payments due, and recent expenses.
 class DashboardScreen extends ConsumerWidget {
@@ -80,6 +81,7 @@ class DashboardScreen extends ConsumerWidget {
                 _BucketRows(report: r),
                 // Below the budget, so the figures that matter stay on the first screen.
                 const _FirstTips(topGap: 12),
+                const NoSpendStreakCard(),
                 // The first week of a new cycle: how the last one went.
                 if (r.daysElapsed <= _summaryDays) const CycleSummaryCard(topGap: 12),
               ],
@@ -614,17 +616,17 @@ class _FirstTips extends ConsumerWidget {
                 margin: const EdgeInsets.only(top: 8),
                 padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
                 decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text.rich(TextSpan(children: [
-                        TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        TextSpan(text: body),
-                      ])),
-                    ),
-                    TextButton(onPressed: () => context.push(path), child: Text(action)),
-                  ],
-                ),
+                // Large text: the button goes under the tip instead of beside it.
+                child: Builder(builder: (context) {
+                  final tip = Text.rich(TextSpan(children: [
+                    TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextSpan(text: body),
+                  ]));
+                  final button = TextButton(onPressed: () => context.push(path), child: Text(action));
+                  return largeText(context)
+                      ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [tip, button])
+                      : Row(children: [Expanded(child: tip), button]);
+                }),
               ),
           ],
         ),

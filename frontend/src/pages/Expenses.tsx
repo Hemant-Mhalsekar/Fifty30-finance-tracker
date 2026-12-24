@@ -19,6 +19,7 @@ import { CalendarIcon, DownloadIcon, PencilIcon, SearchIcon, TrashIcon } from '.
 import { formatRange, todayIst } from '../dates'
 import { dayLabel } from '../display'
 import { formatPaiseShort } from '../money'
+import EmptyState from '../components/EmptyState'
 import PageSkeleton from '../components/PageSkeleton'
 import Sheet from '../components/Sheet'
 import { useIsPhone } from '../useIsPhone'
@@ -418,10 +419,48 @@ export default function Expenses() {
 
       {page &&
         (page.items.length === 0 ? (
-          <div className="card empty">
-            <p>No expenses match these filters.</p>
-            {showingCurrentCycle && <Link to="/add">Add your first expense for this cycle</Link>}
-          </div>
+          query.categoryId || query.type || query.q ? (
+            <EmptyState
+              emoji="🔍"
+              title="Nothing matches these filters"
+              action={
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setSearchText('')
+                    updateFilter({ categoryId: '', type: '', q: '' })
+                  }}
+                >
+                  Clear filters
+                </button>
+              }
+            >
+              Try another category or word, or clear the filters to see everything in these dates.
+            </EmptyState>
+          ) : rangeIsCycle ? (
+            <EmptyState
+              emoji="🧾"
+              title="No expenses this cycle yet"
+              action={
+                <Link className="button" to="/add">
+                  Add expense
+                </Link>
+              }
+            >
+              Log what you spend and Fifty30 shows where it goes and what you can still spend.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              emoji="📅"
+              title="No expenses in these dates"
+              action={
+                <button type="button" className="secondary" onClick={() => updateFilter(cycleRange)}>
+                  Show this cycle
+                </button>
+              }
+            />
+          )
         ) : (
           groupByDate(page.items).map(([date, items]) => (
             <section key={date} className="card day-card" aria-label={dayLabel(date)}>

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -10,6 +11,7 @@ import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/empty_state.dart';
 import '../../widgets/meter.dart';
 import '../../widgets/recurring_suggestions.dart';
 import '../../widgets/type_style.dart';
@@ -31,13 +33,17 @@ class RecurringScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = Palette.of(context);
     final recurring = ref.watch(recurringProvider);
     final categories = ref.watch(categoriesProvider).value ?? const <Category>[];
     final byId = {for (final c in categories) c.id: c};
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Recurring payments')),
+      appBar: AppBar(
+        title: const Text('Recurring payments'),
+        actions: [
+          TextButton(onPressed: () => context.push('/subscriptions'), child: const Text('Subscriptions')),
+        ],
+      ),
       floatingActionButton: categories.isEmpty
           ? null
           : FloatingActionButton.extended(
@@ -61,12 +67,13 @@ class RecurringScreen extends ConsumerWidget {
               children: [
                 if (categories.isNotEmpty) RecurringSuggestions(categories: categories),
                 if (items.isEmpty)
-                  AppCard(
-                    child: Text(
-                      'Add rent, SIPs, EMIs, subscriptions or a weekly payment. When one is due, Home asks you '
-                      'to add it (with the amount you actually paid) or skip it. Nothing is logged without a tap.',
-                      style: TextStyle(color: p.muted),
-                    ),
+                  EmptyState(
+                    emoji: '🔁',
+                    title: 'No recurring payments yet',
+                    body: 'Add rent, SIPs, EMIs, subscriptions or a weekly payment. When one is due, Home asks you '
+                        'to add it (with the amount you actually paid) or skip it. Nothing is logged without a tap.',
+                    action: categories.isEmpty ? null : 'Add a recurring payment',
+                    onAction: () => _open(context, ref, categories),
                   ),
                 for (final item in items) ...[
                   _RecurringRow(

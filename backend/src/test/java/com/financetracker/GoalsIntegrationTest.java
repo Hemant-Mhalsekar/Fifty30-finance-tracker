@@ -151,6 +151,56 @@ class GoalsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void historyKeepsWhatWentInAndWhen() throws Exception {
+        String token = registerUserAndGetToken();
+        onboardUser(token, 1_000_000L, 1);
+        MvcResult created = mockMvc.perform(post("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Bike", 1_000_000L, 200_000L, LocalDate.now(clock).plusMonths(5))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String id = jsonMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+        mockMvc.perform(post("/api/goals/" + id + "/add")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountPaise\": 300000}"))
+                .andExpect(status().isOk());
+        // Changed by hand in the form: from ₹5,000 down to ₹4,500.
+        mockMvc.perform(put("/api/goals/" + id)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Bike", 1_000_000L, 450_000L, LocalDate.now(clock).plusMonths(5))))
+                .andExpect(status().isOk());
+        // Past the target: only what fits under the limit counts, and here that's all of it.
+        mockMvc.perform(post("/api/goals/" + id + "/add")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountPaise\": 550000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.percent").value(100));
+
+        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[*].kind").value(Matchers.contains("ADD", "EDIT", "ADD", "START")))
+                .andExpect(jsonPath("$[*].amountPaise").value(Matchers.contains(550_000, -50_000, 300_000, 200_000)));
+
+        // Someone else's goal is not found, and an edit that leaves the amount alone adds nothing.
+        String other = registerUserAndGetToken();
+        onboardUser(other, 1_000_000L, 1);
+        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(other)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/goals/" + id)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("Bike trip", 1_000_000L, 1_000_000L, LocalDate.now(clock).plusMonths(5))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$.length()").value(4));
+    }
+
     private String body(String name, Long target, Long saved, LocalDate date) throws Exception {
         Map<String, Object> b = new LinkedHashMap<>();
         b.put("name", name);

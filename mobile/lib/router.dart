@@ -11,6 +11,7 @@ import 'data/models.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/categories/categories_screen.dart';
 import 'features/recurring/recurring_screen.dart';
+import 'features/recurring/subscriptions_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/add/add_expense_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
@@ -96,6 +97,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/add', builder: (context, state) => const AddExpenseScreen()),
       GoRoute(path: '/recurring', builder: (context, state) => const RecurringScreen()),
+      GoRoute(path: '/subscriptions', builder: (context, state) => const SubscriptionsScreen()),
       GoRoute(path: '/categories', builder: (context, state) => const CategoriesScreen()),
       GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
       GoRoute(path: '/budgets', builder: (context, state) => const BudgetsScreen()),

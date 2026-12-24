@@ -788,6 +788,25 @@ class AskResult {
 
 enum GoalStatus { active, done, pastDue }
 
+/// One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT.
+class GoalContribution {
+  const GoalContribution({required this.amountPaise, required this.kind, required this.createdAt});
+
+  factory GoalContribution.fromJson(Map<String, dynamic> json) => GoalContribution(
+        amountPaise: _int(json['amountPaise']),
+        kind: json['kind'] as String,
+        createdAt: json['createdAt'] as String,
+      );
+
+  final int amountPaise;
+  final String kind;
+
+  /// ISO time; its first 10 characters are the date.
+  final String createdAt;
+
+  String get label => switch (kind) { 'START' => 'Already saved', 'EDIT' => 'Changed by hand', _ => 'Put aside' };
+}
+
 /// Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach.
 enum GoalFit { fits, stretch, outOfReach }
 

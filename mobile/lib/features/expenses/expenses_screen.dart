@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/dates.dart';
@@ -13,6 +14,7 @@ import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../state/device_prefs.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/empty_state.dart';
 import '../../widgets/ask_sheet.dart';
 import '../../widgets/expense_form.dart';
 import '../../widgets/expense_row.dart';
@@ -368,14 +370,27 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         child: OutlinedButton(onPressed: _load, child: const Text('Show more')),
       ));
     } else if (_items.isEmpty && _error == null) {
+      final filtered = _filter.query.isNotEmpty || _filter.type != null || _filter.categoryId != null;
       children.add(Padding(
         padding: const EdgeInsets.only(top: 16),
-        child: Text(
-          _filter.query.isNotEmpty || _filter.type != null || _filter.categoryId != null
-              ? 'Nothing matches these filters.'
-              : 'Nothing logged here yet. Tap Add expense to start.',
-          style: TextStyle(color: p.muted),
-        ),
+        child: filtered
+            ? EmptyState(
+                emoji: '🔍',
+                title: 'Nothing matches these filters',
+                body: 'Try another category or word, or clear the filters to see everything in these dates.',
+                action: 'Clear filters',
+                onAction: () {
+                  _search.clear();
+                  _apply(_filter.copyWith(categoryId: () => null, type: () => null, query: ''));
+                },
+              )
+            : EmptyState(
+                emoji: '🧾',
+                title: 'No expenses here yet',
+                body: 'Log what you spend and Fifty30 shows where it goes and what you can still spend.',
+                action: 'Add expense',
+                onAction: () => context.push('/add'),
+              ),
       ));
     }
 

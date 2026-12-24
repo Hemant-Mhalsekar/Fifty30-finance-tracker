@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.Month;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -262,11 +264,29 @@ public class DemoService {
                 {"New phone", 6_000_000L, 900_000L, today.plusMonths(6), "LOW", null, 600_000L},
         };
         for (Object[] g : goals) {
-            jdbc.update("""
+            UUID id = jdbc.queryForObject("""
                     insert into saving_goals (user_id, name, target_paise, saved_paise, target_date, priority, horizon,
                                               planned_paise)
-                    values (?, ?, ?, ?, ?, ?, ?, ?)
-                    """, userId, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
+                    values (?, ?, ?, ?, ?, ?, ?, ?) returning id
+                    """, UUID.class, userId, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
+            addGoalHistory(id, (Long) g[2], today);
+        }
+    }
+
+    // What's saved, as it got there: a start four months ago, then a "Put aside" each month.
+    private void addGoalHistory(UUID goalId, long saved, LocalDate today) {
+        long start = saved * 2 / 5 / 100 * 100;
+        long each = (saved - start) / 3 / 100 * 100;
+        long[] amounts = {start, each, each, saved - start - 2 * each};
+        String[] kinds = {"START", "ADD", "ADD", "ADD"};
+        for (int i = 0; i < amounts.length; i++) {
+            if (amounts[i] <= 0) {
+                continue;
+            }
+            OffsetDateTime at = today.minusMonths(3 - i).withDayOfMonth(1).atTime(10, 0)
+                    .atOffset(ZoneOffset.ofHoursMinutes(5, 30));
+            jdbc.update("insert into goal_contributions (goal_id, amount_paise, kind, created_at) values (?, ?, ?, ?)",
+                    goalId, amounts[i], kinds[i], at);
         }
     }
 

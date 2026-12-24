@@ -758,6 +758,7 @@ function handle(req, res, body) {
     if (problem) return fail(res, 400, problem)
     const goal = goalFrom(body, state.id('g'))
     state.goals.push(goal)
+    if (goal.savedPaise > 0) goal.history = [{ amountPaise: goal.savedPaise, kind: 'START', createdAt: new Date().toISOString() }]
     return send(res, 201, assessGoals().find((g) => g.id === goal.id))
   }
   if (path === '/api/goals/coach') {
@@ -769,18 +770,26 @@ function handle(req, res, body) {
       usedAi: false,
     })
   }
-  match = path.match(/^\/api\/goals\/([^/]+)(\/add)?$/)
+  match = path.match(/^\/api\/goals\/([^/]+)(\/add|\/history)?$/)
   if (match) {
     const goal = state.goals.find((g) => g.id === match[1])
     if (!goal) return fail(res, 404, 'Goal not found')
+    const note = (amountPaise, kind) => {
+      if (amountPaise !== 0) (goal.history ??= []).unshift({ amountPaise, kind, createdAt: new Date().toISOString() })
+    }
+    if (match[2] === '/history') return send(res, 200, goal.history ?? [])
     if (match[2] && method === 'POST') {
       goal.savedPaise += body.amountPaise
-      return send(res, 200, goalView(goal))
+      note(body.amountPaise, 'ADD')
+      return send(res, 200, assessGoals().find((g) => g.id === goal.id))
     }
     if (method === 'PUT') {
       const problem = goalFields(body)
       if (problem) return fail(res, 400, problem)
-      Object.assign(goal, goalFrom(body, goal.id))
+      const before = goal.savedPaise
+      const history = goal.history
+      Object.assign(goal, goalFrom(body, goal.id), { history })
+      note(goal.savedPaise - before, 'EDIT')
       return send(res, 200, assessGoals().find((g) => g.id === goal.id))
     }
     if (method === 'DELETE') {
