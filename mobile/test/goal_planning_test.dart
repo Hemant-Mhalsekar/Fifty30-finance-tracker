@@ -45,6 +45,8 @@ void main() {
     expect(names(shownGoals(goals, GoalFilter.completed, GoalSort.plan)), ['Laptop']);
     expect(names(shownGoals(goals, GoalFilter.dropped, GoalSort.plan)), ['Gym']);
     expect(goalCounts(goals)[GoalFilter.all], 4);
+    expect(names(shownGoals(goals, GoalFilter.active, GoalSort.plan, PriorityFilter.low)), ['Car']);
+    expect(goalCounts(goals, PriorityFilter.high)[GoalFilter.all], 1);
   });
 
   test('dates and pay cycles', () {

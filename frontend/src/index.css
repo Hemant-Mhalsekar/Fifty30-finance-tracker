@@ -6537,6 +6537,12 @@ button,
   gap: 0.5rem;
 }
 
+.goal-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .goal-filters select {
   width: auto;
   min-height: var(--tap);

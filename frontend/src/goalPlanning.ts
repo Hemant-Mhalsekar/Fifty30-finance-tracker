@@ -4,7 +4,9 @@ import type { CycleHistoryItem, GoalContribution, GoalPriority, GoalView, GoalsO
 // "what if", the pay-day split preview, the leftover sweep, templates and the progress line.
 // The app's copy is mobile/lib/core/goal_planning.dart; keep the two in step.
 
-export type GoalFilter = 'ALL' | 'ACTIVE' | 'HIGH' | 'LOW' | 'ALMOST' | 'COMPLETED' | 'DROPPED'
+export type GoalFilter = 'ALL' | 'ACTIVE' | 'ALMOST' | 'COMPLETED' | 'DROPPED'
+/** The priority picker, on top of the filter: any, or one priority. */
+export type PriorityFilter = 'ANY' | GoalPriority
 export type GoalSort = 'PLAN' | 'LEFT' | 'DATE'
 
 const RANK: Record<GoalPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 }
@@ -22,10 +24,6 @@ function matches(g: GoalView, filter: GoalFilter): boolean {
       return g.status !== 'DROPPED'
     case 'ACTIVE':
       return isOpen(g)
-    case 'HIGH':
-      return isOpen(g) && g.priority === 'HIGH'
-    case 'LOW':
-      return isOpen(g) && g.priority === 'LOW'
     case 'ALMOST':
       return isOpen(g) && g.percent >= ALMOST_PERCENT
     case 'COMPLETED':
@@ -41,20 +39,27 @@ export function planOrder(a: GoalView, b: GoalView): number {
 }
 
 /** The goals a filter keeps, sorted; open goals always before reached, bought and dropped ones. */
-export function shownGoals(goals: GoalView[], filter: GoalFilter, sort: GoalSort): GoalView[] {
+export function shownGoals(
+  goals: GoalView[],
+  filter: GoalFilter,
+  sort: GoalSort,
+  priority: PriorityFilter = 'ANY',
+): GoalView[] {
   const by: Record<GoalSort, (a: GoalView, b: GoalView) => number> = {
     PLAN: planOrder,
     LEFT: (a, b) => a.remainingPaise - b.remainingPaise || planOrder(a, b),
     DATE: (a, b) => a.targetDate.localeCompare(b.targetDate) || planOrder(a, b),
   }
   return goals
-    .filter((g) => matches(g, filter))
+    .filter((g) => matches(g, filter) && (priority === 'ANY' || g.priority === priority))
     .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || by[sort](a, b))
 }
 
-export function goalCounts(goals: GoalView[]): Record<GoalFilter, number> {
-  const filters: GoalFilter[] = ['ALL', 'ACTIVE', 'HIGH', 'LOW', 'ALMOST', 'COMPLETED', 'DROPPED']
-  return Object.fromEntries(filters.map((f) => [f, goals.filter((g) => matches(g, f)).length])) as Record<
+/** How many goals each filter chip would show, within the picked priority. */
+export function goalCounts(goals: GoalView[], priority: PriorityFilter = 'ANY'): Record<GoalFilter, number> {
+  const filters: GoalFilter[] = ['ALL', 'ACTIVE', 'ALMOST', 'COMPLETED', 'DROPPED']
+  const kept = goals.filter((g) => priority === 'ANY' || g.priority === priority)
+  return Object.fromEntries(filters.map((f) => [f, kept.filter((g) => matches(g, f)).length])) as Record<
     GoalFilter,
     number
   >

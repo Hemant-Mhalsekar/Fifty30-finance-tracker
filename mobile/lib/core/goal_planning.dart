@@ -4,7 +4,17 @@ import '../data/models.dart';
 // "what if", the pay-day split preview, the leftover sweep, templates and the progress line.
 // Keep the two in step.
 
-enum GoalFilter { all, active, high, low, almost, completed, dropped }
+enum GoalFilter { all, active, almost, completed, dropped }
+
+/// The priority picker, on top of the filter: any, or one priority.
+enum PriorityFilter { any, high, medium, low }
+
+bool _hasPriority(Goal g, PriorityFilter p) => switch (p) {
+      PriorityFilter.any => true,
+      PriorityFilter.high => g.priority == GoalPriority.high,
+      PriorityFilter.medium => g.priority == GoalPriority.medium,
+      PriorityFilter.low => g.priority == GoalPriority.low,
+    };
 
 enum GoalSort { plan, left, date }
 
@@ -16,8 +26,6 @@ const _rank = {GoalPriority.high: 0, GoalPriority.medium: 1, GoalPriority.low: 2
 bool _matches(Goal g, GoalFilter f) => switch (f) {
       GoalFilter.all => g.status != GoalStatus.dropped,
       GoalFilter.active => g.open,
-      GoalFilter.high => g.open && g.priority == GoalPriority.high,
-      GoalFilter.low => g.open && g.priority == GoalPriority.low,
       GoalFilter.almost => g.open && g.percent >= almostPercent,
       GoalFilter.completed => g.status == GoalStatus.done,
       GoalFilter.dropped => g.status == GoalStatus.dropped,
@@ -30,20 +38,23 @@ int planOrder(Goal a, Goal b) {
 }
 
 /// The goals a filter keeps, sorted; open goals always before reached, bought and dropped ones.
-List<Goal> shownGoals(List<Goal> goals, GoalFilter filter, GoalSort sort) {
+List<Goal> shownGoals(List<Goal> goals, GoalFilter filter, GoalSort sort,
+    [PriorityFilter priority = PriorityFilter.any]) {
   int by(Goal a, Goal b) => switch (sort) {
         GoalSort.plan => planOrder(a, b),
         GoalSort.left => a.remainingPaise != b.remainingPaise ? a.remainingPaise - b.remainingPaise : planOrder(a, b),
         GoalSort.date => a.targetDate != b.targetDate ? a.targetDate.compareTo(b.targetDate) : planOrder(a, b),
       };
-  return [for (final g in goals) if (_matches(g, filter)) g]..sort((a, b) {
+  return [for (final g in goals) if (_matches(g, filter) && _hasPriority(g, priority)) g]..sort((a, b) {
       final open = (b.open ? 1 : 0) - (a.open ? 1 : 0);
       return open != 0 ? open : by(a, b);
     });
 }
 
-Map<GoalFilter, int> goalCounts(List<Goal> goals) =>
-    {for (final f in GoalFilter.values) f: goals.where((g) => _matches(g, f)).length};
+/// How many goals each filter chip would show, within the picked priority.
+Map<GoalFilter, int> goalCounts(List<Goal> goals, [PriorityFilter priority = PriorityFilter.any]) => {
+      for (final f in GoalFilter.values) f: goals.where((g) => _matches(g, f) && _hasPriority(g, priority)).length
+    };
 
 // ---- dates by pay cycle, month by month like the server's ----
 

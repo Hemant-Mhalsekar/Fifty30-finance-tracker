@@ -19,11 +19,16 @@ import '../../widgets/card_header.dart';
 const _filterLabels = {
   GoalFilter.all: 'All',
   GoalFilter.active: 'Active',
-  GoalFilter.high: 'High priority',
-  GoalFilter.low: 'Low priority',
   GoalFilter.almost: 'Almost there',
   GoalFilter.completed: 'Completed',
   GoalFilter.dropped: 'Dropped',
+};
+
+const _priorityLabels = {
+  PriorityFilter.any: 'Any priority',
+  PriorityFilter.high: 'High priority',
+  PriorityFilter.medium: 'Medium priority',
+  PriorityFilter.low: 'Low priority',
 };
 
 const _sortLabels = {GoalSort.plan: 'Plan order', GoalSort.left: 'Smallest amount left', GoalSort.date: 'Soonest date'};
@@ -35,19 +40,23 @@ class GoalFiltersBar extends StatelessWidget {
     required this.goals,
     required this.filter,
     required this.sort,
+    required this.priority,
     required this.onFilter,
     required this.onSort,
+    required this.onPriority,
   });
 
   final List<Goal> goals;
   final GoalFilter filter;
   final GoalSort sort;
+  final PriorityFilter priority;
   final ValueChanged<GoalFilter> onFilter;
   final ValueChanged<GoalSort> onSort;
+  final ValueChanged<PriorityFilter> onPriority;
 
   @override
   Widget build(BuildContext context) {
-    final counts = goalCounts(goals);
+    final counts = goalCounts(goals, priority);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -67,9 +76,26 @@ class GoalFiltersBar extends StatelessWidget {
                 ),
           ]),
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: PopupMenuButton<GoalSort>(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            PopupMenuButton<PriorityFilter>(
+              tooltip: 'Priority',
+              initialValue: priority,
+              onSelected: onPriority,
+              itemBuilder: (context) => [
+                for (final v in PriorityFilter.values) PopupMenuItem(value: v, child: Text(_priorityLabels[v]!)),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.flag_outlined, size: 18),
+                  const SizedBox(width: 6),
+                  Text(_priorityLabels[priority]!),
+                ]),
+              ),
+            ),
+            PopupMenuButton<GoalSort>(
             tooltip: 'Sort goals',
             initialValue: sort,
             onSelected: onSort,
@@ -83,6 +109,7 @@ class GoalFiltersBar extends StatelessWidget {
               ]),
             ),
           ),
+          ],
         ),
       ],
     );
