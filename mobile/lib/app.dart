@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme.dart';
 import 'router.dart';
 import 'state/data.dart';
+import 'widgets/lock_gate.dart';
 
 class Fifty30App extends ConsumerWidget {
   const Fifty30App({super.key});
@@ -18,6 +19,7 @@ class Fifty30App extends ConsumerWidget {
       themeMode: ref.watch(themeModeProvider),
       routerConfig: ref.watch(routerProvider),
       scrollBehavior: const _NoStretchScrollBehavior(),
+      builder: (context, child) => LockGate(child: child ?? const SizedBox.shrink()),
     );
   }
 }

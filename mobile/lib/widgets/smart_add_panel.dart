@@ -17,6 +17,7 @@ import '../core/transcript.dart';
 import '../data/api_exception.dart';
 import '../data/models.dart';
 import '../state/data.dart';
+import '../state/device_prefs.dart';
 import 'app_card.dart';
 
 /// Smart add: paste a bank or UPI message, or type or say a quick line ("chai 40, uber 230
@@ -60,6 +61,7 @@ class _Row {
         date = d.expenseDate,
         categoryId = d.categoryId,
         usedAi = d.usedAi,
+        method = d.paymentMethod,
         amounts = d.alternativeAmountPaise == null ? const [] : [d.alternativeAmountPaise!, d.amountPaise];
 
   final String key;
@@ -70,6 +72,9 @@ class _Row {
   // Only for a category without a type (Other).
   BudgetType? type;
   final bool usedAi;
+
+  /// Read from the text when it says ("via UPI"); the person can change it.
+  PaymentMethod? method;
 
   /// Spoken "254 groceries" may have been "250 for groceries": both are offered.
   final List<int> amounts;
@@ -369,6 +374,7 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
             description: description,
             expenseDate: row.date,
             type: category.type == null ? row.type : null,
+            paymentMethod: row.method,
           ),
           category,
         );
@@ -387,6 +393,7 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
       }
     });
     if (done.isEmpty) return;
+    savedFeedback(context, ref);
     refreshAll(ref);
     final saved = sent + waiting;
     final note = waiting == 0
@@ -572,6 +579,17 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<PaymentMethod?>(
+            initialValue: row.method,
+            isExpanded: true,
+            decoration: fieldDecoration(context, 'Paid by (optional)'),
+            items: [
+              const DropdownMenuItem<PaymentMethod?>(value: null, child: Text('Not set')),
+              for (final m in PaymentMethod.values) DropdownMenuItem<PaymentMethod?>(value: m, child: Text(m.label)),
+            ],
+            onChanged: (m) => setState(() => row.method = m),
           ),
           if (row.amounts.isNotEmpty) ...[
             const SizedBox(height: 10),

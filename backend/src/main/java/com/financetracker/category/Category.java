@@ -39,6 +39,10 @@ public class Category {
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+    // Optional, chosen by the person (V21); the app shows it in place of the type icon.
+    @Column
+    private String emoji;
+
     protected Category() {
         // required by JPA
     }
@@ -84,6 +88,14 @@ public class Category {
 
     public void setArchived(boolean archived) {
         this.archived = archived;
+    }
+
+    public String getEmoji() {
+        return emoji;
+    }
+
+    public void setEmoji(String emoji) {
+        this.emoji = emoji;
     }
 }
 

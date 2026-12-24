@@ -88,7 +88,7 @@ function UpcomingRow({
   return (
     <li className="upcoming-row">
       <span className={`badge-icon ${typeClass(type)}`}>
-        <CategoryIcon name={category?.name ?? item.description} type={type} />
+        <CategoryIcon name={category?.name ?? item.description} type={type} emoji={category?.emoji} />
       </span>
       <span className="tx-main">
         <span className="tx-title">{item.description}</span>

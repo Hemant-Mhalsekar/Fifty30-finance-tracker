@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_lock.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
+import '../../state/device_prefs.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
 
@@ -37,6 +39,7 @@ class SettingsScreen extends ConsumerWidget {
             _OpeningBalanceCard(me: me),
             _PayDayCard(me: me),
             const _AppearanceCard(),
+            const _DeviceCard(),
             const _PasswordActionCard(deleteAccount: false),
             const _PasswordActionCard(deleteAccount: true),
           ].expand((w) => [w, const SizedBox(height: 12)]).toList(),
@@ -435,6 +438,57 @@ class _AppearanceCard extends ConsumerWidget {
           selected: {mode},
           showSelectedIcon: false,
           onSelectionChanged: (s) => ref.read(themeModeProvider.notifier).set(s.first),
+        ),
+      ],
+    );
+  }
+}
+
+/// Choices kept on this phone only.
+class _DeviceCard extends ConsumerWidget {
+  const _DeviceCard();
+
+  /// Both ways need the owner: turning it on proves the lock works, and turning it off stops
+  /// someone holding an unlocked phone from removing it.
+  static Future<void> _setAppLock(BuildContext context, WidgetRef ref, bool on) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (on && !await AppLock.available()) {
+      messenger.showSnackBar(const SnackBar(content: Text('Set a screen lock on your phone first, then turn this on.')));
+      return;
+    }
+    final ok = await AppLock.confirm(on ? 'Turn on App lock' : 'Turn off App lock');
+    if (!ok) return;
+    ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(appLock: on));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(devicePrefsProvider);
+    final notifier = ref.read(devicePrefsProvider.notifier);
+    Widget toggle(String title, String subtitle, bool value, DevicePrefs Function(DevicePrefs, bool) change) =>
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(title),
+          subtitle: Text(subtitle),
+          value: value,
+          onChanged: (on) => notifier.update((p) => change(p, on)),
+        );
+    return _SettingCard(
+      title: 'On this phone',
+      hint: 'Saved on this phone only.',
+      children: [
+        toggle('Hide amounts', 'Shows ₹•••• instead of every amount. The eye on Home does the same.', prefs.hideAmounts,
+            (p, on) => p.copyWith(hideAmounts: on)),
+        toggle('Swipe expenses', 'Swipe a row left to delete it, right to edit it.', prefs.swipeActions,
+            (p, on) => p.copyWith(swipeActions: on)),
+        toggle('Vibrate when you add an expense', 'A short buzz when it is saved.', prefs.vibrate,
+            (p, on) => p.copyWith(vibrate: on)),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('App lock'),
+          subtitle: const Text('Ask for your fingerprint or phone PIN when Fifty30 opens.'),
+          value: prefs.appLock,
+          onChanged: (on) => _setAppLock(context, ref, on),
         ),
       ],
     );

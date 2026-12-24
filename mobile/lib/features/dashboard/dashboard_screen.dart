@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/budget.dart';
 import '../../core/dates.dart';
@@ -10,6 +11,7 @@ import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../data/offline_queue.dart';
 import '../../state/data.dart';
+import '../../state/device_prefs.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/cycle_summary_card.dart';
@@ -46,8 +48,15 @@ class DashboardScreen extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
           children: [
-            Text(name == null ? greeting() : '${greeting()}, $name',
-                style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(name == null ? greeting() : '${greeting()}, $name',
+                      style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                ),
+                const HideAmountsButton(),
+              ],
+            ),
             if (report.value case final r?)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -63,6 +72,7 @@ class DashboardScreen extends ConsumerWidget {
               _PendingCard(items: pending),
               const SizedBox(height: 12),
             ],
+            const _FirstTips(),
             ...report.when<List<Widget>>(
               data: (r) => [
                 if (!r.cycle.salaryConfirmed) ...[_SalaryCheck(cycle: r.cycle), const SizedBox(height: 12)],
@@ -540,6 +550,81 @@ class _RecentExpenses extends ConsumerWidget {
             ),
           for (final e in recent.take(5)) ExpenseRow(expense: e, categoryName: names[e.categoryId] ?? 'Category'),
         ],
+      ),
+    );
+  }
+}
+
+/// The eye button: hides or shows every amount in the app, on this phone.
+class HideAmountsButton extends ConsumerWidget {
+  const HideAmountsButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(devicePrefsProvider.select((p) => p.hideAmounts));
+    return IconButton(
+      tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+      isSelected: hidden,
+      icon: const Icon(Icons.visibility_outlined),
+      selectedIcon: const Icon(Icons.visibility_off_outlined),
+      onPressed: () => ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(hideAmounts: !hidden)),
+    );
+  }
+}
+
+/// Three short hints for a new account; gone for good on this phone after "Got it".
+class _FirstTips extends ConsumerWidget {
+  const _FirstTips();
+
+  static const _tips = [
+    ('Log what you spend.', 'It takes a few seconds.', '/add', 'Add expense'),
+    ('Type or say it.', 'Smart add turns "250 for groceries" into an expense.', '/smart-add', 'Try it'),
+    ('Save for something.', 'Fifty30 works out what to put aside each pay cycle.', '/goals', 'Add a goal'),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dismissed = ref.watch(devicePrefsProvider.select((p) => p.tipsDismissed));
+    final recent = ref.watch(recentExpensesProvider).value;
+    // Only while the account is new: someone with plenty of expenses knows their way around.
+    if (dismissed || recent == null || recent.length >= 10) return const SizedBox.shrink();
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('Getting started', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                ),
+                TextButton(
+                  onPressed: () => ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(tipsDismissed: true)),
+                  child: const Text('Got it'),
+                ),
+              ],
+            ),
+            for (final (title, body, path, action) in _tips)
+              Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(TextSpan(children: [
+                        TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        TextSpan(text: body),
+                      ])),
+                    ),
+                    TextButton(onPressed: () => context.push(path), child: Text(action)),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

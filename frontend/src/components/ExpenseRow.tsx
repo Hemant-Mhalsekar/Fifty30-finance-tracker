@@ -5,7 +5,7 @@ import { TYPE_LABELS } from '../labels'
 import { formatPaiseShort } from '../money'
 import { CategoryIcon } from './icons'
 
-export type RowCategory = { name: string; type: BudgetType | null }
+export type RowCategory = { name: string; type: BudgetType | null; emoji?: string | null }
 
 type Props = {
   expense: Expense
@@ -32,7 +32,7 @@ export default function ExpenseRow({ expense, category, showDate = true, actions
   const body = (
     <>
       <span className={`badge-icon ${typeClass(expense.type)}`}>
-        <CategoryIcon name={category?.name ?? ''} type={expense.type} />
+        <CategoryIcon name={category?.name ?? ''} type={expense.type} emoji={category?.emoji} />
       </span>
       <span className="tx-main">
         <span className="tx-title">{expense.description}</span>

@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Smart add's mic (speech_to_text), asked for the first time it is tapped. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- App lock: the phone's fingerprint or face prompt (local_auth). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <application
         android:label="Fifty30"
         android:name="${applicationName}"

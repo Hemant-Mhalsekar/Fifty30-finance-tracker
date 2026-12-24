@@ -30,7 +30,7 @@ test('adding expenses updates the dashboard and flags overspending', async ({ pa
   await resetApi(request)
   await page.goto('/add')
 
-  const amount = page.getByLabel('Amount')
+  const amount = page.getByLabel('Amount (INR)')
   await expect(amount).toBeFocused()
   await amount.fill('30000')
   const rent = page.getByRole('button', { name: 'Rent', exact: true })
@@ -54,7 +54,7 @@ test('adding expenses updates the dashboard and flags overspending', async ({ pa
 test('Other needs a type, and bad amounts are rejected', async ({ page, request }) => {
   await resetApi(request)
   await page.goto('/add')
-  await page.getByLabel('Amount').fill('1200.5')
+  await page.getByLabel('Amount (INR)').fill('1200.5')
   await page.getByRole('button', { name: 'Other', exact: true }).click()
   await page.getByLabel('Description').fill('Gift')
   await page.getByRole('button', { name: 'Save expense' }).click()
@@ -64,7 +64,7 @@ test('Other needs a type, and bad amounts are rejected', async ({ page, request 
   await page.getByRole('button', { name: 'Save expense' }).click()
   await expect(page.getByRole('status')).toContainText('Saved ₹1,200.50 in Other')
 
-  await page.getByLabel('Amount').fill('1.234')
+  await page.getByLabel('Amount (INR)').fill('1.234')
   await page.getByLabel('Description').fill('Too precise')
   await page.getByRole('button', { name: 'Save expense' }).click()
   await expect(page.getByRole('alert')).toContainText('at most 2 decimals')

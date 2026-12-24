@@ -11,6 +11,8 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.financetracker.expense.PaymentMethod;
+
 /**
  * Reads expenses out of text without any AI: a bank or UPI message ("Rs.450.00 debited from A/c
  * XX1234 on 21-12-26 to VPA zomato@hdfcbank") or a quick line ("chai 40, uber 230 yesterday").
@@ -109,6 +111,39 @@ public final class PaymentTextParser {
             Pattern.CASE_INSENSITIVE);
 
     private PaymentTextParser() {
+    }
+
+    private static final Pattern UPI_WORDS = Pattern.compile(
+            "\\b(upi|vpa|gpay|google pay|phonepe|paytm|bhim)\\b|@(ok\\w+|ybl|ibl|axl|paytm|upi)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern CARD_WORDS = Pattern.compile(
+            "\\b(credit card|debit card|cc)\\b|\\bcard\\s+(?:no\\.?\\s*)?(?:ending|x{2,}|\\*{2,}|\\d{4})",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BANK_TRANSFER = Pattern.compile(
+            "\\b(neft|imps|rtgs|net ?banking|bank transfer)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CASH_WORDS = Pattern.compile("\\b(cash|in cash)\\b", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * How the payment was made, when the text says: a UPI app or handle, a card, a bank transfer or
+     * cash. Null when it doesn't; never a guess from the merchant.
+     */
+    public static PaymentMethod paymentMethod(String text) {
+        if (text == null) {
+            return null;
+        }
+        if (UPI_WORDS.matcher(text).find() || UPI_APP.matcher(text).find()) {
+            return PaymentMethod.UPI;
+        }
+        if (CARD_WORDS.matcher(text).find()) {
+            return PaymentMethod.CARD;
+        }
+        if (BANK_TRANSFER.matcher(text).find()) {
+            return PaymentMethod.BANK;
+        }
+        if (CASH_WORDS.matcher(text).find()) {
+            return PaymentMethod.CASH;
+        }
+        return null;
     }
 
     public static Result parse(String text, LocalDate today) {

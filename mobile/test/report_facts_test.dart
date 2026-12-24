@@ -170,4 +170,27 @@ void main() {
     expect(firstLogged(data), '2026-12-22');
     expect(weekComparison(data), isNull);
   });
+
+  test('paymentBreakdown: needs and wants by method, biggest first, not set last; empty when none says', () {
+    Expense paid(String id, int amount, BudgetType type, PaymentMethod? m) => Expense(
+        id: id,
+        categoryId: 'c',
+        type: type,
+        amountPaise: amount,
+        expenseDate: '2026-12-01',
+        description: id,
+        paymentMethod: m);
+    expect(paymentBreakdown([expense('a', 1000, BudgetType.need)]), isEmpty);
+    final rows = paymentBreakdown([
+      paid('a', 30000, BudgetType.need, PaymentMethod.upi),
+      paid('b', 10000, BudgetType.want, PaymentMethod.card),
+      paid('c', 20000, BudgetType.want, PaymentMethod.upi),
+      paid('d', 50000, BudgetType.need, null),
+      paid('e', 99999, BudgetType.investment, PaymentMethod.bank),
+    ]);
+    expect([for (final r in rows) r.method], [PaymentMethod.upi, PaymentMethod.card, null]);
+    expect([for (final r in rows) r.totalPaise], [50000, 10000, 50000]);
+    expect([for (final r in rows) r.count], [2, 1, 1]);
+    expect([for (final r in rows) r.sharePct], [45, 9, 45]);
+  });
 }

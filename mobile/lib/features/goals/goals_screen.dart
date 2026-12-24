@@ -232,7 +232,7 @@ class _CoachState extends ConsumerState<_Coach> {
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Text('•  ', style: TextStyle(color: p.muted)), Expanded(child: Text(line))],
+                  children: [Text('•  ', style: TextStyle(color: p.muted)), Expanded(child: Text(maskAmounts(line)))],
                 ),
               ),
             if (coach.usedAi)

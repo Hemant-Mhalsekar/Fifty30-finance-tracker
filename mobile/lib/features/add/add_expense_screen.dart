@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
+import '../../state/device_prefs.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/expense_form.dart';
 import '../../widgets/smart_add_panel.dart';
@@ -33,6 +34,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
 
   Future<String> _save(NewExpense expense, Category category) async {
     final sent = await ref.read(pendingProvider.notifier).add(expense, category);
+    if (mounted) savedFeedback(context, ref);
     return sent ? 'Saved ${formatPaise(expense.amountPaise)} in ${category.name}.' : _savedOffline;
   }
 

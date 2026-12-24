@@ -18,6 +18,7 @@ import SmartAdd from '../components/SmartAdd'
 import { todayIst } from '../dates'
 import { quickRepeats, repeatExpense, type QuickRepeat } from '../quickRepeats'
 import { ArrowLeftIcon } from '../components/icons'
+import { buzz, vibrationHint } from '../devicePrefs'
 import { formatPaise } from '../money'
 
 // How many recent expenses decide the chip order. Enough to cover a few days of logging.
@@ -51,9 +52,10 @@ export default function AddExpense() {
   // Saves the expense; a failure (offline included) is shown under the form and nothing is kept.
   async function send(expense: NewExpense, category: Category): Promise<Logged> {
     const saved = await createExpense(expense)
+    buzz()
     const alert = await budgetNote(saved)
     return {
-      message: `Saved ${formatPaise(saved.amountPaise)} in ${category.name}.${alert ? ` ${alert}` : ''}`,
+      message: `Saved ${formatPaise(saved.amountPaise)} in ${category.name}.${alert ? ` ${alert}` : ''}${vibrationHint()}`,
       undo: () => deleteExpense(saved.id),
     }
   }

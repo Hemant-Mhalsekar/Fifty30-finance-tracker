@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/dates.dart';
+import '../core/money.dart';
 import '../core/theme.dart';
 import '../state/data.dart';
 import 'app_card.dart';
@@ -49,7 +50,7 @@ class CycleSummaryCard extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('•  ', style: TextStyle(color: p.muted)),
-                      Expanded(child: Text(line)),
+                      Expanded(child: Text(maskAmounts(line))),
                     ],
                   ),
                 ),

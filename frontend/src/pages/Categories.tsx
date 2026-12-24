@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
 import { createCategory, deleteCategory, listCategories, updateCategory, type BudgetType, type Category } from '../api'
+import EmojiPicker from '../components/EmojiPicker'
 import { CategoryIcon } from '../components/icons'
 import { typeClass } from '../display'
 import { TYPE_COLORS, TYPE_LABELS } from '../labels'
@@ -104,13 +105,20 @@ export default function Categories() {
                   <div className="category-summary">
                     <span className="category-name">
                       <span className="badge-icon small">
-                        <CategoryIcon name={c.name} type={null} size={18} />
+                        <CategoryIcon name={c.name} type={null} emoji={c.emoji} size={18} />
                       </span>
                       {c.name}
                     </span>
                     <span className="muted">Built in</span>
                   </div>
                   <p className="hint">You choose need, want or investment for each expense.</p>
+                  <EmojiPicker
+                    value={c.emoji ?? null}
+                    label={`Emoji for ${c.name}`}
+                    onChange={(e) => {
+                      void updateCategory(c.id, { emoji: e ?? '' }).then(replace, () => {})
+                    }}
+                  />
                 </li>
               ))}
             </ul>
@@ -138,6 +146,7 @@ function AddCategoryForm({ onAdded }: { onAdded: (category: Category) => void })
   const [type, setType] = useState<BudgetType>('WANT')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [emoji, setEmoji] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -150,8 +159,9 @@ function AddCategoryForm({ onAdded }: { onAdded: (category: Category) => void })
     setSubmitting(true)
     setError(null)
     try {
-      onAdded(await createCategory(trimmed, type))
+      onAdded(await createCategory(trimmed, type, emoji))
       setName('')
+      setEmoji(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong')
     } finally {
@@ -162,6 +172,7 @@ function AddCategoryForm({ onAdded }: { onAdded: (category: Category) => void })
   return (
     <form className="card inline-form" onSubmit={handleSubmit} noValidate>
       <h2>New category</h2>
+      <EmojiPicker value={emoji} onChange={setEmoji} />
       <div className="inline-fields">
         <input
           aria-label="Category name"
@@ -242,7 +253,7 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
       <div className="category-summary">
         <span className="category-name">
           <span className={`badge-icon small ${typeClass(category.type)}`}>
-            <CategoryIcon name={category.name} type={category.type} size={18} />
+            <CategoryIcon name={category.name} type={category.type} emoji={category.emoji} size={18} />
           </span>
           {category.name}
         </span>
@@ -275,6 +286,15 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
               </button>
             </div>
           </form>
+
+          <div className="field">
+            <span className="label-text">Emoji</span>
+            <EmojiPicker
+              value={category.emoji ?? null}
+              disabled={busy}
+              onChange={(e) => run(async () => onChanged(await updateCategory(category.id, { emoji: e ?? '' })))}
+            />
+          </div>
 
           <div className="field">
             <label htmlFor={`${panelId}-type`}>Type</label>

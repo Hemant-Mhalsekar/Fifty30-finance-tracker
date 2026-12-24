@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
+import '../../state/device_prefs.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/ask_sheet.dart';
 import '../../widgets/expense_form.dart';
@@ -142,16 +143,65 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
   }
 
   Future<void> _edit(Expense expense, List<Category> categories) async {
-    final changed = await showModalBottomSheet<bool>(
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => _EditSheet(expense: expense, categories: categories),
     );
-    if (changed == true) {
+    if (result == _EditSheet.deleted) {
+      _deleteWithUndo(expense);
+    } else if (result == true) {
       refreshAll(ref);
       await _load(reset: true);
     }
+  }
+
+  // Deleted but still undoable: gone from the list at once, deleted for real when "Undo" has been
+  // on screen for 5 seconds without a tap (or when another one is deleted).
+  Expense? _pending;
+  int _pendingIndex = 0;
+
+  void _deleteWithUndo(Expense expense) {
+    final messenger = ScaffoldMessenger.of(context);
+    // Only one waits at a time: a second delete lets the first one go through now.
+    messenger.hideCurrentSnackBar();
+    final index = _items.indexWhere((e) => e.id == expense.id);
+    if (index < 0) return;
+    setState(() {
+      _items.removeAt(index);
+      _totalItems -= 1;
+    });
+    _pending = expense;
+    _pendingIndex = index;
+    final repo = ref.read(repositoryProvider);
+    final description = expense.description.length > 30 ? '${expense.description.substring(0, 30)}…' : expense.description;
+    final bar = messenger.showSnackBar(SnackBar(
+      content: Text('Deleted "$description"'),
+      duration: const Duration(seconds: 5),
+      persist: false,
+      action: SnackBarAction(label: 'Undo', onPressed: () {}),
+    ));
+    bar.closed.then((reason) async {
+      if (_pending?.id != expense.id) return;
+      _pending = null;
+      if (reason == SnackBarClosedReason.action) {
+        if (mounted) {
+          setState(() {
+            _items.insert(_pendingIndex.clamp(0, _items.length), expense);
+            _totalItems += 1;
+          });
+        }
+        return;
+      }
+      try {
+        await repo.deleteExpense(expense.id);
+        if (mounted) refreshAll(ref);
+      } on ApiException catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        if (mounted) await _load(reset: true);
+      }
+    });
   }
 
   // Ask Fifty30; "Show these expenses" puts its filter on this list.
@@ -192,7 +242,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     // Archived ones too, so old expenses still show their category's name.
     final categories = ref.watch(allCategoriesProvider).value ?? const <Category>[];
     final names = {for (final c in categories) c.id: c.name};
+    final emojis = {for (final c in categories) c.id: c.emoji};
     final categoryName = _filter.categoryId == null ? null : names[_filter.categoryId];
+    final swipe = ref.watch(devicePrefsProvider.select((p) => p.swipeActions));
 
     final children = <Widget>[
       Row(
@@ -281,12 +333,31 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
           ),
         ));
       }
-      children.add(ExpenseRow(
+      final row = ExpenseRow(
         expense: e,
         categoryName: names[e.categoryId] ?? 'Category',
+        categoryEmoji: emojis[e.categoryId],
         showDate: false,
         onTap: categories.isEmpty ? null : () => _edit(e, categories),
-      ));
+      );
+      children.add(!swipe || categories.isEmpty
+          ? row
+          : Dismissible(
+              key: ValueKey('swipe-${e.id}'),
+              background: _SwipeBackground(color: p.need, icon: Icons.edit_outlined, label: 'Edit', start: true),
+              secondaryBackground:
+                  _SwipeBackground(color: p.danger, icon: Icons.delete_outline, label: 'Delete', start: false),
+              confirmDismiss: (direction) async {
+                if (direction == DismissDirection.startToEnd) {
+                  // Right: edit; the row stays where it is.
+                  await _edit(e, categories);
+                  return false;
+                }
+                return true;
+              },
+              onDismissed: (_) => _deleteWithUndo(e),
+              child: row,
+            ));
     }
     if (_error != null) children.add(Padding(padding: const EdgeInsets.only(top: 12), child: ErrorText(_error!)));
     if (_loading) {
@@ -430,8 +501,38 @@ class _FilterSheetState extends State<_FilterSheet> {
   }
 }
 
+/// The swipe's colour, icon and word behind a row.
+class _SwipeBackground extends StatelessWidget {
+  const _SwipeBackground({required this.color, required this.icon, required this.label, required this.start});
+
+  final Color color;
+  final IconData icon;
+  final String label;
+  final bool start;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: start ? Alignment.centerLeft : Alignment.centerRight,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white),
+          const SizedBox(width: 6),
+          Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
+}
+
 class _EditSheet extends ConsumerStatefulWidget {
   const _EditSheet({required this.expense, required this.categories});
+
+  /// Popped when "Delete" is tapped: the list deletes it, with Undo.
+  static const deleted = 'deleted';
 
   final Expense expense;
   final List<Category> categories;
@@ -441,28 +542,6 @@ class _EditSheet extends ConsumerStatefulWidget {
 }
 
 class _EditSheetState extends ConsumerState<_EditSheet> {
-  bool _confirmDelete = false;
-  bool _deleting = false;
-  String? _error;
-
-  Future<void> _delete() async {
-    setState(() {
-      _deleting = true;
-      _error = null;
-    });
-    try {
-      await ref.read(repositoryProvider).deleteExpense(widget.expense.id);
-      if (mounted) Navigator.of(context).pop(true);
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.message;
-          _deleting = false;
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -488,32 +567,13 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               },
             ),
             const SizedBox(height: 12),
-            if (!_confirmDelete)
-              TextButton(
-                onPressed: () => setState(() => _confirmDelete = true),
-                style: TextButton.styleFrom(foregroundColor: p.danger),
-                child: const Text('Delete this expense'),
-              )
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: p.danger),
-                      onPressed: _deleting ? null : _delete,
-                      child: Text(_deleting ? 'Deleting…' : 'Delete'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _deleting ? null : () => setState(() => _confirmDelete = false),
-                      child: const Text('Keep it'),
-                    ),
-                  ),
-                ],
-              ),
-            if (_error != null) ...[const SizedBox(height: 8), ErrorText(_error!)],
+            // No "are you sure": the list shows Undo for 5 seconds instead.
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).pop(_EditSheet.deleted),
+              style: TextButton.styleFrom(foregroundColor: p.danger),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete this expense'),
+            ),
           ],
         ),
       ),

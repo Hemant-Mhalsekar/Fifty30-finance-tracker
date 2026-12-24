@@ -129,7 +129,7 @@ export default function RecurringForm({
               }}
             >
               <span className={c.type ? `type-${c.type.toLowerCase()}` : ''}>
-                <CategoryIcon name={c.name} type={c.type} size={16} />
+                <CategoryIcon name={c.name} type={c.type} emoji={c.emoji} size={16} />
               </span>
               {c.name}
               {c.archived ? ' (archived)' : ''}

@@ -1,6 +1,7 @@
 package com.financetracker.smartadd;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
@@ -8,6 +9,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.financetracker.expense.PaymentMethod;
 import com.financetracker.smartadd.PaymentTextParser.Item;
 import com.financetracker.smartadd.PaymentTextParser.Kind;
 import com.financetracker.smartadd.PaymentTextParser.Result;
@@ -123,5 +125,19 @@ class PaymentTextParserTest {
         assertEquals(List.of(new Item(6_000, "Chai and samosa", TODAY)),
                 PaymentTextParser.parse("chai and samosa 60", TODAY).items());
         assertEquals("Rs 350.5 on lunch", PaymentTextParser.addUp("Rs 100 + ₹250.50 on lunch"));
+    }
+
+    @Test
+    void readsHowAPaymentWasMadeOnlyWhenTheTextSays() {
+        assertEquals(PaymentMethod.UPI, PaymentTextParser.paymentMethod(
+                "Rs 450 debited from A/c XX1234 to VPA zomato@okaxis via UPI"));
+        assertEquals(PaymentMethod.UPI, PaymentTextParser.paymentMethod("Paid ₹230 to Uber"));
+        assertEquals(PaymentMethod.UPI, PaymentTextParser.paymentMethod("Rs 899 paid using PhonePe"));
+        assertEquals(PaymentMethod.CARD, PaymentTextParser.paymentMethod(
+                "INR 1,299 spent on your HDFC Credit Card ending 4321 at AMAZON"));
+        assertEquals(PaymentMethod.CARD, PaymentTextParser.paymentMethod("Rs.120 debited on Card XX9876 at STARBUCKS"));
+        assertEquals(PaymentMethod.BANK, PaymentTextParser.paymentMethod("Rs 5000 transferred via NEFT to Ramesh"));
+        assertEquals(PaymentMethod.CASH, PaymentTextParser.paymentMethod("250 cash for groceries"));
+        assertNull(PaymentTextParser.paymentMethod("Coffee 120"));
     }
 }

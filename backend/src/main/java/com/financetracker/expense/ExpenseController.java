@@ -53,7 +53,10 @@ public class ExpenseController {
             BudgetType type,
 
             // Only for creating: an id from the phone that makes a retry safe. Ignored by PUT.
-            UUID clientId) {
+            UUID clientId,
+
+            // Optional: UPI, CARD, CASH or BANK. PUT replaces it, so leaving it out clears it.
+            PaymentMethod paymentMethod) {
 
         public ExpenseRequest {
             if (description != null) {
@@ -85,7 +88,8 @@ public class ExpenseController {
                 request.description(),
                 request.expenseDate(),
                 request.type(),
-                request.clientId());
+                request.clientId(),
+                request.paymentMethod());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -103,7 +107,8 @@ public class ExpenseController {
                 request.categoryId(),
                 request.description(),
                 request.expenseDate(),
-                request.type());
+                request.type(),
+                request.paymentMethod());
     }
 
     @Operation(summary = "Delete an expense")

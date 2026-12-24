@@ -1,4 +1,4 @@
-import type { CycleReport, Expense, RecurringExpense, WeeklyData } from './api'
+import type { CycleReport, Expense, PaymentMethod, RecurringExpense, WeeklyData } from './api'
 import { addDays } from './dates'
 import { formatPaiseShort } from './money'
 import { incomeOf } from './splits'
@@ -279,4 +279,24 @@ export function categoryChanges(
 export function heatLevel(value: number, rowMax: number): 0 | 1 | 2 | 3 | 4 {
   if (value <= 0 || rowMax <= 0) return 0
   return Math.max(1, Math.min(4, Math.ceil((value / rowMax) * 4))) as 1 | 2 | 3 | 4
+}
+
+export type PaymentShare = { method: PaymentMethod | null; totalPaise: number; count: number; sharePct: number }
+
+/** Needs and wants by how they were paid, biggest first; "not set" last. Empty when none says. */
+export function paymentBreakdown(items: Expense[]): PaymentShare[] {
+  const spending = items.filter((e) => e.type !== 'INVESTMENT')
+  if (!spending.some((e) => e.paymentMethod)) return []
+  const total = spending.reduce((t, e) => t + e.amountPaise, 0)
+  const by = new Map<PaymentMethod | null, PaymentShare>()
+  for (const e of spending) {
+    const key = e.paymentMethod ?? null
+    const row = by.get(key) ?? { method: key, totalPaise: 0, count: 0, sharePct: 0 }
+    row.totalPaise += e.amountPaise
+    row.count += 1
+    by.set(key, row)
+  }
+  return [...by.values()]
+    .map((r) => ({ ...r, sharePct: total > 0 ? Math.round((r.totalPaise * 100) / total) : 0 }))
+    .sort((a, b) => Number(a.method === null) - Number(b.method === null) || b.totalPaise - a.totalPaise)
 }

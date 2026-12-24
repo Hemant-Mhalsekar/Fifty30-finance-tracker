@@ -649,20 +649,21 @@ export function getHistory(date?: string, count = 6): Promise<CycleHistoryItem[]
   return requestJson<CycleHistoryItem[]>(`/api/cycles/history?${params}`)
 }
 
-export type Category = { id: string; name: string; type: BudgetType | null; archived: boolean }
+// emoji is the person's own, shown in place of the icon; null until they pick one.
+export type Category = { id: string; name: string; type: BudgetType | null; archived: boolean; emoji?: string | null }
 
 export function listCategories(includeArchived = false): Promise<Category[]> {
   return requestJson<Category[]>(`/api/categories${includeArchived ? '?includeArchived=true' : ''}`)
 }
 
-export function createCategory(name: string, type: BudgetType): Promise<Category> {
-  return sendJson<Category>('/api/categories', 'POST', { name, type })
+export function createCategory(name: string, type: BudgetType, emoji?: string | null): Promise<Category> {
+  return sendJson<Category>('/api/categories', 'POST', { name, type, ...(emoji ? { emoji } : {}) })
 }
 
-/** Only the fields given are changed. Other (type null) cannot be changed at all. */
+/** Only the fields given are changed. Other (type null) can only get an emoji. emoji "" removes it. */
 export function updateCategory(
   id: string,
-  changes: { name?: string; type?: BudgetType; archived?: boolean },
+  changes: { name?: string; type?: BudgetType; archived?: boolean; emoji?: string },
 ): Promise<Category> {
   return sendJson<Category>(`/api/categories/${encodeURIComponent(id)}`, 'PATCH', changes)
 }
@@ -681,6 +682,8 @@ export type Expense = {
   description: string
   // When it was logged (ISO with offset), not when the money was spent.
   createdAt: string | null
+  // UPI, card, cash or bank transfer; absent when not given.
+  paymentMethod?: PaymentMethod | null
 }
 
 export type NewExpense = {
@@ -692,7 +695,18 @@ export type NewExpense = {
   type?: BudgetType
   // Makes the request safe to repeat: the server stores one expense per id.
   clientId?: string
+  // How it was paid; optional. Editing replaces it, so leaving it out clears it.
+  paymentMethod?: PaymentMethod | null
 }
+
+export type PaymentMethod = 'UPI' | 'CARD' | 'CASH' | 'BANK'
+
+export const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'UPI', label: 'UPI' },
+  { value: 'CARD', label: 'Card' },
+  { value: 'CASH', label: 'Cash' },
+  { value: 'BANK', label: 'Bank transfer' },
+]
 
 // --- Smart add ---
 
@@ -706,6 +720,8 @@ export type SmartAddDraft = {
   usedAi: boolean
   /** Set for spoken text when "for" or "to" may have been heard as a digit ("254 groceries"). */
   alternativeAmountPaise?: number | null
+  /** When the text says how it was paid ("via UPI", "Card XX1234"). */
+  paymentMethod?: PaymentMethod | null
 }
 
 /**

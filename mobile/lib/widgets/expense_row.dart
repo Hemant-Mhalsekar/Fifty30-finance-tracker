@@ -9,10 +9,20 @@ import 'type_style.dart';
 
 /// One expense: type icon, description, category and date, amount.
 class ExpenseRow extends StatelessWidget {
-  const ExpenseRow({super.key, required this.expense, required this.categoryName, this.onTap, this.showDate = true});
+  const ExpenseRow({
+    super.key,
+    required this.expense,
+    required this.categoryName,
+    this.categoryEmoji,
+    this.onTap,
+    this.showDate = true,
+  });
 
   final Expense expense;
   final String categoryName;
+
+  /// The category's own emoji, shown in place of the type icon.
+  final String? categoryEmoji;
   final VoidCallback? onTap;
   final bool showDate;
 
@@ -28,7 +38,10 @@ class ExpenseRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
+            if (categoryEmoji case final emoji?)
+              EmojiBadge(emoji: emoji, background: style.soft)
+            else
+              TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

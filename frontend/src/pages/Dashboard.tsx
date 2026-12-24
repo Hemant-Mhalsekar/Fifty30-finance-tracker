@@ -15,6 +15,8 @@ import {
   type RecurringExpense,
 } from '../api'
 import CycleSpendChart from '../components/CycleSpendChart'
+import HideAmountsButton from '../components/HideAmountsButton'
+import { setPrefs, usePrefs } from '../devicePrefs'
 import CycleSummaryCard from '../components/CycleSummaryCard'
 import Donut from '../components/Donut'
 import ExpenseRow from '../components/ExpenseRow'
@@ -166,6 +168,7 @@ export default function Dashboard({ me }: { me: Me }) {
               <ChevronRightIcon />
             </button>
           </div>
+          <HideAmountsButton className="icon-plain hide-amounts" />
         </div>
         {/* Phones: top right, next to the greeting. Wide screens: after the cycle switch. */}
         <Link to="/settings" className="avatar" aria-label="Settings" title={me.email}>
@@ -195,6 +198,7 @@ export default function Dashboard({ me }: { me: Me }) {
         />
       )}
 
+      {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
       {isCurrent && <BudgetAlerts report={report} />}
       <Warnings report={report} isCurrent={isCurrent} />
       {/* The first week of a new cycle: how the last one went. */}
@@ -828,5 +832,45 @@ function RecentCard({ items, categories }: { items: Expense[] | null; categories
         </ul>
       )}
     </article>
+  )
+}
+
+const TIPS = [
+  { title: 'Log what you spend.', text: 'It takes a few seconds.', to: '/add', action: 'Add expense' },
+  { title: 'Type or say it.', text: 'In Smart add, “250 for groceries” fills the form for you.', to: '/add', action: 'Try it' },
+  {
+    title: 'Save for something.',
+    text: 'Fifty30 works out what to put aside each pay cycle.',
+    to: '/goals',
+    action: 'Add a goal',
+  },
+]
+
+// Three short hints for a new account; gone for good on this device after "Got it".
+function FirstTips({ recentCount }: { recentCount: number | null }) {
+  const { tipsDismissed } = usePrefs()
+  // Only while the account is new: someone with plenty of expenses knows their way around.
+  if (tipsDismissed || recentCount === null || recentCount >= 10) return null
+  return (
+    <section className="card first-tips" aria-label="Getting started">
+      <div className="card-head">
+        <h2>Getting started</h2>
+        <button type="button" className="secondary small" onClick={() => setPrefs({ tipsDismissed: true })}>
+          Got it
+        </button>
+      </div>
+      <ol>
+        {TIPS.map((tip) => (
+          <li key={tip.title}>
+            <span className="tip-text">
+              <strong>{tip.title}</strong> {tip.text}
+            </span>
+            <Link to={tip.to} className="button secondary small">
+              {tip.action}
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }

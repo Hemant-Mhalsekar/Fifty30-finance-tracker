@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import type { BudgetType, Category, NewExpense } from '../api'
+import { PAYMENT_METHODS, type BudgetType, type Category, type NewExpense, type PaymentMethod } from '../api'
 import { addDays, todayIst } from '../dates'
 import { TYPE_LABELS } from '../labels'
 import { CategoryIcon } from './icons'
@@ -14,6 +14,7 @@ export type ExpenseFormInitial = {
   type: BudgetType
   description: string
   expenseDate: string
+  paymentMethod?: PaymentMethod | null
 }
 
 type Props = {
@@ -52,6 +53,8 @@ export default function ExpenseForm({
   const [type, setType] = useState<BudgetType | ''>(initialCategory?.type === null ? (initial?.type ?? '') : '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [date, setDate] = useState(initial?.expenseDate ?? todayIst())
+  // Optional; kept after saving in add mode, since people mostly pay the same way.
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(initial?.paymentMethod ?? null)
 
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -96,6 +99,7 @@ export default function ExpenseForm({
           expenseDate: date,
           // The API rejects a type for categories that have their own.
           ...(needsType && type !== '' ? { type } : {}),
+          ...(paymentMethod ? { paymentMethod } : {}),
         },
         category!,
       )
@@ -119,7 +123,10 @@ export default function ExpenseForm({
   return (
     <form onSubmit={handleSubmit} noValidate className="expense-form">
       {success && (
-        <p className="toast" role="status">
+        <p className="toast saved-toast" role="status">
+          <span className="tick" aria-hidden="true">
+            ✓
+          </span>
           {success}
         </p>
       )}
@@ -206,10 +213,30 @@ export default function ExpenseForm({
               }}
             >
               <span className={c.type ? `type-${c.type.toLowerCase()}` : ''}>
-                <CategoryIcon name={c.name} type={c.type} size={16} />
+                <CategoryIcon name={c.name} type={c.type} emoji={c.emoji} size={16} />
               </span>
               {c.name}
               {c.archived ? ' (archived)' : ''}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>
+          Paid by <span className="hint">optional</span>
+        </legend>
+        <div className="chips pay-chips">
+          {PAYMENT_METHODS.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              className="chip"
+              aria-pressed={paymentMethod === m.value}
+              // Tapping the chosen one again clears it.
+              onClick={() => setPaymentMethod(paymentMethod === m.value ? null : m.value)}
+            >
+              {m.label}
             </button>
           ))}
         </div>

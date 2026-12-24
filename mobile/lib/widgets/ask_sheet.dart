@@ -172,7 +172,7 @@ class _AskSheetState extends ConsumerState<AskSheet> {
               Semantics(
                 liveRegion: true,
                 child: Text(
-                  result.answer ?? result.message ?? '',
+                  maskAmounts(result.answer ?? result.message ?? ''),
                   style: result.answer == null
                       ? TextStyle(color: p.muted)
                       : text.titleMedium?.copyWith(fontWeight: FontWeight.w600),

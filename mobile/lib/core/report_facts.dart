@@ -308,3 +308,34 @@ int heatLevel(int value, int rowMax) {
   if (value <= 0 || rowMax <= 0) return 0;
   return (value / rowMax * 4).ceil().clamp(1, 4);
 }
+
+class PaymentShare {
+  PaymentShare(this.method);
+
+  /// Null: "not set".
+  final PaymentMethod? method;
+  int totalPaise = 0;
+  int count = 0;
+  int sharePct = 0;
+}
+
+/// Needs and wants by how they were paid, biggest first, "not set" last. Empty when none says.
+List<PaymentShare> paymentBreakdown(List<Expense> items) {
+  final spending = items.where((e) => e.type != BudgetType.investment).toList();
+  if (!spending.any((e) => e.paymentMethod != null)) return const [];
+  final total = spending.fold(0, (t, e) => t + e.amountPaise);
+  final by = <PaymentMethod?, PaymentShare>{};
+  for (final e in spending) {
+    final row = by.putIfAbsent(e.paymentMethod, () => PaymentShare(e.paymentMethod));
+    row.totalPaise += e.amountPaise;
+    row.count += 1;
+  }
+  for (final r in by.values) {
+    r.sharePct = total > 0 ? jsRound(r.totalPaise * 100 / total) : 0;
+  }
+  return by.values.toList()
+    ..sort((a, b) {
+      final unset = (a.method == null ? 1 : 0) - (b.method == null ? 1 : 0);
+      return unset != 0 ? unset : b.totalPaise - a.totalPaise;
+    });
+}
