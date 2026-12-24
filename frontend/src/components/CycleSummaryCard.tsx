@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getLastCycleSummary, type CycleSummary } from '../api'
 import { formatRange } from '../dates'
-import { maskAmounts } from '../money'
 import { SparkIcon } from './icons'
 
 /**
@@ -33,7 +32,7 @@ export default function CycleSummaryCard() {
       <p className="muted">{formatRange(summary.cycle.periodStart, summary.cycle.periodEnd)}</p>
       <ul>
         {summary.lines.map((line) => (
-          <li key={line}>{maskAmounts(line)}</li>
+          <li key={line}>{line}</li>
         ))}
       </ul>
       {summary.usedAi && <p className="hint">Written with AI from your own numbers.</p>}

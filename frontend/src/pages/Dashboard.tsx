@@ -25,11 +25,11 @@ import ExpenseRow from '../components/ExpenseRow'
 import Meter from '../components/Meter'
 import SalaryCheck from '../components/SalaryCheck'
 import UpcomingRecurring from '../components/UpcomingRecurring'
-import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyIcon } from '../components/icons'
+import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyIcon, ReceiptIcon } from '../components/icons'
 import { alertText, budgetAlerts, categoryAlertText, categoryAlerts } from '../budgetAlerts'
 import { addDays, formatRange, todayIst } from '../dates'
 import { donutSlices, firstName, greeting, initial, paceStatus, percentOf } from '../display'
-import { formatPaise, formatPaiseCompact, formatPaiseShort } from '../money'
+import { formatPaise, formatPaiseCompact, formatPaiseShort, HIDDEN_AMOUNT } from '../money'
 import { incomeOf } from '../splits'
 import PageSkeleton from '../components/PageSkeleton'
 import { useIsPhone } from '../useIsPhone'
@@ -170,7 +170,6 @@ export default function Dashboard({ me }: { me: Me }) {
               <ChevronRightIcon />
             </button>
           </div>
-          <HideAmountsButton className="icon-plain hide-amounts" />
         </div>
         {/* Phones: top right, next to the greeting. Wide screens: after the cycle switch. */}
         <Link to="/settings" className="avatar" aria-label="Settings" title={me.email}>
@@ -477,6 +476,9 @@ function Warnings({ report, isCurrent }: { report: CycleReport; isCurrent: boole
 // The dark card: the salary for the cycle, how much of it needs and wants have used, and what is left.
 function BudgetHero({ report, isCurrent }: { report: CycleReport; isCurrent: boolean }) {
   const { cycle, needs, wants, savings } = report
+  // The eye on this card hides its own amounts, nothing else on the page.
+  const { hideCardAmounts } = usePrefs()
+  const money = (paise: number) => (hideCardAmounts ? HIDDEN_AMOUNT : formatPaiseShort(paise))
   const spent = needs.spentPaise + wants.spentPaise
   const income = incomeOf(cycle)
   const used = percentOf(spent, income)
@@ -488,17 +490,21 @@ function BudgetHero({ report, isCurrent }: { report: CycleReport; isCurrent: boo
     <article className="hero-card" aria-labelledby="hero-title">
       <div className="top">
         <div>
-          <p className="label" id="hero-title">
-            Pay cycle budget
-          </p>
-          <p className="amount">{formatPaiseShort(income)}</p>
+          <div className="hero-label-row">
+            <p className="label" id="hero-title">
+              Pay cycle budget
+            </p>
+            {/* Hide or show every amount, right where they are. */}
+            <HideAmountsButton className="hero-eye" />
+          </div>
+          <p className="amount">{money(income)}</p>
           <p className="range">
             {formatRange(cycle.periodStart, cycle.periodEnd)} • {cycle.needsPct}/{cycle.wantsPct}/{cycle.savingsPct}{' '}
             split
           </p>
           {cycle.bonusPaise > 0 ? (
             <p className="range">
-              Salary {formatPaiseShort(cycle.salaryPaise)} + bonus {formatPaiseShort(cycle.bonusPaise)}
+              Salary {money(cycle.salaryPaise)} + bonus {money(cycle.bonusPaise)}
             </p>
           ) : (
             isCurrent && (
@@ -532,11 +538,11 @@ function BudgetHero({ report, isCurrent }: { report: CycleReport; isCurrent: boo
       <div className="tiles">
         <div className="tile">
           <p className="label">Spent</p>
-          <strong>{formatPaiseShort(spent)}</strong>
+          <strong>{money(spent)}</strong>
         </div>
         <div className="tile">
           <p className="label">{savings.deficit ? 'Over income' : isCurrent ? 'Left this cycle' : 'Unspent'}</p>
-          <strong className={savings.deficit ? 'bad' : 'good'}>{formatPaiseShort(Math.abs(savings.savedPaise))}</strong>
+          <strong className={savings.deficit ? 'bad' : 'good'}>{money(Math.abs(savings.savedPaise))}</strong>
         </div>
       </div>
     </article>
@@ -841,7 +847,7 @@ function RecentCard({ items, categories }: { items: Expense[] | null; categories
       {items.length === 0 ? (
         <EmptyState
           plain
-          emoji="🧾"
+          icon={<ReceiptIcon size={26} />}
           title="Nothing logged yet"
           action={
             <Link className="button small" to="/add">

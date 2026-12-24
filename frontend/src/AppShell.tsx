@@ -2,8 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { getCurrentCycle, type Cycle } from './api'
 import { clearApiCache } from './apiCache'
-import HideAmountsButton from './components/HideAmountsButton'
-import { usePrefs } from './devicePrefs'
 import { usePullToRefresh } from './usePullToRefresh'
 import { daysLeftLabel } from './display'
 import { formatRange } from './dates'
@@ -49,8 +47,6 @@ const SIDE_LINKS: { to: string; label: string; icon: ReactNode; end?: boolean }[
 // a floating tab bar in thumb reach with Add in the middle; the other pages live under More.
 export default function AppShell({ email, onLogout, loggingOut, flash, onDismissFlash, demo = false }: Props) {
   const { pathname } = useLocation()
-  // Hiding amounts redraws the page, so every figure on it is hidden or shown at once.
-  const { hideAmounts } = usePrefs()
   const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/subscriptions', '/categories', '/settings'].some((path) =>
     pathname.startsWith(path),
   )
@@ -121,7 +117,6 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
             <span className="email" title={email}>
               {email}
             </span>
-            <HideAmountsButton />
             <button
               type="button"
               className="icon-plain"
@@ -158,7 +153,7 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
           )}
           {/* The key remounts the page after a pull, which loads it again from the server, and
               restarts the short entry animation on every new page. */}
-          <div className="page-enter" key={`${pathname}#${refreshCount}#${hideAmounts}`}>
+          <div className="page-enter" key={`${pathname}#${refreshCount}`}>
             <Outlet />
           </div>
         </main>

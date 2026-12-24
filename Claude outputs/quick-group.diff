@@ -1,0 +1,3091 @@
+diff --git a/backend/src/main/java/com/financetracker/demo/DemoService.java b/backend/src/main/java/com/financetracker/demo/DemoService.java
+index aeeb8fe..ee4a284 100644
+--- a/backend/src/main/java/com/financetracker/demo/DemoService.java
++++ b/backend/src/main/java/com/financetracker/demo/DemoService.java
+@@ -4,6 +4,8 @@ import java.time.Clock;
+ import java.time.DayOfWeek;
+ import java.time.LocalDate;
+ import java.time.Month;
++import java.time.OffsetDateTime;
++import java.time.ZoneOffset;
+ import java.time.temporal.ChronoUnit;
+ import java.util.ArrayList;
+ import java.util.HashMap;
+@@ -262,11 +264,29 @@ public class DemoService {
+                 {"New phone", 6_000_000L, 900_000L, today.plusMonths(6), "LOW", null, 600_000L},
+         };
+         for (Object[] g : goals) {
+-            jdbc.update("""
++            UUID id = jdbc.queryForObject("""
+                     insert into saving_goals (user_id, name, target_paise, saved_paise, target_date, priority, horizon,
+                                               planned_paise)
+-                    values (?, ?, ?, ?, ?, ?, ?, ?)
+-                    """, userId, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
++                    values (?, ?, ?, ?, ?, ?, ?, ?) returning id
++                    """, UUID.class, userId, g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
++            addGoalHistory(id, (Long) g[2], today);
++        }
++    }
++
++    // What's saved, as it got there: a start four months ago, then a "Put aside" each month.
++    private void addGoalHistory(UUID goalId, long saved, LocalDate today) {
++        long start = saved * 2 / 5 / 100 * 100;
++        long each = (saved - start) / 3 / 100 * 100;
++        long[] amounts = {start, each, each, saved - start - 2 * each};
++        String[] kinds = {"START", "ADD", "ADD", "ADD"};
++        for (int i = 0; i < amounts.length; i++) {
++            if (amounts[i] <= 0) {
++                continue;
++            }
++            OffsetDateTime at = today.minusMonths(3 - i).withDayOfMonth(1).atTime(10, 0)
++                    .atOffset(ZoneOffset.ofHoursMinutes(5, 30));
++            jdbc.update("insert into goal_contributions (goal_id, amount_paise, kind, created_at) values (?, ?, ?, ?)",
++                    goalId, amounts[i], kinds[i], at);
+         }
+     }
+ 
+diff --git a/backend/src/main/java/com/financetracker/goal/GoalController.java b/backend/src/main/java/com/financetracker/goal/GoalController.java
+index 1dc6259..a0e9fbf 100644
+--- a/backend/src/main/java/com/financetracker/goal/GoalController.java
++++ b/backend/src/main/java/com/financetracker/goal/GoalController.java
+@@ -1,6 +1,7 @@
+ package com.financetracker.goal;
+ 
+ import java.time.LocalDate;
++import java.util.List;
+ import java.util.UUID;
+ 
+ import org.springframework.http.HttpStatus;
+@@ -91,7 +92,13 @@ public class GoalController {
+     }
+ 
+     @Operation(summary = "Delete a saving goal")
+-    @DeleteMapping("/{id}")
++    @GetMapping("/{id}/history")
++    @Operation(summary = "What went into a goal and when, newest first (the latest 100)")
++    public List<GoalService.Contribution> history(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
++        return goals.history(userId(jwt), id);
++    }
++
++        @DeleteMapping("/{id}")
+     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+         goals.delete(userId(jwt), id);
+         return ResponseEntity.noContent().build();
+diff --git a/backend/src/main/java/com/financetracker/goal/GoalService.java b/backend/src/main/java/com/financetracker/goal/GoalService.java
+index 06fc175..f0e3f13 100644
+--- a/backend/src/main/java/com/financetracker/goal/GoalService.java
++++ b/backend/src/main/java/com/financetracker/goal/GoalService.java
+@@ -5,6 +5,7 @@ import java.sql.SQLException;
+ import java.time.Clock;
+ import java.time.Duration;
+ import java.time.LocalDate;
++import java.time.OffsetDateTime;
+ import java.time.format.DateTimeFormatter;
+ import java.util.ArrayList;
+ import java.util.List;
+@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ import org.springframework.web.server.ResponseStatusException;
+ 
+ import com.financetracker.common.BudgetType;
+@@ -91,6 +93,10 @@ public class GoalService {
+     public record Coach(List<String> lines, boolean usedAi) {
+     }
+ 
++    /** One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT. */
++    public record Contribution(long amountPaise, String kind, OffsetDateTime createdAt) {
++    }
++
+     record Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate, Priority priority,
+             Horizon horizon, Long plannedPaise) {
+ 
+@@ -252,6 +258,7 @@ public class GoalService {
+ 
+     // ---- changing ----
+ 
++    @Transactional
+     public GoalView create(UUID userId, Fields f) {
+         cycleService.getCurrent(userId);
+         Goal fields = validate(userId, null, f);
+@@ -265,11 +272,14 @@ public class GoalService {
+                 values (?, ?, ?, ?, ?, ?, ?, ?) returning id
+                 """, UUID.class, userId, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(),
+                 fields.priority().name(), fields.horizon() == null ? null : fields.horizon().name(), fields.plannedPaise());
++        record(id, fields.savedPaise(), "START");
+         return assessedOne(userId, id);
+     }
+ 
++    @Transactional
+     public GoalView update(UUID userId, UUID id, Fields f) {
+         Goal fields = validate(userId, id, f);
++        Long before = savedNow(userId, id);
+         int changed = jdbc.update("""
+                 update saving_goals set name = ?, target_paise = ?, saved_paise = ?, target_date = ?, priority = ?,
+                        horizon = ?, planned_paise = ?
+@@ -277,9 +287,10 @@ public class GoalService {
+                 """, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(),
+                 fields.priority().name(), fields.horizon() == null ? null : fields.horizon().name(), fields.plannedPaise(),
+                 id, userId);
+-        if (changed == 0) {
++        if (changed == 0 || before == null) {
+             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
+         }
++        record(id, fields.savedPaise() - before, "EDIT");
+         return assessedOne(userId, id);
+     }
+ 
+@@ -304,19 +315,45 @@ public class GoalService {
+     }
+ 
+     /** "Put money aside": adds to what's saved (never past the limit). */
++    @Transactional
+     public GoalView add(UUID userId, UUID id, Long amountPaise) {
+         if (amountPaise == null || amountPaise < 1 || amountPaise > MAX_PAISE) {
+             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, AMOUNT_RANGE);
+         }
+-        int changed = jdbc.update("""
+-                update saving_goals set saved_paise = least(saved_paise + ?, ?) where id = ? and user_id = ?
+-                """, amountPaise, MAX_PAISE, id, userId);
+-        if (changed == 0) {
++        Long before = savedNow(userId, id);
++        if (before == null) {
+             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
+         }
++        long after = Math.min(before + amountPaise, MAX_PAISE);
++        jdbc.update("update saving_goals set saved_paise = ? where id = ? and user_id = ?", after, id, userId);
++        // What really went in: never past the limit.
++        record(id, after - before, "ADD");
+         return assessedOne(userId, id);
+     }
+ 
++    /** Newest first; the latest 100. */
++    public List<Contribution> history(UUID userId, UUID id) {
++        find(userId, id);
++        return jdbc.query("""
++                select amount_paise, kind, created_at from goal_contributions where goal_id = ?
++                order by created_at desc, id limit 100
++                """, (rs, n) -> new Contribution(rs.getLong(1), rs.getString(2), rs.getObject(3, OffsetDateTime.class)),
++                id);
++    }
++
++    // Locked until the change is stored, so two quick "Put aside" taps are both recorded right.
++    private Long savedNow(UUID userId, UUID id) {
++        return jdbc.query("select saved_paise from saving_goals where id = ? and user_id = ? for update",
++                rs -> rs.next() ? rs.getLong(1) : null, id, userId);
++    }
++
++    private void record(UUID goalId, long amountPaise, String kind) {
++        if (amountPaise != 0) {
++            jdbc.update("insert into goal_contributions (goal_id, amount_paise, kind) values (?, ?, ?)",
++                    goalId, amountPaise, kind);
++        }
++    }
++
+     // One goal as overview() shows it: judged together with the person's other goals.
+     private GoalView assessedOne(UUID userId, UUID id) {
+         find(userId, id);
+diff --git a/backend/src/main/java/com/financetracker/notification/Reminders.java b/backend/src/main/java/com/financetracker/notification/Reminders.java
+index 7857d2e..399a8b2 100644
+--- a/backend/src/main/java/com/financetracker/notification/Reminders.java
++++ b/backend/src/main/java/com/financetracker/notification/Reminders.java
+@@ -19,6 +19,7 @@ import com.financetracker.cycle.CycleRepository;
+ import com.financetracker.cycle.CycleService;
+ import com.financetracker.cycle.CycleView;
+ import com.financetracker.expense.ExpenseCreated;
++import com.financetracker.goal.GoalService;
+ import com.financetracker.report.CycleReport;
+ import com.financetracker.report.CycleReportService;
+ 
+@@ -46,14 +47,16 @@ public class Reminders {
+     private final CycleRepository cycleRepository;
+     private final CycleService cycleService;
+     private final CycleReportService reportService;
++    private final GoalService goals;
+ 
+     public Reminders(ReminderQueries queries, NotificationService notifications, CycleRepository cycleRepository,
+-            CycleService cycleService, CycleReportService reportService) {
++            CycleService cycleService, CycleReportService reportService, GoalService goals) {
+         this.queries = queries;
+         this.notifications = notifications;
+         this.cycleRepository = cycleRepository;
+         this.cycleService = cycleService;
+         this.reportService = reportService;
++        this.goals = goals;
+     }
+ 
+     /** One pass over every reminder that is due at this moment (India time). Returns how many went out. */
+@@ -108,12 +111,25 @@ public class Reminders {
+             return false;
+         }
+         String body = Rupees.format(cycle.needsPaise()) + " for needs, " + Rupees.format(cycle.wantsPaise())
+-                + " for wants and " + Rupees.format(cycle.savingsPaise()) + " to save. Did your salary change?";
++                + " for wants and " + Rupees.format(cycle.savingsPaise()) + " to save. Did your salary change?"
++                + goalsLine(userId);
+         return send(userId, "new-cycle", today.toString(),
+                 new PushMessage("A new pay cycle starts today", body, "/", "new-cycle", 12 * 3600,
+                         PushMessage.Urgency.NORMAL));
+     }
+ 
++    // Pay day is when money goes into goals: " Put aside ₹5,334 for Goa trip." Empty without goals.
++    String goalsLine(UUID userId) {
++        List<GoalService.GoalView> open = goals.overview(userId).goals().stream()
++                .filter(g -> g.perCyclePaise() > 0).toList();
++        if (open.isEmpty()) {
++            return "";
++        }
++        long total = open.stream().mapToLong(GoalService.GoalView::perCyclePaise).sum();
++        String what = open.size() == 1 ? clip(open.getFirst().name(), 40) : open.size() + " goals";
++        return " Put aside " + Rupees.format(total) + " for " + what + ".";
++    }
++
+     // Sunday evening: the Monday-to-Sunday week that is ending.
+     boolean weeklySummary(UUID userId, LocalDate sunday) {
+         ReminderQueries.Spending week = queries.needsAndWants(userId, sunday.minusDays(6), sunday);
+diff --git a/backend/src/main/resources/db/migration/V22__goal_history.sql b/backend/src/main/resources/db/migration/V22__goal_history.sql
+new file mode 100644
+index 0000000..4976ed4
+--- /dev/null
++++ b/backend/src/main/resources/db/migration/V22__goal_history.sql
+@@ -0,0 +1,15 @@
++-- What went into (or came out of) a saving goal and when: "₹5,000 put aside on 1 Jan".
++-- START is what was already saved when the goal was made, ADD a "Put aside", EDIT a change made
++-- by hand in the goal's form (it can be negative). Goes with the goal when it's deleted.
++CREATE TABLE goal_contributions (
++    id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
++    goal_id      UUID        NOT NULL REFERENCES saving_goals (id) ON DELETE CASCADE,
++    amount_paise BIGINT      NOT NULL CHECK (amount_paise <> 0 AND amount_paise BETWEEN -10000000000 AND 10000000000),
++    kind         TEXT        NOT NULL CHECK (kind IN ('START', 'ADD', 'EDIT')),
++    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
++);
++
++CREATE INDEX goal_contributions_goal_id_idx ON goal_contributions (goal_id, created_at DESC);
++
++-- RLS with no policies, like every other table, so Supabase's automatic API cannot expose it.
++ALTER TABLE goal_contributions ENABLE ROW LEVEL SECURITY;
+diff --git a/backend/src/test/java/com/financetracker/GoalsIntegrationTest.java b/backend/src/test/java/com/financetracker/GoalsIntegrationTest.java
+index e55fd2d..009bf58 100644
+--- a/backend/src/test/java/com/financetracker/GoalsIntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/GoalsIntegrationTest.java
+@@ -151,6 +151,56 @@ class GoalsIntegrationTest extends AbstractIntegrationTest {
+                 .andExpect(status().isNotFound());
+     }
+ 
++    @Test
++    void historyKeepsWhatWentInAndWhen() throws Exception {
++        String token = registerUserAndGetToken();
++        onboardUser(token, 1_000_000L, 1);
++        MvcResult created = mockMvc.perform(post("/api/goals")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(body("Bike", 1_000_000L, 200_000L, LocalDate.now(clock).plusMonths(5))))
++                .andExpect(status().isCreated())
++                .andReturn();
++        String id = jsonMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
++        mockMvc.perform(post("/api/goals/" + id + "/add")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"amountPaise\": 300000}"))
++                .andExpect(status().isOk());
++        // Changed by hand in the form: from ₹5,000 down to ₹4,500.
++        mockMvc.perform(put("/api/goals/" + id)
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(body("Bike", 1_000_000L, 450_000L, LocalDate.now(clock).plusMonths(5))))
++                .andExpect(status().isOk());
++        // Past the target: only what fits under the limit counts, and here that's all of it.
++        mockMvc.perform(post("/api/goals/" + id + "/add")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"amountPaise\": 550000}"))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.percent").value(100));
++
++        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(token)))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.length()").value(4))
++                .andExpect(jsonPath("$[*].kind").value(Matchers.contains("ADD", "EDIT", "ADD", "START")))
++                .andExpect(jsonPath("$[*].amountPaise").value(Matchers.contains(550_000, -50_000, 300_000, 200_000)));
++
++        // Someone else's goal is not found, and an edit that leaves the amount alone adds nothing.
++        String other = registerUserAndGetToken();
++        onboardUser(other, 1_000_000L, 1);
++        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(other)))
++                .andExpect(status().isNotFound());
++        mockMvc.perform(put("/api/goals/" + id)
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(body("Bike trip", 1_000_000L, 1_000_000L, LocalDate.now(clock).plusMonths(5))))
++                .andExpect(status().isOk());
++        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(token)))
++                .andExpect(jsonPath("$.length()").value(4));
++    }
++
+     private String body(String name, Long target, Long saved, LocalDate date) throws Exception {
+         Map<String, Object> b = new LinkedHashMap<>();
+         b.put("name", name);
+diff --git a/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java b/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
+index 4a13764..5ec8fb5 100644
+--- a/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
++++ b/backend/src/test/java/com/financetracker/ReminderIntegrationTest.java
+@@ -27,9 +27,11 @@ import org.springframework.http.HttpHeaders;
+ import org.springframework.http.MediaType;
+ 
+ import com.financetracker.cycle.BudgetSplit;
++import com.financetracker.goal.GoalService;
+ import com.financetracker.notification.PushMessage;
+ import com.financetracker.notification.PushSender;
+ import com.financetracker.notification.Reminders;
++import com.financetracker.notification.Rupees;
+ 
+ // Reminders at chosen moments (the real timer is off in tests), against a capturing push sender.
+ class ReminderIntegrationTest extends AbstractIntegrationTest {
+@@ -72,6 +74,9 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
+     @Autowired
+     private Clock clock;
+ 
++    @Autowired
++    private GoalService goals;
++
+     @BeforeEach
+     void clear() {
+         push.sent.clear();
+@@ -193,6 +198,31 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
+                 sent.getFirst().body());
+     }
+ 
++    @Test
++    void payDayAlsoSaysWhatToPutAsideForGoals() throws Exception {
++        LocalDate today = LocalDate.now(clock);
++        String token = registerUserAndGetToken();
++        onboardUser(token, 5_000_000L, today.getDayOfMonth());
++        String phone = subscribe(token);
++        BudgetSplit split = BudgetSplit.of(5_000_000L);
++        jdbcTemplate.update("""
++                INSERT INTO cycles (user_id, period_start, period_end, salary_paise, needs_paise, wants_paise, savings_paise)
++                VALUES (?, ?, ?, ?, ?, ?, ?)
++                """, userId(token), today.minusMonths(1), today.minusDays(1), 5_000_000L,
++                split.needsPaise(), split.wantsPaise(), split.savingsPaise());
++        mockMvc.perform(post("/api/goals")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"name\": \"Goa trip\", \"targetPaise\": 4000000, \"targetDate\": \""
++                                + today.plusMonths(5) + "\"}"))
++                .andExpect(status().isCreated());
++        long perCycle = goals.overview(userId(token)).perCyclePaise();
++
++        reminders.runDue(at(today, 9, 30));
++        assertEquals("₹25,000 for needs, ₹15,000 for wants and ₹10,000 to save. Did your salary change? Put aside "
++                + Rupees.format(perCycle) + " for Goa trip.", to(phone).getFirst().body());
++    }
++
+     @Test
+     void budgetAlertWhenAnExpenseCrossesEightyAndOneHundredPercent() throws Exception {
+         String token = registerUserAndGetToken();
+diff --git a/frontend/e2e/fresh.spec.ts b/frontend/e2e/fresh.spec.ts
+index 77f545e..619798c 100644
+--- a/frontend/e2e/fresh.spec.ts
++++ b/frontend/e2e/fresh.spec.ts
+@@ -105,7 +105,7 @@ test('phone dashboard: today first, the three buckets as rows, the charts behind
+   const today = page.getByRole('article', { name: 'You can spend today' })
+   await expect(today).toContainText(/₹[\d,]+/)
+   await expect(today).toContainText('left for needs and wants')
+-  for (const name of ['Needs', 'Wants', 'Savings']) await expect(page.getByRole('listitem', { name })).toBeVisible()
++  for (const name of ['Needs', 'Wants', 'Savings']) await expect(page.getByRole('listitem', { name, exact: true })).toBeVisible()
+ 
+   const trend = page.getByRole('heading', { name: 'Spending trend' })
+   await expect(trend).toBeHidden()
+diff --git a/frontend/e2e/goals.spec.ts b/frontend/e2e/goals.spec.ts
+index 03888bd..439e916 100644
+--- a/frontend/e2e/goals.spec.ts
++++ b/frontend/e2e/goals.spec.ts
+@@ -106,3 +106,30 @@ test('Goals are one tap away from More', async ({ page }) => {
+   await page.getByRole('link', { name: 'Saving goals' }).click()
+   await expect(page).toHaveURL(/\/goals$/)
+ })
++
++test('History lists what went into a goal, and reaching it is celebrated', async ({ page, request }) => {
++  await request.post('http://localhost:8080/api/goals', {
++    data: { name: 'Bike', targetPaise: 1_000_000, savedPaise: 200_000, targetDate: monthsAhead(3) },
++  })
++  await page.goto('/goals')
++  const goal = page.getByRole('article', { name: 'Bike' })
++  await goal.getByLabel('Amount to put aside for Bike').fill('3000')
++  await goal.getByRole('button', { name: 'Put aside ₹3,000' }).click()
++  await expect(page.getByRole('status').filter({ hasText: '₹3,000 put aside for Bike.' })).toBeVisible()
++
++  await goal.getByText('History', { exact: true }).click()
++  const history = goal.getByRole('list', { name: 'What went into this goal' }).getByRole('listitem')
++  await expect(history).toHaveCount(2)
++  await expect(history.first()).toContainText('Put aside')
++  await expect(history.first()).toContainText('+₹3,000')
++  await expect(history.last()).toContainText('Already saved')
++
++  // The last ₹5,000 reaches it.
++  await goal.getByLabel('Amount to put aside for Bike').fill('5000')
++  await goal.getByRole('button', { name: 'Put aside ₹5,000' }).click()
++  const party = page.getByRole('dialog', { name: 'You reached Bike!' })
++  await expect(party).toBeVisible()
++  await expect(party.getByRole('button', { name: 'Nice!' })).toBeFocused()
++  await page.keyboard.press('Escape')
++  await expect(party).toHaveCount(0)
++})
+diff --git a/frontend/e2e/mock-api.mjs b/frontend/e2e/mock-api.mjs
+index 3ae706b..72eb766 100644
+--- a/frontend/e2e/mock-api.mjs
++++ b/frontend/e2e/mock-api.mjs
+@@ -758,6 +758,7 @@ function handle(req, res, body) {
+     if (problem) return fail(res, 400, problem)
+     const goal = goalFrom(body, state.id('g'))
+     state.goals.push(goal)
++    if (goal.savedPaise > 0) goal.history = [{ amountPaise: goal.savedPaise, kind: 'START', createdAt: new Date().toISOString() }]
+     return send(res, 201, assessGoals().find((g) => g.id === goal.id))
+   }
+   if (path === '/api/goals/coach') {
+@@ -769,18 +770,26 @@ function handle(req, res, body) {
+       usedAi: false,
+     })
+   }
+-  match = path.match(/^\/api\/goals\/([^/]+)(\/add)?$/)
++  match = path.match(/^\/api\/goals\/([^/]+)(\/add|\/history)?$/)
+   if (match) {
+     const goal = state.goals.find((g) => g.id === match[1])
+     if (!goal) return fail(res, 404, 'Goal not found')
++    const note = (amountPaise, kind) => {
++      if (amountPaise !== 0) (goal.history ??= []).unshift({ amountPaise, kind, createdAt: new Date().toISOString() })
++    }
++    if (match[2] === '/history') return send(res, 200, goal.history ?? [])
+     if (match[2] && method === 'POST') {
+       goal.savedPaise += body.amountPaise
+-      return send(res, 200, goalView(goal))
++      note(body.amountPaise, 'ADD')
++      return send(res, 200, assessGoals().find((g) => g.id === goal.id))
+     }
+     if (method === 'PUT') {
+       const problem = goalFields(body)
+       if (problem) return fail(res, 400, problem)
+-      Object.assign(goal, goalFrom(body, goal.id))
++      const before = goal.savedPaise
++      const history = goal.history
++      Object.assign(goal, goalFrom(body, goal.id), { history })
++      note(goal.savedPaise - before, 'EDIT')
+       return send(res, 200, assessGoals().find((g) => g.id === goal.id))
+     }
+     if (method === 'DELETE') {
+diff --git a/frontend/e2e/streak-subscriptions.spec.ts b/frontend/e2e/streak-subscriptions.spec.ts
+new file mode 100644
+index 0000000..e20416e
+--- /dev/null
++++ b/frontend/e2e/streak-subscriptions.spec.ts
+@@ -0,0 +1,60 @@
++import { expect, test } from '@playwright/test'
++import { resetApi } from './helpers'
++
++const API = 'http://localhost:8080'
++
++test.beforeEach(async ({ request }) => {
++  await resetApi(request)
++})
++
++test('Home shows the no-spend streak with this week as seven days, and a want today resets it', async ({ page }) => {
++  await page.goto('/')
++  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: /no-spend/i }) })
++  await expect(card).toBeVisible()
++  await expect(card.getByRole('list', { name: /This week: \d+ no-spend/ }).getByRole('listitem')).toHaveCount(7)
++
++  await page.goto('/add')
++  await page.getByLabel('Amount (INR)').fill('120')
++  await page.getByRole('button', { name: 'Dining', exact: true }).click()
++  await page.getByLabel('Description').fill('Ice cream')
++  await page.getByRole('button', { name: 'Save Expense' }).click()
++  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
++  await page.goto('/')
++  await expect(page.getByText('You spent on wants today. A new streak starts tomorrow.')).toBeVisible()
++})
++
++test('Subscriptions: empty at first, then every recurring want with its yearly cost, costliest first', async ({
++  page,
++  request,
++}) => {
++  await page.goto('/subscriptions')
++  await expect(page.getByRole('heading', { name: 'No subscriptions yet' })).toBeVisible()
++  await expect(page.getByRole('link', { name: 'Add a recurring expense' })).toHaveAttribute('href', '/recurring')
++
++  const categories = (await (await request.get(`${API}/api/categories`)).json()) as { id: string; name: string }[]
++  const id = (name: string) => categories.find((c) => c.name === name)!.id
++  const add = (description: string, category: string, amountPaise: number, frequency: string) =>
++    request.post(`${API}/api/recurring-expenses`, {
++      data: {
++        description,
++        categoryId: id(category),
++        amountPaise,
++        frequency,
++        dayOfMonth: frequency === 'WEEKLY' ? null : 5,
++        dayOfWeek: frequency === 'WEEKLY' ? 6 : null,
++        monthOfYear: frequency === 'YEARLY' ? 3 : null,
++      },
++    })
++  await add('Netflix', 'Dining', 64_900, 'MONTHLY')
++  await add('Prime', 'Shopping', 149_900, 'YEARLY')
++  await add('House rent', 'Rent', 2_200_000, 'MONTHLY')
++
++  await page.reload()
++  await expect(page.getByText('₹9,287', { exact: true })).toBeVisible()
++  const rows = page.getByRole('list', { name: 'Running subscriptions' }).getByRole('listitem')
++  await expect(rows).toHaveCount(2)
++  await expect(rows.first()).toContainText('Netflix')
++  await expect(rows.first()).toContainText('₹7,788')
++  await expect(page.locator('main')).not.toContainText('House rent')
++  await expect(page.getByText(/The biggest is Netflix/)).toBeVisible()
++})
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 3453fd5..66e4f61 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -15,6 +15,8 @@ import Expenses from './pages/Expenses'
+ import More from './pages/More'
+ import Onboarding from './pages/Onboarding'
+ import Recurring from './pages/Recurring'
++
++import Subscriptions from './pages/Subscriptions'
+ import Reports from './pages/Reports'
+ import ResetPassword from './pages/ResetPassword'
+ import Settings from './pages/Settings'
+@@ -240,6 +242,7 @@ export default function App() {
+         <Route path="categories" element={<Categories />} />
+         <Route path="reports" element={<Reports openingBalancePaise={me.openingBalancePaise} />} />
+         <Route path="recurring" element={<Recurring />} />
++        <Route path="subscriptions" element={<Subscriptions />} />
+         <Route
+           path="settings"
+           element={
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index 8ad6ac6..ff63aad 100644
+--- a/frontend/src/AppShell.tsx
++++ b/frontend/src/AppShell.tsx
+@@ -51,7 +51,7 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
+   const { pathname } = useLocation()
+   // Hiding amounts redraws the page, so every figure on it is hidden or shown at once.
+   const { hideAmounts } = usePrefs()
+-  const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/categories', '/settings'].some((path) =>
++  const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/subscriptions', '/categories', '/settings'].some((path) =>
+     pathname.startsWith(path),
+   )
+   // Pull to refresh: forget the cached answers and mount the page again, so it loads fresh.
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index 64b0a00..17c93b1 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -582,6 +582,14 @@ export function addToGoal(id: string, amountPaise: number): Promise<GoalView> {
+   return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}/add`, 'POST', { amountPaise })
+ }
+ 
++/** One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT (changed by hand). */
++export type GoalContribution = { amountPaise: number; kind: 'START' | 'ADD' | 'EDIT'; createdAt: string }
++
++/** Newest first; the latest 100. */
++export function getGoalHistory(id: string): Promise<GoalContribution[]> {
++  return requestJson<GoalContribution[]>(`/api/goals/${encodeURIComponent(id)}/history`)
++}
++
+ export async function deleteGoal(id: string): Promise<void> {
+   await requestJson<null>(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' })
+ }
+diff --git a/frontend/src/components/EmptyState.tsx b/frontend/src/components/EmptyState.tsx
+new file mode 100644
+index 0000000..fc7bf91
+--- /dev/null
++++ b/frontend/src/components/EmptyState.tsx
+@@ -0,0 +1,29 @@
++import type { ReactNode } from 'react'
++
++/** A friendly empty page or card: one picture, one line, one action. The app's EmptyState. */
++export default function EmptyState({
++  emoji,
++  title,
++  children,
++  action,
++  plain = false,
++}: {
++  emoji: string
++  title: string
++  children?: ReactNode
++  /** A Link or button: the one thing to do next. */
++  action?: ReactNode
++  /** Inside a card that is already there: no card of its own. */
++  plain?: boolean
++}) {
++  return (
++    <div className={plain ? 'empty-state' : 'card empty-state'}>
++      <span className="empty-emoji" aria-hidden="true">
++        {emoji}
++      </span>
++      <h2>{title}</h2>
++      {children && <p className="muted">{children}</p>}
++      {action}
++    </div>
++  )
++}
+diff --git a/frontend/src/components/GoalCelebration.tsx b/frontend/src/components/GoalCelebration.tsx
+new file mode 100644
+index 0000000..1560b55
+--- /dev/null
++++ b/frontend/src/components/GoalCelebration.tsx
+@@ -0,0 +1,47 @@
++import { useEffect, useRef } from 'react'
++import type { GoalView } from '../api'
++import { formatPaiseShort } from '../money'
++
++const COLORS = ['var(--need)', 'var(--want)', 'var(--save)', 'var(--purple)', 'var(--amber)']
++
++/** A goal was just reached: a short burst of confetti and a well done. Goes away on OK or Escape. */
++export default function GoalCelebration({ goal, onClose }: { goal: GoalView; onClose: () => void }) {
++  const button = useRef<HTMLButtonElement>(null)
++  useEffect(() => {
++    button.current?.focus()
++    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
++    window.addEventListener('keydown', onKey)
++    return () => window.removeEventListener('keydown', onKey)
++  }, [onClose])
++
++  return (
++    <div className="celebrate" role="dialog" aria-modal="true" aria-labelledby="celebrate-title" onClick={onClose}>
++      <div className="confetti" aria-hidden="true">
++        {Array.from({ length: 28 }, (_, i) => (
++          <span
++            key={i}
++            style={{
++              left: `${(i * 37) % 100}%`,
++              background: COLORS[i % COLORS.length],
++              animationDelay: `${(i % 7) * 70}ms`,
++              animationDuration: `${1300 + ((i * 53) % 700)}ms`,
++              transform: `rotate(${(i * 47) % 360}deg)`,
++            }}
++          />
++        ))}
++      </div>
++      <div className="card celebrate-card" onClick={(e) => e.stopPropagation()}>
++        <span className="celebrate-emoji" aria-hidden="true">
++          🎉
++        </span>
++        <h2 id="celebrate-title">You reached {goal.name}!</h2>
++        <p className="muted">
++          <span className="num">{formatPaiseShort(goal.savedPaise)}</span> saved. Well done.
++        </p>
++        <button type="button" ref={button} onClick={onClose}>
++          Nice!
++        </button>
++      </div>
++    </div>
++  )
++}
+diff --git a/frontend/src/components/NoSpendStreakCard.tsx b/frontend/src/components/NoSpendStreakCard.tsx
+new file mode 100644
+index 0000000..738b5cc
+--- /dev/null
++++ b/frontend/src/components/NoSpendStreakCard.tsx
+@@ -0,0 +1,64 @@
++import { useEffect, useState } from 'react'
++import { getWeekly } from '../api'
++import { todayIst } from '../dates'
++import { noSpendStreak, type DayState, type NoSpendStreak } from '../streak'
++
++const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
++const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
++const STATE_WORDS: Record<DayState, string> = {
++  clear: 'nothing on wants',
++  spent: 'spent on wants',
++  future: 'still to come',
++  before: 'before you started',
++}
++
++/** Home: wants-free days in a row, and this week as seven dots. Hidden until something is logged. */
++export default function NoSpendStreakCard({ reloadKey = 0 }: { reloadKey?: number }) {
++  const [streak, setStreak] = useState<NoSpendStreak | null>(null)
++
++  useEffect(() => {
++    let cancelled = false
++    getWeekly(8)
++      .then((data) => !cancelled && setStreak(noSpendStreak(data, todayIst())))
++      .catch(() => {})
++    return () => {
++      cancelled = true
++    }
++  }, [reloadKey])
++
++  if (!streak) return null
++  const { days, atLeast, brokenToday } = streak
++  const headline =
++    days === 0
++      ? 'No-spend streak'
++      : `${days}${atLeast ? '+' : ''} no-spend ${days === 1 ? 'day' : 'days'} in a row`
++  const line = brokenToday
++    ? 'You spent on wants today. A new streak starts tomorrow.'
++    : days === 0
++      ? 'Skip wants today to start one.'
++      : 'Days with nothing spent on wants. Needs like rent and groceries don’t count.'
++
++  return (
++    <article className="card streak-card" aria-labelledby="streak-title">
++      <div className="streak-top">
++        <span className="streak-flame" aria-hidden="true">
++          {days > 0 ? '🔥' : '🌱'}
++        </span>
++        <div>
++          <h2 id="streak-title">{headline}</h2>
++          <p className="muted">{line}</p>
++        </div>
++      </div>
++      <ol className="streak-week" aria-label={`This week: ${streak.clearThisWeek} no-spend ${streak.clearThisWeek === 1 ? 'day' : 'days'} so far`}>
++        {streak.week.map((d, i) => (
++          <li key={d.date} className={`streak-day ${d.state}`} aria-label={`${DAY_NAMES[i]}: ${STATE_WORDS[d.state]}`}>
++            <span className="streak-dot" aria-hidden="true" />
++            <span className="letter" aria-hidden="true">
++              {DAY_LETTERS[i]}
++            </span>
++          </li>
++        ))}
++      </ol>
++    </article>
++  )
++}
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index b8357b8..7faeb6d 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -4821,7 +4821,6 @@ form.goal-add button {
+ 
+ .overview-report .card-head h2 {
+   margin: 0;
+-  font-size: 1.125rem;
+ }
+ 
+ .overview-report .card-head p {
+@@ -5829,3 +5828,345 @@ button,
+     box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+   }
+ }
++
++/* ---- subscriptions ---- */
++
++.subs-hero .subs-total {
++  font-size: 2.25rem;
++  font-weight: 800;
++  line-height: 1.15;
++  margin: 0.15rem 0 0.35rem;
++}
++
++.subs-list {
++  list-style: none;
++  margin: 0.5rem 0 0;
++  padding: 0;
++}
++
++.subs-row {
++  display: flex;
++  align-items: center;
++  gap: 0.75rem;
++  padding: 0.6rem 0;
++  border-top: 1px solid var(--border);
++}
++
++.subs-row:first-child {
++  border-top: 0;
++}
++
++.subs-what {
++  display: flex;
++  flex-direction: column;
++  gap: 0.15rem;
++  flex: 1;
++  min-width: 0;
++}
++
++.subs-bar {
++  display: block;
++  height: 4px;
++  border-radius: 2px;
++  background: var(--track);
++  margin-top: 0.25rem;
++}
++
++.subs-bar span {
++  display: block;
++  height: 100%;
++  border-radius: 2px;
++  background: var(--want);
++}
++
++.subs-year {
++  display: flex;
++  flex-direction: column;
++  align-items: flex-end;
++  font-weight: 700;
++  white-space: nowrap;
++}
++
++.subs-year .muted {
++  font-weight: 400;
++  font-size: 0.8125rem;
++}
++
++/* A friendly empty page: one picture, one line, one action. */
++.empty-state {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  text-align: center;
++  gap: 0.5rem;
++  padding: 2rem 1.25rem;
++}
++
++.empty-state .empty-emoji {
++  font-size: 2.5rem;
++  line-height: 1;
++}
++
++.empty-state p {
++  max-width: 34ch;
++}
++
++/* ---- no-spend streak ---- */
++
++.streak-top {
++  display: flex;
++  align-items: center;
++  gap: 0.75rem;
++}
++
++.streak-top h2 {
++  margin: 0;
++}
++
++.streak-flame {
++  font-size: 1.75rem;
++  line-height: 1;
++}
++
++.streak-week {
++  display: flex;
++  justify-content: space-between;
++  list-style: none;
++  margin: 0.85rem 0 0;
++  padding: 0;
++  max-width: 22rem;
++}
++
++.streak-day {
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 0.3rem;
++  font-size: 0.75rem;
++  color: var(--muted);
++}
++
++.streak-day .streak-dot {
++  width: 1.5rem;
++  height: 1.5rem;
++  border-radius: 50%;
++  border: 2px solid var(--border-strong);
++}
++
++.streak-day.clear .streak-dot {
++  background: var(--save);
++  border-color: var(--save);
++}
++
++.streak-day.spent .streak-dot {
++  background: var(--want-soft);
++  border-color: var(--want);
++}
++
++.streak-day.before .streak-dot {
++  border-style: dotted;
++  opacity: 0.5;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  .streak-day.clear .streak-dot {
++    animation: streak-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
++  }
++
++  .streak-day:nth-child(2) .streak-dot { animation-delay: 40ms; }
++  .streak-day:nth-child(3) .streak-dot { animation-delay: 80ms; }
++  .streak-day:nth-child(4) .streak-dot { animation-delay: 120ms; }
++  .streak-day:nth-child(5) .streak-dot { animation-delay: 160ms; }
++  .streak-day:nth-child(6) .streak-dot { animation-delay: 200ms; }
++  .streak-day:nth-child(7) .streak-dot { animation-delay: 240ms; }
++}
++
++@keyframes streak-pop {
++  from {
++    transform: scale(0.4);
++    opacity: 0;
++  }
++}
++
++.streak-day.future .streak-dot {
++  background: transparent;
++}
++
++@media (min-width: 900px) {
++  .streak-card {
++    display: flex;
++    flex-wrap: wrap;
++    align-items: center;
++    justify-content: space-between;
++    gap: 1rem 2rem;
++  }
++
++  .streak-card .streak-week {
++    margin: 0;
++    flex: 0 1 22rem;
++  }
++}
++
++/* ---- goal history and the "goal reached" celebration ---- */
++
++.goal-history {
++  margin-top: 0.75rem;
++  border-top: 1px solid var(--border);
++  padding-top: 0.5rem;
++}
++
++.goal-history summary {
++  cursor: pointer;
++  font-weight: 600;
++  min-height: var(--tap);
++  display: flex;
++  align-items: center;
++}
++
++.goal-history ul {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++}
++
++.goal-history li {
++  display: flex;
++  justify-content: space-between;
++  gap: 1rem;
++  padding: 0.4rem 0;
++  font-size: 0.9375rem;
++}
++
++.goal-history .positive {
++  color: var(--save-text);
++  font-weight: 600;
++}
++
++.celebrate {
++  position: fixed;
++  inset: 0;
++  z-index: 1000;
++  display: grid;
++  place-items: center;
++  padding: 1.5rem;
++  background: rgb(0 0 0 / 35%);
++  overflow: hidden;
++}
++
++.celebrate-card {
++  position: relative;
++  max-width: 22rem;
++  width: 100%;
++  text-align: center;
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  gap: 0.5rem;
++  padding: 2rem 1.5rem 1.5rem;
++}
++
++.celebrate-emoji {
++  font-size: 3rem;
++  line-height: 1;
++}
++
++.celebrate-card button {
++  margin-top: 0.5rem;
++  min-width: 8rem;
++}
++
++.confetti {
++  position: absolute;
++  inset: 0;
++  pointer-events: none;
++}
++
++.confetti span {
++  position: absolute;
++  top: -1rem;
++  width: 0.55rem;
++  height: 0.9rem;
++  border-radius: 2px;
++  opacity: 0;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  .celebrate-card {
++    animation: celebrate-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
++  }
++
++  .confetti span {
++    animation-name: confetti-fall;
++    animation-timing-function: cubic-bezier(0.25, 0.6, 0.4, 1);
++    animation-fill-mode: forwards;
++  }
++}
++
++@keyframes celebrate-pop {
++  from {
++    transform: scale(0.8);
++    opacity: 0;
++  }
++}
++
++@keyframes confetti-fall {
++  0% {
++    opacity: 1;
++    translate: 0 0;
++  }
++
++  100% {
++    opacity: 0.9;
++    translate: 0 105vh;
++  }
++}
++
++.empty-state h2 {
++  margin: 0.25rem 0 0;
++}
++
++.empty-state .button,
++.empty-state button {
++  margin-top: 0.5rem;
++}
++
++.empty-state.card {
++  justify-content: center;
++}
++
++/* Inside another card: lighter, no extra padding. */
++.card > .empty-state {
++  padding: 1.25rem 0.5rem 0.5rem;
++}
++
++/* ---- one card header everywhere ----
++   A title, a short muted line under it, and one action or figure on the right, the same on every
++   page (the app's CardHeader). */
++
++.card-head h2,
++.chart-head h2,
++.quick-head h2,
++.coach-head h2,
++.statement-head h2,
++.first-tips h2 {
++  font-size: 1.0625rem;
++  font-weight: 600;
++}
++
++.chart-head p,
++.statement-head p {
++  font-size: 0.8125rem;
++  color: var(--muted);
++}
++
++.card-head > span:not(.pill),
++.chart-head > span:not(.pill) {
++  font-size: 0.875rem;
++}
++
++/* Settings: the line under each title explains the card, a size down from the form. */
++.settings-grid .card > h2 + p,
++.settings-grid .card > h2 + form > p.muted:first-child {
++  font-size: 0.875rem;
++  color: var(--muted);
++}
+diff --git a/frontend/src/pages/Dashboard.tsx b/frontend/src/pages/Dashboard.tsx
+index 6a2e831..9f7af1d 100644
+--- a/frontend/src/pages/Dashboard.tsx
++++ b/frontend/src/pages/Dashboard.tsx
+@@ -16,9 +16,11 @@ import {
+ } from '../api'
+ import CycleSpendChart from '../components/CycleSpendChart'
+ import HideAmountsButton from '../components/HideAmountsButton'
++import NoSpendStreakCard from '../components/NoSpendStreakCard'
+ import { setPrefs, usePrefs } from '../devicePrefs'
+ import CycleSummaryCard from '../components/CycleSummaryCard'
+ import Donut from '../components/Donut'
++import EmptyState from '../components/EmptyState'
+ import ExpenseRow from '../components/ExpenseRow'
+ import Meter from '../components/Meter'
+ import SalaryCheck from '../components/SalaryCheck'
+@@ -210,6 +212,7 @@ export default function Dashboard({ me }: { me: Me }) {
+           <BucketRows report={report} isCurrent={isCurrent} />
+           {/* Below the budget on a phone, so what can be spent stays on the first screen. */}
+           {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
++          {isCurrent && <NoSpendStreakCard reloadKey={reloads} />}
+           {isCurrent && recurring && (
+             <UpcomingRecurring
+               items={recurring}
+@@ -265,6 +268,8 @@ export default function Dashboard({ me }: { me: Me }) {
+             <SavingsCard report={report} isCurrent={isCurrent} />
+           </div>
+ 
++          {isCurrent && <NoSpendStreakCard reloadKey={reloads} />}
++
+           <div className="dash-grid two">
+             <div className="wide-only">
+               <SpentVsPlan report={report} />
+@@ -821,9 +826,18 @@ function RecentCard({ items, categories }: { items: Expense[] | null; categories
+         <Link to="/expenses">View all</Link>
+       </div>
+       {items.length === 0 ? (
+-        <p className="empty">
+-          Nothing logged yet. <Link to="/add">Add your first expense</Link>
+-        </p>
++        <EmptyState
++          plain
++          emoji="🧾"
++          title="Nothing logged yet"
++          action={
++            <Link className="button small" to="/add">
++              Add your first expense
++            </Link>
++          }
++        >
++          It takes a few seconds, and Home fills in as you go.
++        </EmptyState>
+       ) : (
+         <ul className="tx-list">
+           {items.map((e) => (
+diff --git a/frontend/src/pages/Expenses.tsx b/frontend/src/pages/Expenses.tsx
+index 3b2fcfd..8f7a9ec 100644
+--- a/frontend/src/pages/Expenses.tsx
++++ b/frontend/src/pages/Expenses.tsx
+@@ -19,6 +19,7 @@ import { CalendarIcon, DownloadIcon, PencilIcon, SearchIcon, TrashIcon } from '.
+ import { formatRange, todayIst } from '../dates'
+ import { dayLabel } from '../display'
+ import { formatPaiseShort } from '../money'
++import EmptyState from '../components/EmptyState'
+ import PageSkeleton from '../components/PageSkeleton'
+ import Sheet from '../components/Sheet'
+ import { useIsPhone } from '../useIsPhone'
+@@ -418,10 +419,48 @@ export default function Expenses() {
+ 
+       {page &&
+         (page.items.length === 0 ? (
+-          <div className="card empty">
+-            <p>No expenses match these filters.</p>
+-            {showingCurrentCycle && <Link to="/add">Add your first expense for this cycle</Link>}
+-          </div>
++          query.categoryId || query.type || query.q ? (
++            <EmptyState
++              emoji="🔍"
++              title="Nothing matches these filters"
++              action={
++                <button
++                  type="button"
++                  className="secondary"
++                  onClick={() => {
++                    setSearchText('')
++                    updateFilter({ categoryId: '', type: '', q: '' })
++                  }}
++                >
++                  Clear filters
++                </button>
++              }
++            >
++              Try another category or word, or clear the filters to see everything in these dates.
++            </EmptyState>
++          ) : rangeIsCycle ? (
++            <EmptyState
++              emoji="🧾"
++              title="No expenses this cycle yet"
++              action={
++                <Link className="button" to="/add">
++                  Add expense
++                </Link>
++              }
++            >
++              Log what you spend and Fifty30 shows where it goes and what you can still spend.
++            </EmptyState>
++          ) : (
++            <EmptyState
++              emoji="📅"
++              title="No expenses in these dates"
++              action={
++                <button type="button" className="secondary" onClick={() => updateFilter(cycleRange)}>
++                  Show this cycle
++                </button>
++              }
++            />
++          )
+         ) : (
+           groupByDate(page.items).map(([date, items]) => (
+             <section key={date} className="card day-card" aria-label={dayLabel(date)}>
+diff --git a/frontend/src/pages/Goals.tsx b/frontend/src/pages/Goals.tsx
+index a034367..5da3afd 100644
+--- a/frontend/src/pages/Goals.tsx
++++ b/frontend/src/pages/Goals.tsx
+@@ -4,16 +4,19 @@ import {
+   createGoal,
+   deleteGoal,
+   getGoalCoach,
++  getGoalHistory,
+   listGoals,
+   updateGoal,
+   previewGoal,
+   type GoalCoach,
++  type GoalContribution,
+   type GoalHorizon,
+   type GoalPriority,
+   type GoalInput,
+   type GoalView,
+   type GoalsOverview,
+ } from '../api'
++import GoalCelebration from '../components/GoalCelebration'
+ import Meter from '../components/Meter'
+ import PageSkeleton from '../components/PageSkeleton'
+ import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from '../components/icons'
+@@ -31,6 +34,8 @@ export default function Goals() {
+   const [editing, setEditing] = useState<string | null>(null)
+   const [toast, setToast] = useState<string | null>(null)
+   const [reloads, setReloads] = useState(0)
++  // The goal just reached, for the celebration.
++  const [reached, setReached] = useState<GoalView | null>(null)
+ 
+   useEffect(() => {
+     let cancelled = false
+@@ -89,6 +94,7 @@ export default function Goals() {
+           {toast}
+         </p>
+       )}
++      {reached && <GoalCelebration goal={reached} onClose={() => setReached(null)} />}
+ 
+       {data.goals.length > 0 && (
+         <Overview data={data}>{data.goals.some((g) => g.status !== 'DONE') && <Coach key={reloads} />}</Overview>
+@@ -119,7 +125,8 @@ export default function Goals() {
+               submitLabel="Save changes"
+               onCancel={() => setEditing(null)}
+               onSubmit={async (input) => {
+-                await updateGoal(goal.id, input)
++                const saved = await updateGoal(goal.id, input)
++                if (saved.status === 'DONE' && goal.status !== 'DONE') setReached(saved)
+                 setEditing(null)
+                 reload(`${input.name} saved.`)
+               }}
+@@ -133,6 +140,7 @@ export default function Goals() {
+             crowded={goal.perCyclePaise <= data.plannedSavingsPaise + data.wantsPlanPaise / 2}
+             onEdit={() => setEditing(goal.id)}
+             onChanged={reload}
++            onReached={setReached}
+           />
+         ),
+       )}
+@@ -305,11 +313,13 @@ function GoalCard({
+   crowded,
+   onEdit,
+   onChanged,
++  onReached,
+ }: {
+   goal: GoalView
+   crowded: boolean
+   onEdit: () => void
+   onChanged: (message?: string) => void
++  onReached: (goal: GoalView) => void
+ }) {
+   const [amount, setAmount] = useState('')
+   const [confirmDelete, setConfirmDelete] = useState(false)
+@@ -466,7 +476,11 @@ function GoalCard({
+             className="goal-add"
+             onSubmit={(e) => {
+               e.preventDefault()
+-              if (paise !== null) void run(() => addToGoal(goal.id, paise), `${formatPaise(paise)} put aside for ${goal.name}.`)
++              if (paise === null) return
++              void run(async () => {
++                const after = await addToGoal(goal.id, paise)
++                if (after.status === 'DONE') onReached(after)
++              }, `${formatPaise(paise)} put aside for ${goal.name}.`)
+             }}
+           >
+             <div className="amount-mini">
+@@ -490,10 +504,66 @@ function GoalCard({
+           {error}
+         </p>
+       )}
++      <GoalHistory goalId={goal.id} savedPaise={goal.savedPaise} />
+     </article>
+   )
+ }
+ 
++const KIND_WORDS: Record<GoalContribution['kind'], string> = {
++  START: 'Already saved',
++  ADD: 'Put aside',
++  EDIT: 'Changed by hand',
++}
++
++/** What went into the goal and when; loaded the first time it's opened, again after each change. */
++function GoalHistory({ goalId, savedPaise }: { goalId: string; savedPaise: number }) {
++  const [open, setOpen] = useState(false)
++  const [items, setItems] = useState<GoalContribution[] | null>(null)
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    if (!open) return
++    let cancelled = false
++    getGoalHistory(goalId)
++      .then((h) => !cancelled && setItems(h))
++      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : 'Something went wrong'))
++    return () => {
++      cancelled = true
++    }
++    // savedPaise: a new "Put aside" shows straight away.
++  }, [open, goalId, savedPaise])
++
++  return (
++    <details className="goal-history" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
++      <summary>History</summary>
++      {error ? (
++        <p className="error" role="alert">
++          {error}
++        </p>
++      ) : !items ? (
++        <p className="muted">Loading…</p>
++      ) : items.length === 0 ? (
++        <p className="muted">Nothing put aside yet.</p>
++      ) : (
++        <ul aria-label="What went into this goal">
++          {items.map((c, i) => (
++            <li key={`${c.createdAt}-${i}`}>
++              <span>
++                {KIND_WORDS[c.kind]}
++                <span className="muted"> · {formatDate(c.createdAt.slice(0, 10))}</span>
++              </span>
++              <span className={`num ${c.amountPaise < 0 ? 'negative' : 'positive'}`}>
++                {c.amountPaise < 0 ? '−' : '+'}
++                {formatPaise(Math.abs(c.amountPaise))}
++              </span>
++            </li>
++          ))}
++        </ul>
++      )}
++    </details>
++  )
++}
++
+ const PRIORITIES: { value: GoalPriority; label: string }[] = [
+   { value: 'HIGH', label: 'High' },
+   { value: 'MEDIUM', label: 'Medium' },
+diff --git a/frontend/src/pages/More.tsx b/frontend/src/pages/More.tsx
+index e01d09e..eae837e 100644
+--- a/frontend/src/pages/More.tsx
++++ b/frontend/src/pages/More.tsx
+@@ -51,6 +51,14 @@ export default function More({ me, onLogout, loggingOut }: Props) {
+               Recurring expenses
+             </Link>
+           </li>
++          <li>
++            <Link to="/subscriptions">
++              <span className="badge-icon">
++                <RepeatIcon />
++              </span>
++              Subscriptions
++            </Link>
++          </li>
+           <li>
+             <Link to="/categories">
+               <span className="badge-icon">
+diff --git a/frontend/src/pages/Recurring.tsx b/frontend/src/pages/Recurring.tsx
+index 7cb8c64..9a748c6 100644
+--- a/frontend/src/pages/Recurring.tsx
++++ b/frontend/src/pages/Recurring.tsx
+@@ -1,3 +1,4 @@
++import { Link } from 'react-router'
+ import { useEffect, useId, useState } from 'react'
+ import {
+   createRecurring,
+@@ -103,6 +104,11 @@ export default function Recurring() {
+             Bills that repeat every week, month or year, like rent, SIPs, EMIs, subscriptions and insurance.
+           </p>
+         </div>
++        <div className="actions">
++          <Link className="button secondary small" to="/subscriptions">
++            Subscriptions
++          </Link>
++        </div>
+       </div>
+ 
+       {toast && (
+diff --git a/frontend/src/pages/Subscriptions.tsx b/frontend/src/pages/Subscriptions.tsx
+new file mode 100644
+index 0000000..3bffad5
+--- /dev/null
++++ b/frontend/src/pages/Subscriptions.tsx
+@@ -0,0 +1,158 @@
++import { useEffect, useState } from 'react'
++import { Link } from 'react-router'
++import { getCurrentReport, listCategories, listRecurring, type CycleReport, type Frequency } from '../api'
++import EmptyState from '../components/EmptyState'
++import { CategoryIcon } from '../components/icons'
++import PageSkeleton from '../components/PageSkeleton'
++import { formatDate } from '../dates'
++import { formatPaiseShort } from '../money'
++import { subscriptions, type Subscription, type Subscriptions as Subs } from '../subscriptions'
++
++const EVERY: Record<Frequency, string> = { WEEKLY: 'a week', MONTHLY: 'a month', YEARLY: 'a year' }
++
++// Every recurring want with what it costs in a year, so the small monthly ones add up.
++export default function Subscriptions() {
++  const [data, setData] = useState<Subs | null>(null)
++  const [report, setReport] = useState<CycleReport | null>(null)
++  const [error, setError] = useState<string | null>(null)
++
++  useEffect(() => {
++    let cancelled = false
++    Promise.all([listRecurring(), listCategories(true)])
++      .then(([items, categories]) => {
++        if (!cancelled) setData(subscriptions(items, categories))
++      })
++      .catch((e: unknown) => {
++        if (!cancelled) setError(e instanceof Error ? e.message : 'Something went wrong')
++      })
++    // Only for "x% of your Wants plan"; the page works without it.
++    getCurrentReport()
++      .then((r) => !cancelled && setReport(r))
++      .catch(() => {})
++    return () => {
++      cancelled = true
++    }
++  }, [])
++
++  const head = (
++    <div className="page-head">
++      <div>
++        <h1>Subscriptions</h1>
++        <p className="sub">Recurring wants, like streaming, apps and the gym. Rent, EMIs and SIPs are not counted here.</p>
++      </div>
++    </div>
++  )
++
++  if (!data) {
++    return (
++      <section className="narrow">
++        {head}
++        {error ? (
++          <p className="error" role="alert">
++            {error}
++          </p>
++        ) : (
++          <PageSkeleton variant="list" />
++        )}
++      </section>
++    )
++  }
++
++  if (data.active.length === 0 && data.paused.length === 0) {
++    return (
++      <section className="narrow sections">
++        {head}
++        <EmptyState
++          emoji="📺"
++          title="No subscriptions yet"
++          action={
++            <Link className="button" to="/recurring">
++              Add a recurring expense
++            </Link>
++          }
++        >
++          Add a recurring expense in a Wants category, like Netflix every month, and it shows here with its yearly cost.
++        </EmptyState>
++      </section>
++    )
++  }
++
++  const plan = report?.cycle.wantsPaise ?? 0
++  const share = plan > 0 ? Math.round((data.monthlyPaise * 100) / plan) : null
++  const biggest = data.active[0]
++
++  return (
++    <section className="narrow sections subscriptions">
++      {head}
++      <div className="card subs-hero">
++        <p className="muted">You pay for these each year</p>
++        <p className="subs-total num">{formatPaiseShort(data.yearlyPaise)}</p>
++        <p>
++          About <span className="num">{formatPaiseShort(data.monthlyPaise)}</span> a month
++          {share != null && share > 0 && <>, {share}% of your Wants plan</>}.
++          {biggest && data.active.length > 1 && (
++            <>
++              {' '}
++              The biggest is {biggest.item.description} at{' '}
++              <span className="num">{formatPaiseShort(biggest.yearlyPaise)}</span> a year.
++            </>
++          )}
++        </p>
++      </div>
++
++      {data.active.length > 0 && (
++        <div className="card">
++          <h2>Running</h2>
++          <ul className="subs-list" aria-label="Running subscriptions">
++            {data.active.map((s) => (
++              <SubscriptionRow key={s.item.id} s={s} max={biggest.yearlyPaise} />
++            ))}
++          </ul>
++        </div>
++      )}
++
++      {data.paused.length > 0 && (
++        <div className="card">
++          <h2>Paused</h2>
++          <p className="hint">Not counted in the total.</p>
++          <ul className="subs-list" aria-label="Paused subscriptions">
++            {data.paused.map((s) => (
++              <SubscriptionRow key={s.item.id} s={s} max={0} />
++            ))}
++          </ul>
++        </div>
++      )}
++
++      <p className="muted">
++        To change, pause or stop one, go to <Link to="/recurring">Recurring expenses</Link>.
++      </p>
++    </section>
++  )
++}
++
++function SubscriptionRow({ s, max }: { s: Subscription; max: number }) {
++  const { item, category } = s
++  return (
++    <li className="subs-row">
++      <span className="badge-icon">
++        <CategoryIcon name={category?.name ?? ''} type="WANT" emoji={category?.emoji} size={18} />
++      </span>
++      <span className="subs-what">
++        <span className="category-name">{item.description}</span>
++        <span className="muted">
++          <span className="num">{formatPaiseShort(item.amountPaise)}</span> {EVERY[item.frequency]}
++          {item.paused ? '' : ` · next ${formatDate(item.nextDueDate)}`}
++        </span>
++        {max > 0 && (
++          <span className="subs-bar" aria-hidden="true">
++            <span style={{ width: `${Math.max(4, Math.round((s.yearlyPaise * 100) / max))}%` }} />
++          </span>
++        )}
++      </span>
++      <span className="subs-year">
++        <span className="num">{formatPaiseShort(s.yearlyPaise)}</span>
++        <span className="muted">a year</span>
++      </span>
++    </li>
++  )
++}
+diff --git a/frontend/src/streak.test.ts b/frontend/src/streak.test.ts
+new file mode 100644
+index 0000000..f9dbcc6
+--- /dev/null
++++ b/frontend/src/streak.test.ts
+@@ -0,0 +1,55 @@
++import { describe, expect, it } from 'vitest'
++import type { BudgetType, WeeklyData } from './api'
++import { noSpendStreak } from './streak'
++
++const data = (from: string, daily: [string, BudgetType, number][]): WeeklyData => ({
++  from,
++  to: '2026-12-24',
++  cycles: [],
++  daily: daily.map(([date, type, spentPaise]) => ({ date, type, spentPaise })),
++})
++
++describe('noSpendStreak', () => {
++  it('is null before anything is logged', () => {
++    expect(noSpendStreak(data('2026-11-02', []), '2026-12-24')).toBeNull()
++  })
++
++  it('counts wants-free days up to today; needs and investments do not break it', () => {
++    // Thursday 24 Dec. Last want on Sunday 20th.
++    const s = noSpendStreak(
++      data('2026-11-02', [
++        ['2026-12-01', 'NEED', 1000],
++        ['2026-12-20', 'WANT', 500],
++        ['2026-12-22', 'NEED', 40000],
++        ['2026-12-23', 'INVESTMENT', 500000],
++      ]),
++      '2026-12-24',
++    )!
++    expect(s.days).toBe(4)
++    expect(s.atLeast).toBe(false)
++    expect(s.brokenToday).toBe(false)
++    expect(s.week.map((d) => d.state)).toEqual(['clear', 'clear', 'clear', 'clear', 'future', 'future', 'future'])
++    expect(s.week[0].date).toBe('2026-12-21')
++    expect(s.clearThisWeek).toBe(4)
++  })
++
++  it('a want today ends the run', () => {
++    const s = noSpendStreak(data('2026-11-02', [['2026-12-24', 'WANT', 100]]), '2026-12-24')!
++    expect(s.days).toBe(0)
++    expect(s.brokenToday).toBe(true)
++    expect(s.week[3].state).toBe('spent')
++  })
++
++  it('stops at the first logged day, and days before it are unknown', () => {
++    const s = noSpendStreak(data('2026-11-02', [['2026-12-23', 'NEED', 100]]), '2026-12-24')!
++    expect(s.days).toBe(2)
++    expect(s.atLeast).toBe(false)
++    expect(s.week.map((d) => d.state).slice(0, 4)).toEqual(['before', 'before', 'clear', 'clear'])
++  })
++
++  it('says "at least" when the run reaches back past the data', () => {
++    const s = noSpendStreak(data('2026-11-02', [['2026-11-02', 'NEED', 100]]), '2026-12-24')!
++    expect(s.days).toBe(53)
++    expect(s.atLeast).toBe(true)
++  })
++})
+diff --git a/frontend/src/streak.ts b/frontend/src/streak.ts
+new file mode 100644
+index 0000000..42be3d1
+--- /dev/null
++++ b/frontend/src/streak.ts
+@@ -0,0 +1,52 @@
++import { addDays } from './dates'
++import type { WeeklyData } from './api'
++
++// A no-spend day is a day with nothing spent on Wants. Needs (rent, groceries) and investments
++// don't break it: the point is the treats you chose to skip. The app's copy is
++// mobile/lib/core/streak.dart; keep the two in step.
++
++export type DayState = 'clear' | 'spent' | 'future' | 'before'
++
++export type NoSpendStreak = {
++  /** Wants-free days in a row up to today (today counts while nothing is spent on wants). */
++  days: number
++  /** True when the run goes back to the start of the data, so it may be longer. */
++  atLeast: boolean
++  /** True when something was spent on wants today, so the run starts again tomorrow. */
++  brokenToday: boolean
++  /** This week, Monday to Sunday. */
++  week: { date: string; state: DayState }[]
++  /** Wants-free days so far this week. */
++  clearThisWeek: number
++}
++
++/** Null until something has been logged, so a new account isn't told it has a streak. */
++export function noSpendStreak(data: WeeklyData, today: string): NoSpendStreak | null {
++  const spentOn = new Set<string>()
++  let first: string | null = null
++  for (const d of data.daily) {
++    if (d.spentPaise <= 0) continue
++    if (first == null || d.date < first) first = d.date
++    if (d.type === 'WANT') spentOn.add(d.date)
++  }
++  if (first == null) return null
++
++  const brokenToday = spentOn.has(today)
++  let days = 0
++  let day = today
++  while (!brokenToday && day >= first && !spentOn.has(day)) {
++    days++
++    day = addDays(day, -1)
++  }
++  // Before the first logged day nothing is known, so the run may be longer than shown.
++  const atLeast = days > 0 && day < first && first <= data.from
++
++  const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7))
++  const week = Array.from({ length: 7 }, (_, i) => {
++    const date = addDays(monday, i)
++    const state: DayState =
++      date > today ? 'future' : date < first ? 'before' : spentOn.has(date) ? 'spent' : 'clear'
++    return { date, state }
++  })
++  return { days, atLeast, brokenToday, week, clearThisWeek: week.filter((d) => d.state === 'clear').length }
++}
+diff --git a/frontend/src/subscriptions.test.ts b/frontend/src/subscriptions.test.ts
+new file mode 100644
+index 0000000..ee211fd
+--- /dev/null
++++ b/frontend/src/subscriptions.test.ts
+@@ -0,0 +1,48 @@
++import { describe, expect, it } from 'vitest'
++import type { Category, RecurringExpense } from './api'
++import { subscriptions } from './subscriptions'
++
++const cats: Category[] = [
++  { id: 'fun', name: 'Entertainment', type: 'WANT', archived: false },
++  { id: 'rent', name: 'Rent', type: 'NEED', archived: false },
++  { id: 'other', name: 'Other', type: null, archived: false },
++]
++
++function item(id: string, categoryId: string, amountPaise: number, frequency: RecurringExpense['frequency'], extra: Partial<RecurringExpense> = {}): RecurringExpense {
++  return {
++    id,
++    categoryId,
++    type: null,
++    amountPaise,
++    description: id,
++    nextDueDate: '2027-01-05',
++    paused: false,
++    due: false,
++    frequency,
++    dayOfMonth: 5,
++    dayOfWeek: null,
++    monthOfYear: null,
++    ...extra,
++  }
++}
++
++describe('subscriptions', () => {
++  it('keeps wants only, costs each per year, costliest first, and leaves paused ones out of the total', () => {
++    const s = subscriptions(
++      [
++        item('Netflix', 'fun', 64900, 'MONTHLY'),
++        item('Rent', 'rent', 1500000, 'MONTHLY'),
++        item('Prime', 'fun', 149900, 'YEARLY'),
++        item('Cricket club', 'other', 20000, 'WEEKLY', { type: 'WANT' }),
++        item('Gym', 'fun', 150000, 'MONTHLY', { paused: true }),
++        item('Insurance', 'other', 500000, 'YEARLY', { type: 'NEED' }),
++      ],
++      cats,
++    )
++    expect(s.active.map((x) => x.item.description)).toEqual(['Cricket club', 'Netflix', 'Prime'])
++    expect(s.active.map((x) => x.yearlyPaise)).toEqual([1040000, 778800, 149900])
++    expect(s.paused.map((x) => x.item.description)).toEqual(['Gym'])
++    expect(s.yearlyPaise).toBe(1968700)
++    expect(s.monthlyPaise).toBe(164100)
++  })
++})
+diff --git a/frontend/src/subscriptions.ts b/frontend/src/subscriptions.ts
+new file mode 100644
+index 0000000..037b1b6
+--- /dev/null
++++ b/frontend/src/subscriptions.ts
+@@ -0,0 +1,34 @@
++import type { Category, Frequency, RecurringExpense } from './api'
++
++// Subscriptions are the recurring payments that count as Wants: streaming, apps, the gym.
++// Rent, EMIs and SIPs are recurring too but are needs or savings, so they stay off this page.
++// The app's copy is mobile/lib/core/subscriptions.dart; keep the two in step.
++
++const PER_YEAR: Record<Frequency, number> = { WEEKLY: 52, MONTHLY: 12, YEARLY: 1 }
++
++export type Subscription = { item: RecurringExpense; category: Category | undefined; yearlyPaise: number }
++
++export type Subscriptions = {
++  /** Running ones, the costliest first. */
++  active: Subscription[]
++  /** Paused ones: shown, but not counted. */
++  paused: Subscription[]
++  yearlyPaise: number
++  /** A twelfth of the year, in whole rupees. */
++  monthlyPaise: number
++}
++
++export function yearlyCost(item: Pick<RecurringExpense, 'frequency' | 'amountPaise'>): number {
++  return item.amountPaise * PER_YEAR[item.frequency]
++}
++
++export function subscriptions(items: RecurringExpense[], categories: Category[]): Subscriptions {
++  const byId = new Map(categories.map((c) => [c.id, c]))
++  const wants = items
++    .map((item) => ({ item, category: byId.get(item.categoryId), yearlyPaise: yearlyCost(item) }))
++    .filter((s) => (s.item.type ?? s.category?.type) === 'WANT')
++    .sort((a, b) => b.yearlyPaise - a.yearlyPaise || a.item.description.localeCompare(b.item.description))
++  const active = wants.filter((s) => !s.item.paused)
++  const yearlyPaise = active.reduce((t, s) => t + s.yearlyPaise, 0)
++  return { active, paused: wants.filter((s) => s.item.paused), yearlyPaise, monthlyPaise: Math.round(yearlyPaise / 1200) * 100 }
++}
+diff --git a/mobile/lib/core/streak.dart b/mobile/lib/core/streak.dart
+new file mode 100644
+index 0000000..84eb5b4
+--- /dev/null
++++ b/mobile/lib/core/streak.dart
+@@ -0,0 +1,70 @@
++import '../data/models.dart';
++import 'dates.dart';
++
++// The app's copy of the website's streak.ts: a no-spend day is a day with nothing spent on
++// Wants. Needs (rent, groceries) and investments don't break it. Keep the two in step.
++
++enum DayState { clear, spent, future, before }
++
++class NoSpendStreak {
++  const NoSpendStreak({
++    required this.days,
++    required this.atLeast,
++    required this.brokenToday,
++    required this.week,
++    required this.clearThisWeek,
++  });
++
++  /// Wants-free days in a row up to today (today counts while nothing is spent on wants).
++  final int days;
++
++  /// True when the run goes back to the start of the data, so it may be longer.
++  final bool atLeast;
++
++  /// Something was spent on wants today, so the run starts again tomorrow.
++  final bool brokenToday;
++
++  /// This week, Monday to Sunday.
++  final List<({String date, DayState state})> week;
++  final int clearThisWeek;
++}
++
++/// Null until something has been logged, so a new account isn't told it has a streak.
++NoSpendStreak? noSpendStreak(WeeklyData data, String today) {
++  final spentOn = <String>{};
++  String? first;
++  for (final d in data.daily) {
++    if (d.spentPaise <= 0) continue;
++    if (first == null || d.date.compareTo(first) < 0) first = d.date;
++    if (d.type == BudgetType.want) spentOn.add(d.date);
++  }
++  if (first == null) return null;
++
++  final brokenToday = spentOn.contains(today);
++  var days = 0;
++  var day = today;
++  while (!brokenToday && day.compareTo(first) >= 0 && !spentOn.contains(day)) {
++    days++;
++    day = addDays(day, -1);
++  }
++  final atLeast = days > 0 && day.compareTo(first) < 0 && first.compareTo(data.from) <= 0;
++
++  final monday = addDays(today, -(parseIsoDate(today).weekday - 1));
++  DayState stateOf(String date) => date.compareTo(today) > 0
++      ? DayState.future
++      : date.compareTo(first!) < 0
++          ? DayState.before
++          : spentOn.contains(date)
++              ? DayState.spent
++              : DayState.clear;
++  final week = [
++    for (var i = 0; i < 7; i++) (date: addDays(monday, i), state: stateOf(addDays(monday, i))),
++  ];
++  return NoSpendStreak(
++    days: days,
++    atLeast: atLeast,
++    brokenToday: brokenToday,
++    week: week,
++    clearThisWeek: week.where((d) => d.state == DayState.clear).length,
++  );
++}
+diff --git a/mobile/lib/core/subscriptions.dart b/mobile/lib/core/subscriptions.dart
+new file mode 100644
+index 0000000..ddd4d48
+--- /dev/null
++++ b/mobile/lib/core/subscriptions.dart
+@@ -0,0 +1,45 @@
++import '../data/models.dart';
++
++// The app's copy of the website's subscriptions.ts: the recurring payments that count as Wants.
++// Rent, EMIs and SIPs are recurring too but are needs or savings, so they stay off the page.
++
++const _perYear = {Frequency.weekly: 52, Frequency.monthly: 12, Frequency.yearly: 1};
++
++class Subscription {
++  const Subscription(this.item, this.category, this.yearlyPaise);
++
++  final RecurringExpense item;
++  final Category? category;
++  final int yearlyPaise;
++}
++
++class Subscriptions {
++  const Subscriptions(this.active, this.paused, this.yearlyPaise, this.monthlyPaise);
++
++  /// Running ones, the costliest first.
++  final List<Subscription> active;
++
++  /// Shown, but not counted.
++  final List<Subscription> paused;
++  final int yearlyPaise;
++
++  /// A twelfth of the year, in whole rupees.
++  final int monthlyPaise;
++}
++
++int yearlyCost(RecurringExpense item) => item.amountPaise * _perYear[item.schedule.frequency]!;
++
++Subscriptions subscriptions(List<RecurringExpense> items, List<Category> categories) {
++  final byId = {for (final c in categories) c.id: c};
++  final wants = [
++    for (final item in items)
++      if ((item.type ?? byId[item.categoryId]?.type) == BudgetType.want)
++        Subscription(item, byId[item.categoryId], yearlyCost(item)),
++  ]..sort((a, b) {
++      final cost = b.yearlyPaise - a.yearlyPaise;
++      return cost != 0 ? cost : a.item.description.compareTo(b.item.description);
++    });
++  final active = [for (final s in wants) if (!s.item.paused) s];
++  final yearly = active.fold(0, (t, s) => t + s.yearlyPaise);
++  return Subscriptions(active, [for (final s in wants) if (s.item.paused) s], yearly, (yearly / 1200).round() * 100);
++}
+diff --git a/mobile/lib/data/finance_repository.dart b/mobile/lib/data/finance_repository.dart
+index 7b7cdf1..622d497 100644
+--- a/mobile/lib/data/finance_repository.dart
++++ b/mobile/lib/data/finance_repository.dart
+@@ -109,6 +109,12 @@ class FinanceRepository {
+   Future<Goal> addToGoal(String id, int amountPaise) async => Goal.fromJson(
+       await _api.post('/api/goals/${Uri.encodeComponent(id)}/add', {'amountPaise': amountPaise}) as Map<String, dynamic>);
+ 
++  /// What went into a goal and when, newest first (the latest 100).
++  Future<List<GoalContribution>> goalHistory(String id) async => [
++        for (final c in await _api.get('/api/goals/${Uri.encodeComponent(id)}/history') as List<dynamic>)
++          GoalContribution.fromJson(c as Map<String, dynamic>),
++      ];
++
+   Future<void> deleteGoal(String id) async {
+     await _api.delete('/api/goals/${Uri.encodeComponent(id)}');
+   }
+diff --git a/mobile/lib/data/models.dart b/mobile/lib/data/models.dart
+index dbf74f6..799af14 100644
+--- a/mobile/lib/data/models.dart
++++ b/mobile/lib/data/models.dart
+@@ -788,6 +788,25 @@ class AskResult {
+ 
+ enum GoalStatus { active, done, pastDue }
+ 
++/// One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT.
++class GoalContribution {
++  const GoalContribution({required this.amountPaise, required this.kind, required this.createdAt});
++
++  factory GoalContribution.fromJson(Map<String, dynamic> json) => GoalContribution(
++        amountPaise: _int(json['amountPaise']),
++        kind: json['kind'] as String,
++        createdAt: json['createdAt'] as String,
++      );
++
++  final int amountPaise;
++  final String kind;
++
++  /// ISO time; its first 10 characters are the date.
++  final String createdAt;
++
++  String get label => switch (kind) { 'START' => 'Already saved', 'EDIT' => 'Changed by hand', _ => 'Put aside' };
++}
++
+ /// Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach.
+ enum GoalFit { fits, stretch, outOfReach }
+ 
+diff --git a/mobile/lib/features/dashboard/dashboard_screen.dart b/mobile/lib/features/dashboard/dashboard_screen.dart
+index 0bd98ea..937971a 100644
+--- a/mobile/lib/features/dashboard/dashboard_screen.dart
++++ b/mobile/lib/features/dashboard/dashboard_screen.dart
+@@ -17,6 +17,7 @@ import '../../widgets/app_card.dart';
+ import '../../widgets/cycle_summary_card.dart';
+ import '../../widgets/expense_row.dart';
+ import '../../widgets/meter.dart';
++import '../../widgets/no_spend_streak_card.dart';
+ 
+ /// Home: what you can spend today, the three buckets, payments due, and recent expenses.
+ class DashboardScreen extends ConsumerWidget {
+@@ -80,6 +81,7 @@ class DashboardScreen extends ConsumerWidget {
+                 _BucketRows(report: r),
+                 // Below the budget, so the figures that matter stay on the first screen.
+                 const _FirstTips(topGap: 12),
++                const NoSpendStreakCard(),
+                 // The first week of a new cycle: how the last one went.
+                 if (r.daysElapsed <= _summaryDays) const CycleSummaryCard(topGap: 12),
+               ],
+diff --git a/mobile/lib/features/expenses/expenses_screen.dart b/mobile/lib/features/expenses/expenses_screen.dart
+index 7242405..81597ff 100644
+--- a/mobile/lib/features/expenses/expenses_screen.dart
++++ b/mobile/lib/features/expenses/expenses_screen.dart
+@@ -2,6 +2,7 @@ import 'dart:async';
+ 
+ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:go_router/go_router.dart';
+ import 'package:share_plus/share_plus.dart';
+ 
+ import '../../core/dates.dart';
+@@ -13,6 +14,7 @@ import '../../data/models.dart';
+ import '../../state/data.dart';
+ import '../../state/device_prefs.dart';
+ import '../../widgets/app_card.dart';
++import '../../widgets/empty_state.dart';
+ import '../../widgets/ask_sheet.dart';
+ import '../../widgets/expense_form.dart';
+ import '../../widgets/expense_row.dart';
+@@ -368,14 +370,27 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+         child: OutlinedButton(onPressed: _load, child: const Text('Show more')),
+       ));
+     } else if (_items.isEmpty && _error == null) {
++      final filtered = _filter.query.isNotEmpty || _filter.type != null || _filter.categoryId != null;
+       children.add(Padding(
+         padding: const EdgeInsets.only(top: 16),
+-        child: Text(
+-          _filter.query.isNotEmpty || _filter.type != null || _filter.categoryId != null
+-              ? 'Nothing matches these filters.'
+-              : 'Nothing logged here yet. Tap Add expense to start.',
+-          style: TextStyle(color: p.muted),
+-        ),
++        child: filtered
++            ? EmptyState(
++                emoji: '🔍',
++                title: 'Nothing matches these filters',
++                body: 'Try another category or word, or clear the filters to see everything in these dates.',
++                action: 'Clear filters',
++                onAction: () {
++                  _search.clear();
++                  _apply(_filter.copyWith(categoryId: () => null, type: () => null, query: ''));
++                },
++              )
++            : EmptyState(
++                emoji: '🧾',
++                title: 'No expenses here yet',
++                body: 'Log what you spend and Fifty30 shows where it goes and what you can still spend.',
++                action: 'Add expense',
++                onAction: () => context.push('/add'),
++              ),
+       ));
+     }
+ 
+diff --git a/mobile/lib/features/goals/goals_screen.dart b/mobile/lib/features/goals/goals_screen.dart
+index 43270c3..0df1aa3 100644
+--- a/mobile/lib/features/goals/goals_screen.dart
++++ b/mobile/lib/features/goals/goals_screen.dart
+@@ -11,6 +11,8 @@ import '../../data/models.dart';
+ import '../../state/data.dart';
+ import '../../widgets/app_card.dart';
+ import '../../widgets/appear.dart';
++import '../../widgets/empty_state.dart';
++import '../../widgets/goal_celebration.dart';
+ import '../../widgets/meter.dart';
+ 
+ /// Saving goals: "Goa trip, ₹40,000 by May". Fifty30 works out what to put aside each pay cycle and
+@@ -19,18 +21,20 @@ class GoalsScreen extends ConsumerWidget {
+   const GoalsScreen({super.key});
+ 
+   Future<void> _open(BuildContext context, WidgetRef ref, [Goal? goal]) async {
+-    final changed = await showModalBottomSheet<bool>(
++    // true when saved; the goal itself when this save reached it.
++    final changed = await showModalBottomSheet<Object>(
+       context: context,
+       isScrollControlled: true,
+       showDragHandle: true,
+       builder: (context) => _GoalSheet(goal: goal),
+     );
+-    if (changed == true) ref.invalidate(goalsProvider);
++    if (changed == null) return;
++    ref.invalidate(goalsProvider);
++    if (changed is Goal && context.mounted) await showGoalReached(context, changed);
+   }
+ 
+   @override
+   Widget build(BuildContext context, WidgetRef ref) {
+-    final p = Palette.of(context);
+     final goals = ref.watch(goalsProvider);
+     return Scaffold(
+       appBar: AppBar(title: const Text('Saving goals')),
+@@ -53,12 +57,13 @@ class GoalsScreen extends ConsumerWidget {
+               padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+               children: [
+                 if (data.goals.isEmpty)
+-                  AppCard(
+-                    child: Text(
+-                      'Saving up for a trip, a phone or an emergency fund? Add a goal with the amount and the date, '
+-                      'and Fifty30 works out how much to put aside each pay cycle.',
+-                      style: TextStyle(color: p.muted),
+-                    ),
++                  EmptyState(
++                    emoji: '🎯',
++                    title: 'No saving goals yet',
++                    body: 'Saving up for a trip, a phone or an emergency fund? Add a goal with the amount and the '
++                        'date, and Fifty30 works out how much to put aside each pay cycle.',
++                    action: 'Add a goal',
++                    onAction: () => _open(context, ref),
+                   )
+                 else ...[
+                   _Overview(data: data),
+@@ -281,10 +286,12 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
+       _error = null;
+     });
+     try {
+-      await ref.read(repositoryProvider).addToGoal(widget.goal.id, paise);
++      final after = await ref.read(repositoryProvider).addToGoal(widget.goal.id, paise);
+       _amount.clear();
+       ref.invalidate(goalsProvider);
+-      if (mounted) {
++      if (mounted && after.status == GoalStatus.done) {
++        unawaited(showGoalReached(context, after));
++      } else if (mounted) {
+         ScaffoldMessenger.of(context).showSnackBar(
+             SnackBar(content: Text('${formatPaiseShort(paise)} put aside for ${widget.goal.name}.')));
+       }
+@@ -504,12 +511,94 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
+             ),
+           ],
+           if (_error != null) ...[const SizedBox(height: 8), ErrorText(_error!)],
++          const SizedBox(height: 4),
++          Align(
++            alignment: Alignment.centerLeft,
++            child: TextButton.icon(
++              onPressed: () => showModalBottomSheet<void>(
++                context: context,
++                showDragHandle: true,
++                isScrollControlled: true,
++                builder: (context) => _HistorySheet(goal: g),
++              ),
++              icon: const Icon(Icons.history, size: 18),
++              label: const Text('History'),
++            ),
++          ),
+         ],
+       ),
+     );
+   }
+ }
+ 
++/// What went into the goal and when.
++class _HistorySheet extends ConsumerStatefulWidget {
++  const _HistorySheet({required this.goal});
++
++  final Goal goal;
++
++  @override
++  ConsumerState<_HistorySheet> createState() => _HistorySheetState();
++}
++
++class _HistorySheetState extends ConsumerState<_HistorySheet> {
++  late final Future<List<GoalContribution>> _history = ref.read(repositoryProvider).goalHistory(widget.goal.id);
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    return SafeArea(
++      child: ConstrainedBox(
++        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
++        child: FutureBuilder<List<GoalContribution>>(
++          future: _history,
++          builder: (context, snap) {
++            final items = snap.data;
++            final error = snap.error;
++            return ListView(
++              shrinkWrap: true,
++              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
++              children: [
++                Text('${widget.goal.name}: history',
++                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
++                const SizedBox(height: 12),
++                if (error != null)
++                  ErrorText(error is ApiException ? error.message : 'Could not load the history')
++                else if (items == null)
++                  const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
++                else if (items.isEmpty)
++                  Text('Nothing put aside yet.', style: TextStyle(color: p.muted))
++                else
++                  for (final c in items)
++                    Padding(
++                      padding: const EdgeInsets.symmetric(vertical: 8),
++                      child: Row(
++                        children: [
++                          Expanded(
++                            child: Text.rich(TextSpan(children: [
++                              TextSpan(text: c.label),
++                              TextSpan(
++                                  text: ' · ${formatDate(c.createdAt.substring(0, 10))}',
++                                  style: TextStyle(color: p.muted)),
++                            ])),
++                          ),
++                          Text(
++                            '${c.amountPaise < 0 ? '−' : '+'}${formatPaiseShort(c.amountPaise.abs())}',
++                            style: TextStyle(
++                                fontWeight: FontWeight.w700, color: c.amountPaise < 0 ? p.danger : p.saveText),
++                          ),
++                        ],
++                      ),
++                    ),
++              ],
++            );
++          },
++        ),
++      ),
++    );
++  }
++}
++
+ /// A ring with the share saved, filling from empty the first time it's shown.
+ class _Ring extends StatelessWidget {
+   const _Ring({required this.percent, required this.done, required this.label});
+@@ -686,10 +775,12 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
+       final goal = widget.goal;
+       if (goal == null) {
+         await repository.createGoal(input);
++        if (mounted) Navigator.of(context).pop(true);
+       } else {
+-        await repository.updateGoal(goal.id, input);
++        final saved = await repository.updateGoal(goal.id, input);
++        final reached = saved.status == GoalStatus.done && goal.status != GoalStatus.done;
++        if (mounted) Navigator.of(context).pop(reached ? saved : true);
+       }
+-      if (mounted) Navigator.of(context).pop(true);
+     } on ApiException catch (e) {
+       if (mounted) setState(() => _error = e.message);
+     } finally {
+diff --git a/mobile/lib/features/more/more_screen.dart b/mobile/lib/features/more/more_screen.dart
+index 553d2a5..b5ceaa6 100644
+--- a/mobile/lib/features/more/more_screen.dart
++++ b/mobile/lib/features/more/more_screen.dart
+@@ -80,6 +80,13 @@ class MoreScreen extends ConsumerWidget {
+                   trailing: const Icon(Icons.chevron_right),
+                   onTap: () => context.push('/recurring'),
+                 ),
++                ListTile(
++                  leading: const Icon(Icons.subscriptions_outlined),
++                  title: const Text('Subscriptions'),
++                  subtitle: Text('What your recurring wants cost a year', style: TextStyle(color: p.muted)),
++                  trailing: const Icon(Icons.chevron_right),
++                  onTap: () => context.push('/subscriptions'),
++                ),
+                 ListTile(
+                   leading: const Icon(Icons.category_outlined),
+                   title: const Text('Categories'),
+diff --git a/mobile/lib/features/recurring/recurring_screen.dart b/mobile/lib/features/recurring/recurring_screen.dart
+index 1abdb8f..b3fbcf7 100644
+--- a/mobile/lib/features/recurring/recurring_screen.dart
++++ b/mobile/lib/features/recurring/recurring_screen.dart
+@@ -1,6 +1,7 @@
+ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter/services.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:go_router/go_router.dart';
+ 
+ import '../../core/dates.dart';
+ import '../../core/money.dart';
+@@ -10,6 +11,7 @@ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+ import '../../state/data.dart';
+ import '../../widgets/app_card.dart';
++import '../../widgets/empty_state.dart';
+ import '../../widgets/meter.dart';
+ import '../../widgets/recurring_suggestions.dart';
+ import '../../widgets/type_style.dart';
+@@ -31,13 +33,17 @@ class RecurringScreen extends ConsumerWidget {
+ 
+   @override
+   Widget build(BuildContext context, WidgetRef ref) {
+-    final p = Palette.of(context);
+     final recurring = ref.watch(recurringProvider);
+     final categories = ref.watch(categoriesProvider).value ?? const <Category>[];
+     final byId = {for (final c in categories) c.id: c};
+ 
+     return Scaffold(
+-      appBar: AppBar(title: const Text('Recurring payments')),
++      appBar: AppBar(
++        title: const Text('Recurring payments'),
++        actions: [
++          TextButton(onPressed: () => context.push('/subscriptions'), child: const Text('Subscriptions')),
++        ],
++      ),
+       floatingActionButton: categories.isEmpty
+           ? null
+           : FloatingActionButton.extended(
+@@ -61,12 +67,13 @@ class RecurringScreen extends ConsumerWidget {
+               children: [
+                 if (categories.isNotEmpty) RecurringSuggestions(categories: categories),
+                 if (items.isEmpty)
+-                  AppCard(
+-                    child: Text(
+-                      'Add rent, SIPs, EMIs, subscriptions or a weekly payment. When one is due, Home asks you '
+-                      'to add it (with the amount you actually paid) or skip it. Nothing is logged without a tap.',
+-                      style: TextStyle(color: p.muted),
+-                    ),
++                  EmptyState(
++                    emoji: '🔁',
++                    title: 'No recurring payments yet',
++                    body: 'Add rent, SIPs, EMIs, subscriptions or a weekly payment. When one is due, Home asks you '
++                        'to add it (with the amount you actually paid) or skip it. Nothing is logged without a tap.',
++                    action: categories.isEmpty ? null : 'Add a recurring payment',
++                    onAction: () => _open(context, ref, categories),
+                   ),
+                 for (final item in items) ...[
+                   _RecurringRow(
+diff --git a/mobile/lib/features/recurring/subscriptions_screen.dart b/mobile/lib/features/recurring/subscriptions_screen.dart
+new file mode 100644
+index 0000000..8e0e895
+--- /dev/null
++++ b/mobile/lib/features/recurring/subscriptions_screen.dart
+@@ -0,0 +1,173 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:go_router/go_router.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../../core/dates.dart';
++import '../../core/money.dart';
++import '../../core/subscriptions.dart';
++import '../../core/theme.dart';
++import '../../data/models.dart';
++import '../../state/data.dart';
++import '../../widgets/app_card.dart';
++import '../../widgets/card_header.dart';
++import '../../widgets/empty_state.dart';
++import '../../widgets/meter.dart';
++import '../../widgets/type_style.dart';
++
++const _every = {Frequency.weekly: 'a week', Frequency.monthly: 'a month', Frequency.yearly: 'a year'};
++
++/// Every recurring want with what it costs in a year, so the small monthly ones add up.
++class SubscriptionsScreen extends ConsumerWidget {
++  const SubscriptionsScreen({super.key});
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final p = Palette.of(context);
++    final recurring = ref.watch(recurringProvider);
++    final categories = ref.watch(allCategoriesProvider).value ?? const <Category>[];
++    // Only for "x% of your Wants plan"; the screen works without it.
++    final plan = ref.watch(reportProvider).value?.cycle.wantsPaise ?? 0;
++
++    return Scaffold(
++      appBar: AppBar(title: const Text('Subscriptions')),
++      body: SafeArea(
++        child: RefreshIndicator(
++          onRefresh: () async {
++            ref.invalidate(recurringProvider);
++            await ref.read(recurringProvider.future);
++          },
++          child: recurring.when(
++            loading: () => const Center(child: CircularProgressIndicator()),
++            error: (e, _) => ListView(padding: const EdgeInsets.all(20), children: [ErrorText(e.toString())]),
++            data: (items) {
++              final s = subscriptions(items, categories);
++              final intro = Text(
++                'Recurring wants, like streaming, apps and the gym. Rent, EMIs and SIPs are not counted here.',
++                style: TextStyle(color: p.muted),
++              );
++              if (s.active.isEmpty && s.paused.isEmpty) {
++                return ListView(
++                  physics: const AlwaysScrollableScrollPhysics(),
++                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
++                  children: [
++                    intro,
++                    const SizedBox(height: 16),
++                    EmptyState(
++                      emoji: '📺',
++                      title: 'No subscriptions yet',
++                      body: 'Add a recurring expense in a Wants category, like Netflix every month, and it shows '
++                          'here with its yearly cost.',
++                      action: 'Add a recurring expense',
++                      onAction: () => context.pushReplacement('/recurring'),
++                    ),
++                  ],
++                );
++              }
++              final share = plan > 0 ? (s.monthlyPaise * 100 / plan).round() : 0;
++              final biggest = s.active.isEmpty ? null : s.active.first;
++              return ListView(
++                physics: const AlwaysScrollableScrollPhysics(),
++                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
++                children: [
++                  intro,
++                  const SizedBox(height: 16),
++                  AppCard(
++                    child: Column(
++                      crossAxisAlignment: CrossAxisAlignment.start,
++                      children: [
++                        Text('You pay for these each year', style: TextStyle(color: p.muted)),
++                        const SizedBox(height: 2),
++                        Text(formatPaiseShort(s.yearlyPaise),
++                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
++                        const SizedBox(height: 6),
++                        Text(
++                          'About ${formatPaiseShort(s.monthlyPaise)} a month'
++                          '${share > 0 ? ', $share% of your Wants plan' : ''}.'
++                          '${biggest != null && s.active.length > 1 ? ' The biggest is ${biggest.item.description} at '
++                              '${formatPaiseShort(biggest.yearlyPaise)} a year.' : ''}',
++                        ),
++                      ],
++                    ),
++                  ),
++                  if (s.active.isNotEmpty) ...[
++                    const SizedBox(height: 12),
++                    _Group(title: 'Running', rows: s.active, max: biggest!.yearlyPaise),
++                  ],
++                  if (s.paused.isNotEmpty) ...[
++                    const SizedBox(height: 12),
++                    _Group(title: 'Paused', hint: 'Not counted in the total.', rows: s.paused, max: 0),
++                  ],
++                  const SizedBox(height: 12),
++                  TextButton(
++                    onPressed: () => context.pushReplacement('/recurring'),
++                    child: const Text('Change, pause or stop one in Recurring payments'),
++                  ),
++                ],
++              );
++            },
++          ),
++        ),
++      ),
++    );
++  }
++}
++
++class _Group extends StatelessWidget {
++  const _Group({required this.title, required this.rows, required this.max, this.hint});
++
++  final String title;
++  final String? hint;
++  final List<Subscription> rows;
++  final int max;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    final want = typeStyle(context, BudgetType.want);
++    return AppCard(
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.stretch,
++        children: [
++          CardHeader(title: title, subtitle: hint, bottomGap: 0),
++          for (final s in rows)
++            Padding(
++              padding: const EdgeInsets.only(top: 12),
++              child: Row(
++                children: [
++                  s.category?.emoji != null
++                      ? EmojiBadge(emoji: s.category!.emoji!, background: want.soft)
++                      : TypeBadge(background: want.soft, foreground: want.text, icon: want.icon),
++                  const SizedBox(width: 12),
++                  Expanded(
++                    child: Column(
++                      crossAxisAlignment: CrossAxisAlignment.stretch,
++                      children: [
++                        Text(s.item.description, style: const TextStyle(fontWeight: FontWeight.w600)),
++                        Text(
++                          '${formatPaiseShort(s.item.amountPaise)} ${_every[s.item.schedule.frequency]}'
++                          '${s.item.paused ? '' : ' · next ${formatDate(s.item.nextDueDate)}'}',
++                          style: TextStyle(color: p.muted, fontSize: 13),
++                        ),
++                        if (max > 0) ...[
++                          const SizedBox(height: 6),
++                          Meter(height: 4, parts: [(share: s.yearlyPaise / max, color: want.color)]),
++                        ],
++                      ],
++                    ),
++                  ),
++                  const SizedBox(width: 12),
++                  Column(
++                    crossAxisAlignment: CrossAxisAlignment.end,
++                    children: [
++                      Text(formatPaiseShort(s.yearlyPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
++                      Text('a year', style: TextStyle(color: p.muted, fontSize: 12)),
++                    ],
++                  ),
++                ],
++              ),
++            ),
++        ],
++      ),
++    );
++  }
++}
+diff --git a/mobile/lib/features/reports/reports_screen.dart b/mobile/lib/features/reports/reports_screen.dart
+index 85fa33d..9f1e810 100644
+--- a/mobile/lib/features/reports/reports_screen.dart
++++ b/mobile/lib/features/reports/reports_screen.dart
+@@ -13,6 +13,7 @@ import '../../state/data.dart';
+ import '../../state/session.dart';
+ import '../../widgets/app_card.dart';
+ import '../../widgets/appear.dart';
++import '../../widgets/card_header.dart';
+ import '../../widgets/category_bars.dart';
+ import '../../widgets/column_chart.dart';
+ import '../../widgets/cycle_summary_card.dart';
+@@ -364,7 +365,8 @@ class _Overview {
+   final List<Expense> expenses;
+ }
+ 
+-TextStyle get _cardTitle => const TextStyle(fontWeight: FontWeight.w700, fontSize: 16);
++// The same title as CardHeader's.
++TextStyle get _cardTitle => CardHeader.titleStyle;
+ 
+ Widget _smallLabel(Palette p, String text) => Text(text.toUpperCase(),
+     style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5));
+@@ -809,9 +811,7 @@ class _HowYouPaidCard extends StatelessWidget {
+       child: Column(
+         crossAxisAlignment: CrossAxisAlignment.stretch,
+         children: [
+-          Text('How you paid', style: _cardTitle),
+-          Text('Needs and wants this cycle', style: TextStyle(color: p.muted, fontSize: 13)),
+-          const SizedBox(height: 10),
++          const CardHeader(title: 'How you paid', subtitle: 'Needs and wants this cycle'),
+           for (final r in rows)
+             Padding(
+               padding: const EdgeInsets.only(bottom: 10),
+diff --git a/mobile/lib/router.dart b/mobile/lib/router.dart
+index 0fe2fcb..1c7471c 100644
+--- a/mobile/lib/router.dart
++++ b/mobile/lib/router.dart
+@@ -11,6 +11,7 @@ import 'data/models.dart';
+ import 'features/auth/auth_screen.dart';
+ import 'features/categories/categories_screen.dart';
+ import 'features/recurring/recurring_screen.dart';
++import 'features/recurring/subscriptions_screen.dart';
+ import 'features/settings/settings_screen.dart';
+ import 'features/add/add_expense_screen.dart';
+ import 'features/dashboard/dashboard_screen.dart';
+@@ -96,6 +97,7 @@ final routerProvider = Provider<GoRouter>((ref) {
+       ),
+       GoRoute(path: '/add', builder: (context, state) => const AddExpenseScreen()),
+       GoRoute(path: '/recurring', builder: (context, state) => const RecurringScreen()),
++      GoRoute(path: '/subscriptions', builder: (context, state) => const SubscriptionsScreen()),
+       GoRoute(path: '/categories', builder: (context, state) => const CategoriesScreen()),
+       GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
+       GoRoute(path: '/budgets', builder: (context, state) => const BudgetsScreen()),
+diff --git a/mobile/lib/state/data.dart b/mobile/lib/state/data.dart
+index d614f0e..df7a093 100644
+--- a/mobile/lib/state/data.dart
++++ b/mobile/lib/state/data.dart
+@@ -75,9 +75,16 @@ final cycleSummaryProvider = FutureProvider<CycleSummary>((ref) {
+   return ref.watch(repositoryProvider).lastCycleSummary();
+ });
+ 
++/// The last 8 weeks day by day: the no-spend streak on Home.
++final weeklyProvider = FutureProvider<WeeklyData>((ref) {
++  ref.watch(userIdProvider);
++  return ref.watch(repositoryProvider).weekly(weeks: 8);
++});
++
+ /// Reloads everything on the dashboard after a change made on a screen.
+ void refreshAll(WidgetRef ref) {
+   ref.invalidate(reportProvider);
++  ref.invalidate(weeklyProvider);
+   ref.invalidate(cycleSummaryProvider);
+   ref.invalidate(recurringProvider);
+   ref.invalidate(recentExpensesProvider);
+diff --git a/mobile/lib/widgets/card_header.dart b/mobile/lib/widgets/card_header.dart
+new file mode 100644
+index 0000000..7eff5cc
+--- /dev/null
++++ b/mobile/lib/widgets/card_header.dart
+@@ -0,0 +1,42 @@
++import 'package:material_ui/material_ui.dart';
++
++import '../core/theme.dart';
++
++/// The one card header: a title, a short muted line under it, and one action or figure on the
++/// right. The website's .card-head; use it for every new card so they all look alike.
++class CardHeader extends StatelessWidget {
++  const CardHeader({super.key, required this.title, this.subtitle, this.trailing, this.bottomGap = 10});
++
++  final String title;
++  final String? subtitle;
++  final Widget? trailing;
++  final double bottomGap;
++
++  static const titleStyle = TextStyle(fontWeight: FontWeight.w700, fontSize: 16);
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    return Padding(
++      padding: EdgeInsets.only(bottom: bottomGap),
++      child: Row(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        children: [
++          Expanded(
++            child: Column(
++              crossAxisAlignment: CrossAxisAlignment.start,
++              children: [
++                Semantics(header: true, child: Text(title, style: titleStyle)),
++                if (subtitle != null) ...[
++                  const SizedBox(height: 2),
++                  Text(subtitle!, style: TextStyle(color: p.muted, fontSize: 13)),
++                ],
++              ],
++            ),
++          ),
++          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
++        ],
++      ),
++    );
++  }
++}
+diff --git a/mobile/lib/widgets/empty_state.dart b/mobile/lib/widgets/empty_state.dart
+new file mode 100644
+index 0000000..7ba804f
+--- /dev/null
++++ b/mobile/lib/widgets/empty_state.dart
+@@ -0,0 +1,47 @@
++import 'package:material_ui/material_ui.dart';
++
++import '../core/theme.dart';
++import 'app_card.dart';
++
++/// A friendly empty page: one picture, one line, one action. The website's .empty-state.
++class EmptyState extends StatelessWidget {
++  const EmptyState({
++    super.key,
++    required this.emoji,
++    required this.title,
++    required this.body,
++    this.action,
++    this.onAction,
++  });
++
++  final String emoji;
++  final String title;
++  final String body;
++  final String? action;
++  final VoidCallback? onAction;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    return AppCard(
++      padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
++      child: Column(
++        children: [
++          ExcludeSemantics(child: Text(emoji, style: const TextStyle(fontSize: 40))),
++          const SizedBox(height: 10),
++          Semantics(
++            header: true,
++            child: Text(title,
++                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
++          ),
++          const SizedBox(height: 6),
++          Text(body, textAlign: TextAlign.center, style: TextStyle(color: p.muted)),
++          if (action != null) ...[
++            const SizedBox(height: 16),
++            FilledButton(onPressed: onAction, child: Text(action!)),
++          ],
++        ],
++      ),
++    );
++  }
++}
+diff --git a/mobile/lib/widgets/goal_celebration.dart b/mobile/lib/widgets/goal_celebration.dart
+new file mode 100644
+index 0000000..599785e
+--- /dev/null
++++ b/mobile/lib/widgets/goal_celebration.dart
+@@ -0,0 +1,135 @@
++import 'dart:math' as math;
++
++import 'package:flutter/services.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../core/money.dart';
++import '../core/theme.dart';
++import '../data/models.dart';
++
++/// A goal was just reached: a short burst of confetti and a well done, like the website.
++Future<void> showGoalReached(BuildContext context, Goal goal) {
++  HapticFeedback.heavyImpact();
++  return showGeneralDialog<void>(
++    context: context,
++    barrierDismissible: true,
++    barrierLabel: 'Close',
++    barrierColor: Colors.black38,
++    transitionDuration: const Duration(milliseconds: 260),
++    pageBuilder: (context, _, _) => _Celebration(goal: goal),
++    transitionBuilder: (context, animation, _, child) => ScaleTransition(
++      scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
++      child: FadeTransition(opacity: animation, child: child),
++    ),
++  );
++}
++
++class _Celebration extends StatefulWidget {
++  const _Celebration({required this.goal});
++
++  final Goal goal;
++
++  @override
++  State<_Celebration> createState() => _CelebrationState();
++}
++
++class _CelebrationState extends State<_Celebration> with SingleTickerProviderStateMixin {
++  late final AnimationController _fall =
++      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
++
++  @override
++  void didChangeDependencies() {
++    super.didChangeDependencies();
++    // No falling confetti when the phone asks for less motion.
++    if (!MediaQuery.of(context).disableAnimations && !_fall.isAnimating && _fall.value == 0) _fall.forward();
++  }
++
++  @override
++  void dispose() {
++    _fall.dispose();
++    super.dispose();
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    final colors = [p.need, p.want, p.save, p.danger, p.text2];
++    return Stack(
++      children: [
++        Positioned.fill(
++          child: IgnorePointer(
++            child: AnimatedBuilder(
++              animation: _fall,
++              builder: (context, _) => CustomPaint(painter: _Confetti(_fall.value, colors)),
++            ),
++          ),
++        ),
++        Center(
++          child: Padding(
++            padding: const EdgeInsets.all(28),
++            child: Material(
++              color: p.surface,
++              borderRadius: BorderRadius.circular(24),
++              child: Padding(
++                padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
++                child: Column(
++                  mainAxisSize: MainAxisSize.min,
++                  children: [
++                    const ExcludeSemantics(child: Text('🎉', style: TextStyle(fontSize: 48))),
++                    const SizedBox(height: 10),
++                    Semantics(
++                      header: true,
++                      child: Text('You reached ${widget.goal.name}!',
++                          textAlign: TextAlign.center,
++                          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
++                    ),
++                    const SizedBox(height: 6),
++                    Text('${formatPaiseShort(widget.goal.savedPaise)} saved. Well done.',
++                        style: TextStyle(color: p.muted)),
++                    const SizedBox(height: 18),
++                    FilledButton(
++                      autofocus: true,
++                      onPressed: () => Navigator.of(context).pop(),
++                      child: const Text('Nice!'),
++                    ),
++                  ],
++                ),
++              ),
++            ),
++          ),
++        ),
++      ],
++    );
++  }
++}
++
++/// 28 pieces falling from the top, each at its own speed and spin; fixed, so every run looks alike.
++class _Confetti extends CustomPainter {
++  _Confetti(this.t, this.colors);
++
++  final double t;
++  final List<Color> colors;
++
++  @override
++  void paint(Canvas canvas, Size size) {
++    if (t == 0) return;
++    final paint = Paint();
++    for (var i = 0; i < 28; i++) {
++      final delay = (i % 7) * 0.04;
++      final progress = ((t - delay) / (0.7 + (i * 53 % 30) / 100)).clamp(0.0, 1.0);
++      if (progress == 0) continue;
++      final x = size.width * ((i * 37) % 100) / 100 + math.sin(progress * math.pi * 2 + i) * 12;
++      final y = -16 + (size.height + 32) * Curves.easeOut.transform(progress);
++      paint.color = colors[i % colors.length].withValues(alpha: 1 - progress * 0.3);
++      canvas
++        ..save()
++        ..translate(x, y)
++        ..rotate((i * 47 % 360) * math.pi / 180 + progress * math.pi * 3)
++        ..drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-4, -6, 8, 12), const Radius.circular(2)), paint)
++        ..restore();
++    }
++  }
++
++  @override
++  bool shouldRepaint(_Confetti old) => old.t != t;
++}
+diff --git a/mobile/lib/widgets/no_spend_streak_card.dart b/mobile/lib/widgets/no_spend_streak_card.dart
+new file mode 100644
+index 0000000..35baf3f
+--- /dev/null
++++ b/mobile/lib/widgets/no_spend_streak_card.dart
+@@ -0,0 +1,110 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../core/dates.dart';
++import '../core/streak.dart';
++import '../core/theme.dart';
++import '../state/data.dart';
++import 'app_card.dart';
++
++const _letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
++const _names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
++
++/// Home: wants-free days in a row, and this week as seven dots. Hidden until something is logged.
++class NoSpendStreakCard extends ConsumerWidget {
++  const NoSpendStreakCard({super.key, this.topGap = 12});
++
++  final double topGap;
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final data = ref.watch(weeklyProvider).value;
++    final streak = data == null ? null : noSpendStreak(data, todayIst());
++    if (streak == null) return const SizedBox.shrink();
++    final p = Palette.of(context);
++    final days = streak.days;
++    final headline = days == 0
++        ? 'No-spend streak'
++        : '$days${streak.atLeast ? '+' : ''} no-spend ${days == 1 ? 'day' : 'days'} in a row';
++    final line = streak.brokenToday
++        ? 'You spent on wants today. A new streak starts tomorrow.'
++        : days == 0
++            ? 'Skip wants today to start one.'
++            : 'Days with nothing spent on wants. Needs like rent and groceries don’t count.';
++
++    return Padding(
++      padding: EdgeInsets.only(top: topGap),
++      child: AppCard(
++        child: Column(
++          crossAxisAlignment: CrossAxisAlignment.stretch,
++          children: [
++            Row(
++              children: [
++                ExcludeSemantics(child: Text(days > 0 ? '🔥' : '🌱', style: const TextStyle(fontSize: 28))),
++                const SizedBox(width: 12),
++                Expanded(
++                  child: Column(
++                    crossAxisAlignment: CrossAxisAlignment.start,
++                    children: [
++                      Semantics(
++                        header: true,
++                        child: Text(headline, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
++                      ),
++                      const SizedBox(height: 2),
++                      Text(line, style: TextStyle(color: p.muted)),
++                    ],
++                  ),
++                ),
++              ],
++            ),
++            const SizedBox(height: 14),
++            Semantics(
++              label: 'This week: ${streak.clearThisWeek} no-spend ${streak.clearThisWeek == 1 ? 'day' : 'days'} so far',
++              child: Row(
++                mainAxisAlignment: MainAxisAlignment.spaceBetween,
++                children: [
++                  for (var i = 0; i < 7; i++) _Day(letter: _letters[i], name: _names[i], state: streak.week[i].state),
++                ],
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++}
++
++class _Day extends StatelessWidget {
++  const _Day({required this.letter, required this.name, required this.state});
++
++  final String letter;
++  final String name;
++  final DayState state;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    final (fill, edge, words) = switch (state) {
++      DayState.clear => (p.save, p.save, 'nothing on wants'),
++      DayState.spent => (p.wantSoft, p.want, 'spent on wants'),
++      DayState.future => (Colors.transparent, p.border, 'still to come'),
++      DayState.before => (Colors.transparent, p.border.withValues(alpha: 0.5), 'before you started'),
++    };
++    return Semantics(
++      label: '$name: $words',
++      child: ExcludeSemantics(
++        child: Column(
++          children: [
++            Container(
++              width: 24,
++              height: 24,
++              decoration: BoxDecoration(color: fill, shape: BoxShape.circle, border: Border.all(color: edge, width: 2)),
++            ),
++            const SizedBox(height: 4),
++            Text(letter, style: TextStyle(color: p.muted, fontSize: 12)),
++          ],
++        ),
++      ),
++    );
++  }
++}
+diff --git a/mobile/test/screens/fake_server.dart b/mobile/test/screens/fake_server.dart
+index 1d27b37..f9ada3a 100644
+--- a/mobile/test/screens/fake_server.dart
++++ b/mobile/test/screens/fake_server.dart
+@@ -148,7 +148,8 @@ class SignedInAsAsha extends SessionController {
+ }
+ 
+ /// Shows [screen] on a phone-sized display (a Pixel's 411 x 914) with the app's light colours.
+-Future<void> pumpScreen(WidgetTester tester, FakeServer server, Widget screen) async {
++/// [textScale] is the phone's font size setting: 2.0 is Android's largest (200%).
++Future<void> pumpScreen(WidgetTester tester, FakeServer server, Widget screen, {double textScale = 1}) async {
+   tester.view.physicalSize = const Size(1080, 2400);
+   tester.view.devicePixelRatio = 2.625;
+   addTearDown(tester.view.reset);
+@@ -162,6 +163,12 @@ Future<void> pumpScreen(WidgetTester tester, FakeServer server, Widget screen) a
+     child: MaterialApp(
+       theme: ThemeData(useMaterial3: true, extensions: const [Palette.light]),
+       home: Scaffold(body: screen),
++      builder: textScale == 1
++          ? null
++          : (context, child) => MediaQuery(
++                data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
++                child: child!,
++              ),
+     ),
+   ));
+   await tester.pumpAndSettle();
+diff --git a/mobile/test/screens/large_text_test.dart b/mobile/test/screens/large_text_test.dart
+new file mode 100644
+index 0000000..90a19bb
+--- /dev/null
++++ b/mobile/test/screens/large_text_test.dart
+@@ -0,0 +1,35 @@
++import 'package:fifty30/features/budgets/budgets_screen.dart';
++import 'package:fifty30/features/dashboard/dashboard_screen.dart';
++import 'package:fifty30/features/expenses/expenses_screen.dart';
++import 'package:fifty30/features/recurring/subscriptions_screen.dart';
++import 'package:fifty30/features/reports/reports_screen.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:material_ui/material_ui.dart';
++
++import 'fake_server.dart';
++
++// Android's largest font size (200%) on a phone: every main screen still lays out, top to bottom,
++// with nothing cut off. An overflow anywhere fails the test and names the widget.
++void main() {
++  final screens = <String, Widget>{
++    'Home': const DashboardScreen(),
++    'Expenses': const ExpensesScreen(),
++    'Budgets': const BudgetsScreen(),
++    'Reports': const ReportsScreen(),
++    'Subscriptions': const SubscriptionsScreen(),
++  };
++
++  for (final MapEntry(key: name, value: screen) in screens.entries) {
++    testWidgets('$name works at the largest font size', (tester) async {
++      await pumpScreen(tester, FakeServer(), screen, textScale: 2);
++      // Lists build lazily: scroll to the end so every card is laid out once.
++      final list = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
++      for (var i = 0; i < 12; i++) {
++        await tester.drag(list, const Offset(0, -600), warnIfMissed: false);
++        await tester.pumpAndSettle();
++      }
++      expect(tester.takeException(), isNull);
++      await closeScreen(tester);
++    });
++  }
++}
+diff --git a/mobile/test/streak_subscriptions_test.dart b/mobile/test/streak_subscriptions_test.dart
+new file mode 100644
+index 0000000..52d1f2e
+--- /dev/null
++++ b/mobile/test/streak_subscriptions_test.dart
+@@ -0,0 +1,97 @@
++import 'package:fifty30/core/streak.dart';
++import 'package:fifty30/core/subscriptions.dart';
++import 'package:fifty30/data/models.dart';
++import 'package:flutter_test/flutter_test.dart';
++
++// The same cases as the website's streak.test.ts and subscriptions.test.ts.
++
++WeeklyData data(String from, List<(String, BudgetType, int)> daily) => WeeklyData(
++      from: from,
++      to: '2026-12-24',
++      cycles: const [],
++      daily: [for (final (date, type, spent) in daily) DailySpend(date: date, type: type, spentPaise: spent)],
++    );
++
++RecurringExpense item(String id, String categoryId, int amount, Frequency frequency,
++        {BudgetType? type, bool paused = false}) =>
++    RecurringExpense(
++      id: id,
++      categoryId: categoryId,
++      amountPaise: amount,
++      description: id,
++      nextDueDate: '2027-01-05',
++      paused: paused,
++      due: false,
++      type: type,
++      schedule: Schedule(frequency: frequency, dayOfMonth: 5),
++    );
++
++void main() {
++  group('noSpendStreak', () {
++    test('is null before anything is logged', () {
++      expect(noSpendStreak(data('2026-11-02', []), '2026-12-24'), isNull);
++    });
++
++    test('counts wants-free days up to today; needs and investments do not break it', () {
++      final s = noSpendStreak(
++        data('2026-11-02', [
++          ('2026-12-01', BudgetType.need, 1000),
++          ('2026-12-20', BudgetType.want, 500),
++          ('2026-12-22', BudgetType.need, 40000),
++          ('2026-12-23', BudgetType.investment, 500000),
++        ]),
++        '2026-12-24',
++      )!;
++      expect(s.days, 4);
++      expect(s.atLeast, isFalse);
++      expect(s.brokenToday, isFalse);
++      expect([for (final d in s.week) d.state], [
++        DayState.clear, DayState.clear, DayState.clear, DayState.clear, //
++        DayState.future, DayState.future, DayState.future,
++      ]);
++      expect(s.week.first.date, '2026-12-21');
++      expect(s.clearThisWeek, 4);
++    });
++
++    test('a want today ends the run', () {
++      final s = noSpendStreak(data('2026-11-02', [('2026-12-24', BudgetType.want, 100)]), '2026-12-24')!;
++      expect(s.days, 0);
++      expect(s.brokenToday, isTrue);
++      expect(s.week[3].state, DayState.spent);
++    });
++
++    test('stops at the first logged day, and days before it are unknown', () {
++      final s = noSpendStreak(data('2026-11-02', [('2026-12-23', BudgetType.need, 100)]), '2026-12-24')!;
++      expect(s.days, 2);
++      expect([for (final d in s.week.take(4)) d.state],
++          [DayState.before, DayState.before, DayState.clear, DayState.clear]);
++    });
++
++    test('says "at least" when the run reaches back past the data', () {
++      final s = noSpendStreak(data('2026-11-02', [('2026-11-02', BudgetType.need, 100)]), '2026-12-24')!;
++      expect(s.days, 53);
++      expect(s.atLeast, isTrue);
++    });
++  });
++
++  test('subscriptions: wants only, per year, costliest first, paused ones not counted', () {
++    const cats = [
++      Category(id: 'fun', name: 'Entertainment', type: BudgetType.want, archived: false),
++      Category(id: 'rent', name: 'Rent', type: BudgetType.need, archived: false),
++      Category(id: 'other', name: 'Other', type: null, archived: false),
++    ];
++    final s = subscriptions([
++      item('Netflix', 'fun', 64900, Frequency.monthly),
++      item('Rent', 'rent', 1500000, Frequency.monthly),
++      item('Prime', 'fun', 149900, Frequency.yearly),
++      item('Cricket club', 'other', 20000, Frequency.weekly, type: BudgetType.want),
++      item('Gym', 'fun', 150000, Frequency.monthly, paused: true),
++      item('Insurance', 'other', 500000, Frequency.yearly, type: BudgetType.need),
++    ], cats);
++    expect([for (final x in s.active) x.item.description], ['Cricket club', 'Netflix', 'Prime']);
++    expect([for (final x in s.active) x.yearlyPaise], [1040000, 778800, 149900]);
++    expect([for (final x in s.paused) x.item.description], ['Gym']);
++    expect(s.yearlyPaise, 1968700);
++    expect(s.monthlyPaise, 164100);
++  });
++}

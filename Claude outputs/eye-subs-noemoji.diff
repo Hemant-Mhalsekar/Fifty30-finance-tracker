@@ -1,0 +1,1873 @@
+diff --git a/frontend/e2e/quick-wins.spec.ts b/frontend/e2e/quick-wins.spec.ts
+index 80fbb5c..fd2bbdd 100644
+--- a/frontend/e2e/quick-wins.spec.ts
++++ b/frontend/e2e/quick-wins.spec.ts
+@@ -5,26 +5,40 @@ test.beforeEach(async ({ request }) => {
+   await resetApi(request)
+ })
+ 
+-test('hide amounts: one tap hides every figure, on every page, until it is shown again', async ({ page }) => {
++test("hide amounts: the eye on Home's card hides every figure, on every page, until it is shown again", async ({
++  page,
++}) => {
+   await page.goto('/')
+   await expect(page.getByText('₹•••').first()).toHaveCount(0)
+-  await page.getByRole('button', { name: 'Hide amounts' }).filter({ visible: true }).click()
++  // On a phone the eye sits on the "You can spend today" card.
++  const today = page.getByRole('article', { name: 'You can spend today' })
++  await today.getByRole('button', { name: 'Hide amounts' }).click()
+   await expect(page.getByText('₹••••').first()).toBeVisible()
+   await expect(page.locator('main')).not.toContainText(/₹\d/)
+ 
+-  // It stays hidden on other pages and after a reload, until shown again.
++  // It stays hidden on other pages and after a reload, until shown again; Settings no longer has it.
+   await page.goto('/expenses')
+   await expect(page.locator('main')).not.toContainText(/₹\d/)
+   await page.reload()
+   await expect(page.locator('main')).not.toContainText(/₹\d/)
+   await page.goto('/settings')
+-  const setting = page.getByRole('switch', { name: /Hide amounts/ })
+-  await expect(setting).toBeChecked()
+-  await setting.uncheck()
++  await expect(page.getByRole('switch', { name: /Hide amounts/ })).toHaveCount(0)
++  await page.goto('/')
++  await today.getByRole('button', { name: 'Show amounts' }).click()
+   await page.goto('/expenses')
+   await expect(page.locator('main')).toContainText(/₹\d/)
+ })
+ 
++test('hide amounts on a wide screen: the eye is on the black budget card', async ({ page }) => {
++  await page.setViewportSize({ width: 1280, height: 900 })
++  await page.goto('/')
++  const hero = page.getByRole('article', { name: /Pay cycle budget/ })
++  await hero.getByRole('button', { name: 'Hide amounts' }).click()
++  await expect(page.locator('main')).not.toContainText(/₹\d/)
++  await hero.getByRole('button', { name: 'Show amounts' }).click()
++  await expect(page.locator('main')).toContainText(/₹\d/)
++})
++
+ test('payment method: chosen when adding, kept when editing, and shown in Reports', async ({ page }) => {
+   await page.goto('/add')
+   await page.getByLabel('Amount (INR)').fill('450')
+diff --git a/frontend/e2e/streak-subscriptions.spec.ts b/frontend/e2e/streak-subscriptions.spec.ts
+index e20416e..8005461 100644
+--- a/frontend/e2e/streak-subscriptions.spec.ts
++++ b/frontend/e2e/streak-subscriptions.spec.ts
+@@ -51,10 +51,23 @@ test('Subscriptions: empty at first, then every recurring want with its yearly c
+ 
+   await page.reload()
+   await expect(page.getByText('₹9,287', { exact: true })).toBeVisible()
+-  const rows = page.getByRole('list', { name: 'Running subscriptions' }).getByRole('listitem')
++  // One row each (the column titles are hidden from screen readers).
++  const rows = page.getByRole('list', { name: 'Subscriptions' }).getByRole('listitem')
+   await expect(rows).toHaveCount(2)
+   await expect(rows.first()).toContainText('Netflix')
+   await expect(rows.first()).toContainText('₹7,788')
+   await expect(page.locator('main')).not.toContainText('House rent')
+-  await expect(page.getByText(/The biggest is Netflix/)).toBeVisible()
++  await expect(page.getByText(/Stopping Netflix keeps/)).toBeVisible()
++
++  // Filters, search and sort.
++  await page.getByRole('button', { name: /^Yearly/ }).click()
++  await expect(rows).toHaveCount(1)
++  await expect(rows.first()).toContainText('Prime')
++  await page.getByRole('button', { name: /^All/ }).click()
++  await page.getByLabel('Search subscriptions').fill('net')
++  await expect(rows).toHaveCount(1)
++  await page.getByLabel('Search subscriptions').fill('')
++  await page.getByLabel('Sort').selectOption('NAME')
++  await expect(rows.first()).toContainText('Netflix')
++  await expect(rows.nth(1)).toContainText('Prime')
+ })
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index ff63aad..1a87719 100644
+--- a/frontend/src/AppShell.tsx
++++ b/frontend/src/AppShell.tsx
+@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
+ import { Link, NavLink, Outlet, useLocation } from 'react-router'
+ import { getCurrentCycle, type Cycle } from './api'
+ import { clearApiCache } from './apiCache'
+-import HideAmountsButton from './components/HideAmountsButton'
+ import { usePrefs } from './devicePrefs'
+ import { usePullToRefresh } from './usePullToRefresh'
+ import { daysLeftLabel } from './display'
+@@ -121,7 +120,6 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
+             <span className="email" title={email}>
+               {email}
+             </span>
+-            <HideAmountsButton />
+             <button
+               type="button"
+               className="icon-plain"
+diff --git a/frontend/src/components/EmptyState.tsx b/frontend/src/components/EmptyState.tsx
+index fc7bf91..8d9b02f 100644
+--- a/frontend/src/components/EmptyState.tsx
++++ b/frontend/src/components/EmptyState.tsx
+@@ -1,14 +1,15 @@
+ import type { ReactNode } from 'react'
+ 
+-/** A friendly empty page or card: one picture, one line, one action. The app's EmptyState. */
++/** A friendly empty page or card: one icon, one line, one action. The app's EmptyState. */
+ export default function EmptyState({
+-  emoji,
++  icon,
+   title,
+   children,
+   action,
+   plain = false,
+ }: {
+-  emoji: string
++  /** A line icon from components/icons, never an emoji. */
++  icon: ReactNode
+   title: string
+   children?: ReactNode
+   /** A Link or button: the one thing to do next. */
+@@ -18,8 +19,8 @@ export default function EmptyState({
+ }) {
+   return (
+     <div className={plain ? 'empty-state' : 'card empty-state'}>
+-      <span className="empty-emoji" aria-hidden="true">
+-        {emoji}
++      <span className="empty-icon" aria-hidden="true">
++        {icon}
+       </span>
+       <h2>{title}</h2>
+       {children && <p className="muted">{children}</p>}
+diff --git a/frontend/src/components/GoalCelebration.tsx b/frontend/src/components/GoalCelebration.tsx
+index 1560b55..475f590 100644
+--- a/frontend/src/components/GoalCelebration.tsx
++++ b/frontend/src/components/GoalCelebration.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useRef } from 'react'
+ import type { GoalView } from '../api'
+ import { formatPaiseShort } from '../money'
++import { CheckCircleIcon } from './icons'
+ 
+ const COLORS = ['var(--need)', 'var(--want)', 'var(--save)', 'var(--purple)', 'var(--amber)']
+ 
+@@ -31,8 +32,8 @@ export default function GoalCelebration({ goal, onClose }: { goal: GoalView; onC
+         ))}
+       </div>
+       <div className="card celebrate-card" onClick={(e) => e.stopPropagation()}>
+-        <span className="celebrate-emoji" aria-hidden="true">
+-          🎉
++        <span className="celebrate-icon" aria-hidden="true">
++          <CheckCircleIcon size={36} />
+         </span>
+         <h2 id="celebrate-title">You reached {goal.name}!</h2>
+         <p className="muted">
+diff --git a/frontend/src/components/NoSpendStreakCard.tsx b/frontend/src/components/NoSpendStreakCard.tsx
+index 738b5cc..7087ab0 100644
+--- a/frontend/src/components/NoSpendStreakCard.tsx
++++ b/frontend/src/components/NoSpendStreakCard.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useState } from 'react'
+ import { getWeekly } from '../api'
++import { FlameIcon } from './icons'
+ import { todayIst } from '../dates'
+ import { noSpendStreak, type DayState, type NoSpendStreak } from '../streak'
+ 
+@@ -41,8 +42,8 @@ export default function NoSpendStreakCard({ reloadKey = 0 }: { reloadKey?: numbe
+   return (
+     <article className="card streak-card" aria-labelledby="streak-title">
+       <div className="streak-top">
+-        <span className="streak-flame" aria-hidden="true">
+-          {days > 0 ? '🔥' : '🌱'}
++        <span className={`streak-flame ${days > 0 ? 'lit' : ''}`} aria-hidden="true">
++          <FlameIcon size={22} />
+         </span>
+         <div>
+           <h2 id="streak-title">{headline}</h2>
+diff --git a/frontend/src/components/icons.tsx b/frontend/src/components/icons.tsx
+index a3a15bc..c38f4ef 100644
+--- a/frontend/src/components/icons.tsx
++++ b/frontend/src/components/icons.tsx
+@@ -320,6 +320,29 @@ const TYPE_FALLBACK: Record<BudgetType, (p: IconProps) => ReactNode> = {
+ 
+ /** Picks an icon from the category's name, falling back to one for its type. */
+ /** The category's own emoji when it has one, otherwise an icon picked from its name or type. */
++
++// ---- states ----
++
++export const FlameIcon = (p: IconProps) => (
++  <Icon {...p}>
++    <path d="M12 3.5c.8 2.8 4.8 4.6 4.8 9.3a4.8 4.8 0 0 1-9.6 0c0-2.3 1.3-3.4 1.9-4.8.9 1.3 1.8 1.8 2.7 1.8-.8-1.9-.5-4.3.2-6.3z" />
++  </Icon>
++)
++
++export const CheckCircleIcon = (p: IconProps) => (
++  <Icon {...p}>
++    <circle cx="12" cy="12" r="8.5" />
++    <path d="m8.2 12.2 2.6 2.6 5-5.3" />
++  </Icon>
++)
++
++export const TagsIcon = (p: IconProps) => (
++  <Icon {...p}>
++    <path d="M4 12.2V5.5A1.5 1.5 0 0 1 5.5 4h6.7l7.5 7.5a1.5 1.5 0 0 1 0 2.1l-6.1 6.1a1.5 1.5 0 0 1-2.1 0z" />
++    <path d="M8.5 8.5h.01" />
++  </Icon>
++)
++
+ export function CategoryIcon({
+   name,
+   type,
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index 51ab4e2..60d8022 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -5829,47 +5829,196 @@ button,
+   }
+ }
+ 
+-/* ---- subscriptions ---- */
++/* ---- subscriptions: the whole width, stats on top, the list with filters, a side column ---- */
+ 
+-.subs-hero .subs-total {
+-  font-size: 2.25rem;
++.subscriptions {
++  display: flex;
++  flex-direction: column;
++  gap: 1.25rem;
++}
++
++.subscriptions .page-head {
++  margin-bottom: 0;
++}
++
++.subs-stats {
++  display: grid;
++  grid-template-columns: repeat(4, minmax(0, 1fr));
++  gap: 1rem;
++}
++
++.subs-stat {
++  display: flex;
++  flex-direction: column;
++  gap: 0.25rem;
++}
++
++.subs-stat .label {
++  font-size: 0.8125rem;
++  font-weight: 600;
++  color: var(--muted);
++}
++
++.subs-stat strong {
++  font-size: 1.625rem;
+   font-weight: 800;
+-  line-height: 1.15;
+-  margin: 0.15rem 0 0.35rem;
++  letter-spacing: -0.02em;
++}
++
++.subs-stat .muted {
++  font-size: 0.8125rem;
++}
++
++.subs-stat.subs-hero {
++  background: var(--hero);
++  color: var(--hero-text);
++}
++
++.subs-stat.subs-hero .label,
++.subs-stat.subs-hero .muted {
++  color: var(--hero-muted);
++}
++
++.subs-layout {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
++  gap: 1rem;
++  align-items: start;
++}
++
++.subs-side {
++  display: flex;
++  flex-direction: column;
++  gap: 1rem;
++}
++
++.subs-controls {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: space-between;
++  align-items: center;
++  gap: 0.75rem;
++  margin-bottom: 0.5rem;
++}
++
++.subs-controls .chip-row {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 0.5rem;
++}
++
++.chip .count {
++  color: var(--muted);
++  font-weight: 500;
++  margin-left: 0.15rem;
++}
++
++.chip[aria-pressed='true'] .count {
++  color: inherit;
++  opacity: 0.75;
++}
++
++.subs-tools {
++  display: flex;
++  gap: 0.5rem;
++  flex-wrap: wrap;
++}
++
++.search-mini {
++  display: flex;
++  align-items: center;
++  gap: 0.4rem;
++  padding: 0 0.75rem;
++  min-height: var(--tap);
++  border-radius: 999px;
++  background: var(--surface-2);
++  color: var(--muted);
++}
++
++.search-mini input {
++  border: 0;
++  background: transparent;
++  min-height: 0;
++  padding: 0;
++  width: 9rem;
++}
++
++.subs-tools select {
++  min-height: var(--tap);
++  border-radius: 999px;
++  width: auto;
+ }
+ 
+ .subs-list {
+   list-style: none;
+-  margin: 0.5rem 0 0;
++  margin: 0;
+   padding: 0;
+ }
+ 
+ .subs-row {
+-  display: flex;
++  display: grid;
++  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(7rem, 1.2fr);
+   align-items: center;
+   gap: 0.75rem;
+-  padding: 0.6rem 0;
++  padding: 0.75rem 0;
+   border-top: 1px solid var(--border);
+ }
+ 
+-.subs-row:first-child {
++.subs-row-head {
+   border-top: 0;
++  padding: 0.25rem 0;
++  font-size: 0.75rem;
++  font-weight: 600;
++  letter-spacing: 0.04em;
++  text-transform: uppercase;
++  color: var(--muted);
++}
++
++.subs-row .end,
++.subs-year {
++  text-align: right;
++}
++
++.subs-row.paused {
++  opacity: 0.65;
+ }
+ 
+ .subs-what {
++  display: flex;
++  align-items: center;
++  gap: 0.75rem;
++  min-width: 0;
++}
++
++.subs-name {
+   display: flex;
+   flex-direction: column;
+-  gap: 0.15rem;
+-  flex: 1;
+   min-width: 0;
+ }
+ 
++.subs-name .muted,
++.subs-next,
++.subs-billing .muted {
++  font-size: 0.875rem;
++}
++
++.subs-year {
++  display: flex;
++  flex-direction: column;
++  align-items: flex-end;
++  gap: 0.35rem;
++}
++
++.subs-year .subs-bar {
++  width: 100%;
++  max-width: 8rem;
++}
++
+ .subs-bar {
+   display: block;
+   height: 4px;
+   border-radius: 2px;
+   background: var(--track);
+-  margin-top: 0.25rem;
+ }
+ 
+ .subs-bar span {
+@@ -5879,17 +6028,142 @@ button,
+   background: var(--want);
+ }
+ 
+-.subs-year {
++.subs-none,
++.subs-foot {
++  margin-top: 0.75rem;
++  font-size: 0.875rem;
++}
++
++.soon-list,
++.bycat-list {
++  list-style: none;
++  margin: 0;
++  padding: 0;
+   display: flex;
+   flex-direction: column;
+-  align-items: flex-end;
+-  font-weight: 700;
+-  white-space: nowrap;
++  gap: 0.75rem;
+ }
+ 
+-.subs-year .muted {
+-  font-weight: 400;
++.soon-list li {
++  display: grid;
++  grid-template-columns: auto minmax(0, 1fr) auto;
++  align-items: center;
++  gap: 0.75rem;
++}
++
++.soon-date {
++  display: inline-flex;
++  align-items: center;
++  gap: 0.35rem;
+   font-size: 0.8125rem;
++  color: var(--muted);
++  white-space: nowrap;
++}
++
++.soon-name {
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.bycat-top {
++  display: flex;
++  justify-content: space-between;
++  gap: 0.5rem;
++  margin-bottom: 0.35rem;
++}
++
++.subs-idea h2 {
++  margin-bottom: 0.4rem;
++}
++
++.subs-idea p {
++  color: var(--text-2);
++}
++
++.subs-empty {
++  display: grid;
++  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
++  gap: 1rem;
++  align-items: stretch;
++}
++
++.subs-steps {
++  list-style: none;
++  margin: 0;
++  display: flex;
++  flex-direction: column;
++  justify-content: center;
++  gap: 1.25rem;
++  counter-reset: step;
++}
++
++.subs-steps li {
++  display: grid;
++  grid-template-columns: 2rem minmax(0, 1fr);
++  column-gap: 0.75rem;
++  counter-increment: step;
++}
++
++.subs-steps li::before {
++  content: counter(step);
++  grid-row: span 2;
++  width: 2rem;
++  height: 2rem;
++  border-radius: 50%;
++  display: grid;
++  place-items: center;
++  font-weight: 700;
++  background: var(--surface-2);
++}
++
++@media (max-width: 1100px) {
++  .subs-stats {
++    grid-template-columns: repeat(2, minmax(0, 1fr));
++  }
++
++  .subs-layout,
++  .subs-empty {
++    grid-template-columns: minmax(0, 1fr);
++  }
++}
++
++@media (max-width: 640px) {
++  .subs-row {
++    grid-template-columns: minmax(0, 1fr) auto;
++    row-gap: 0.25rem;
++  }
++
++  .subs-row-head {
++    display: none;
++  }
++
++  .subs-billing,
++  .subs-next {
++    grid-column: 1;
++    padding-left: 3.25rem;
++  }
++
++  .subs-year {
++    grid-column: 2;
++    grid-row: 1;
++  }
++
++  .subs-billing {
++    grid-row: 2;
++  }
++
++  .subs-next {
++    display: none;
++  }
++
++  .search-mini {
++    flex: 1;
++  }
++
++  .search-mini input {
++    width: 100%;
++  }
+ }
+ 
+ /* A friendly empty page: one picture, one line, one action. */
+@@ -5902,9 +6176,14 @@ button,
+   padding: 2rem 1.25rem;
+ }
+ 
+-.empty-state .empty-emoji {
+-  font-size: 2.5rem;
+-  line-height: 1;
++.empty-state .empty-icon {
++  width: 56px;
++  height: 56px;
++  border-radius: 18px;
++  display: grid;
++  place-items: center;
++  background: var(--surface-2);
++  color: var(--text-2);
+ }
+ 
+ .empty-state p {
+@@ -5924,8 +6203,19 @@ button,
+ }
+ 
+ .streak-flame {
+-  font-size: 1.75rem;
+-  line-height: 1;
++  width: 44px;
++  height: 44px;
++  flex: none;
++  border-radius: 14px;
++  display: grid;
++  place-items: center;
++  background: var(--surface-2);
++  color: var(--muted);
++}
++
++.streak-flame.lit {
++  background: color-mix(in srgb, var(--amber) 18%, transparent);
++  color: #b45309;
+ }
+ 
+ .streak-week {
+@@ -6065,9 +6355,14 @@ button,
+   padding: 2rem 1.5rem 1.5rem;
+ }
+ 
+-.celebrate-emoji {
+-  font-size: 3rem;
+-  line-height: 1;
++.celebrate-icon {
++  width: 72px;
++  height: 72px;
++  border-radius: 50%;
++  display: grid;
++  place-items: center;
++  background: var(--save-soft);
++  color: var(--save-text);
+ }
+ 
+ .celebrate-card button {
+@@ -6192,3 +6487,40 @@ button,
+   color: var(--danger);
+   font-weight: 600;
+ }
++
++/* ---- the eye that hides amounts, on Home's cards ---- */
++
++.hero-label-row {
++  display: flex;
++  align-items: center;
++  gap: 0.25rem;
++}
++
++.hero-eye {
++  display: inline-grid;
++  place-items: center;
++  width: var(--tap);
++  height: var(--tap);
++  margin: -0.75rem 0;
++  border: 0;
++  border-radius: 50%;
++  background: transparent;
++  color: var(--hero-muted);
++  cursor: pointer;
++}
++
++.hero-eye:hover,
++.hero-eye[aria-pressed='true'] {
++  color: var(--hero-text);
++  background: var(--hero-surface);
++}
++
++.today-tools {
++  display: inline-flex;
++  align-items: center;
++  gap: 0.25rem;
++}
++
++.today-tools .icon-plain {
++  margin: -0.6rem -0.5rem -0.6rem 0;
++}
+diff --git a/frontend/src/pages/Dashboard.tsx b/frontend/src/pages/Dashboard.tsx
+index 0dfafdc..209d334 100644
+--- a/frontend/src/pages/Dashboard.tsx
++++ b/frontend/src/pages/Dashboard.tsx
+@@ -25,7 +25,7 @@ import ExpenseRow from '../components/ExpenseRow'
+ import Meter from '../components/Meter'
+ import SalaryCheck from '../components/SalaryCheck'
+ import UpcomingRecurring from '../components/UpcomingRecurring'
+-import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyIcon } from '../components/icons'
++import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyIcon, ReceiptIcon } from '../components/icons'
+ import { alertText, budgetAlerts, categoryAlertText, categoryAlerts } from '../budgetAlerts'
+ import { addDays, formatRange, todayIst } from '../dates'
+ import { donutSlices, firstName, greeting, initial, paceStatus, percentOf } from '../display'
+@@ -170,7 +170,6 @@ export default function Dashboard({ me }: { me: Me }) {
+               <ChevronRightIcon />
+             </button>
+           </div>
+-          <HideAmountsButton className="icon-plain hide-amounts" />
+         </div>
+         {/* Phones: top right, next to the greeting. Wide screens: after the cycle switch. */}
+         <Link to="/settings" className="avatar" aria-label="Settings" title={me.email}>
+@@ -315,7 +314,10 @@ function TodayCard({ report }: { report: CycleReport }) {
+     <article className="card today-card" aria-labelledby="today-title">
+       <div className="card-head">
+         <h2 id="today-title">You can spend today</h2>
+-        <span className={`pill ${status.tone}`}>{status.label}</span>
++        <span className="today-tools">
++          <span className={`pill ${status.tone}`}>{status.label}</span>
++          <HideAmountsButton className="icon-plain" />
++        </span>
+       </div>
+       <p className={`big ${left < 0 ? 'negative' : ''}`}>{formatPaiseShort(perDay)}</p>
+       {left < 0 ? (
+@@ -488,9 +490,13 @@ function BudgetHero({ report, isCurrent }: { report: CycleReport; isCurrent: boo
+     <article className="hero-card" aria-labelledby="hero-title">
+       <div className="top">
+         <div>
+-          <p className="label" id="hero-title">
+-            Pay cycle budget
+-          </p>
++          <div className="hero-label-row">
++            <p className="label" id="hero-title">
++              Pay cycle budget
++            </p>
++            {/* Hide or show every amount, right where they are. */}
++            <HideAmountsButton className="hero-eye" />
++          </div>
+           <p className="amount">{formatPaiseShort(income)}</p>
+           <p className="range">
+             {formatRange(cycle.periodStart, cycle.periodEnd)} • {cycle.needsPct}/{cycle.wantsPct}/{cycle.savingsPct}{' '}
+@@ -841,7 +847,7 @@ function RecentCard({ items, categories }: { items: Expense[] | null; categories
+       {items.length === 0 ? (
+         <EmptyState
+           plain
+-          emoji="🧾"
++          icon={<ReceiptIcon size={26} />}
+           title="Nothing logged yet"
+           action={
+             <Link className="button small" to="/add">
+diff --git a/frontend/src/pages/Expenses.tsx b/frontend/src/pages/Expenses.tsx
+index 8f7a9ec..e987321 100644
+--- a/frontend/src/pages/Expenses.tsx
++++ b/frontend/src/pages/Expenses.tsx
+@@ -15,7 +15,7 @@ import {
+ import AskFifty30 from '../components/AskFifty30'
+ import ExpenseForm from '../components/ExpenseForm'
+ import ExpenseRow from '../components/ExpenseRow'
+-import { CalendarIcon, DownloadIcon, PencilIcon, SearchIcon, TrashIcon } from '../components/icons'
++import { CalendarIcon, DownloadIcon, PencilIcon, ReceiptIcon, SearchIcon, TrashIcon } from '../components/icons'
+ import { formatRange, todayIst } from '../dates'
+ import { dayLabel } from '../display'
+ import { formatPaiseShort } from '../money'
+@@ -421,7 +421,7 @@ export default function Expenses() {
+         (page.items.length === 0 ? (
+           query.categoryId || query.type || query.q ? (
+             <EmptyState
+-              emoji="🔍"
++              icon={<SearchIcon size={26} />}
+               title="Nothing matches these filters"
+               action={
+                 <button
+@@ -440,7 +440,7 @@ export default function Expenses() {
+             </EmptyState>
+           ) : rangeIsCycle ? (
+             <EmptyState
+-              emoji="🧾"
++              icon={<ReceiptIcon size={26} />}
+               title="No expenses this cycle yet"
+               action={
+                 <Link className="button" to="/add">
+@@ -452,7 +452,7 @@ export default function Expenses() {
+             </EmptyState>
+           ) : (
+             <EmptyState
+-              emoji="📅"
++              icon={<CalendarIcon size={26} />}
+               title="No expenses in these dates"
+               action={
+                 <button type="button" className="secondary" onClick={() => updateFilter(cycleRange)}>
+diff --git a/frontend/src/pages/Settings.tsx b/frontend/src/pages/Settings.tsx
+index 309791f..f1fabcc 100644
+--- a/frontend/src/pages/Settings.tsx
++++ b/frontend/src/pages/Settings.tsx
+@@ -616,15 +616,10 @@ function AppearanceSettings() {
+   )
+ }
+ 
+-// Choices kept on this device only: hiding amounts and vibrating on save.
++// Choices kept on this device only. Hiding amounts is the eye on Home's card, where the amounts are.
+ function DeviceSettings() {
+   const prefs = usePrefs()
+-  const rows: { key: 'hideAmounts' | 'vibrate'; label: string; hint: string }[] = [
+-    {
+-      key: 'hideAmounts',
+-      label: 'Hide amounts',
+-      hint: 'Shows ₹•••• instead of every amount, for using Fifty30 in public. The eye button does the same.',
+-    },
++  const rows: { key: 'vibrate'; label: string; hint: string }[] = [
+     {
+       key: 'vibrate',
+       label: 'Vibrate when you add an expense',
+diff --git a/frontend/src/pages/Subscriptions.tsx b/frontend/src/pages/Subscriptions.tsx
+index 3bffad5..5db0602 100644
+--- a/frontend/src/pages/Subscriptions.tsx
++++ b/frontend/src/pages/Subscriptions.tsx
+@@ -2,19 +2,46 @@ import { useEffect, useState } from 'react'
+ import { Link } from 'react-router'
+ import { getCurrentReport, listCategories, listRecurring, type CycleReport, type Frequency } from '../api'
+ import EmptyState from '../components/EmptyState'
+-import { CategoryIcon } from '../components/icons'
++import { CalendarIcon, CategoryIcon, PlusIcon, RepeatIcon, SearchIcon } from '../components/icons'
+ import PageSkeleton from '../components/PageSkeleton'
+-import { formatDate } from '../dates'
++import { addDays, formatDate, todayIst } from '../dates'
+ import { formatPaiseShort } from '../money'
+-import { subscriptions, type Subscription, type Subscriptions as Subs } from '../subscriptions'
++import {
++  byCategory,
++  comingUp,
++  filterCounts,
++  shownSubscriptions,
++  subscriptions,
++  type Subscription,
++  type Subscriptions as Subs,
++  type SubsFilter,
++  type SubsSort,
++} from '../subscriptions'
+ 
+ const EVERY: Record<Frequency, string> = { WEEKLY: 'a week', MONTHLY: 'a month', YEARLY: 'a year' }
++const FILTERS: { value: SubsFilter; label: string }[] = [
++  { value: 'ALL', label: 'All' },
++  { value: 'MONTHLY', label: 'Monthly' },
++  { value: 'YEARLY', label: 'Yearly' },
++  { value: 'WEEKLY', label: 'Weekly' },
++  { value: 'PAUSED', label: 'Paused' },
++]
++const SORTS: { value: SubsSort; label: string }[] = [
++  { value: 'COST', label: 'Costliest first' },
++  { value: 'NEXT', label: 'Due soonest' },
++  { value: 'NAME', label: 'A to Z' },
++]
++// "Coming up" looks this far ahead.
++const AHEAD_DAYS = 30
+ 
+ // Every recurring want with what it costs in a year, so the small monthly ones add up.
+ export default function Subscriptions() {
+   const [data, setData] = useState<Subs | null>(null)
+   const [report, setReport] = useState<CycleReport | null>(null)
+   const [error, setError] = useState<string | null>(null)
++  const [filter, setFilter] = useState<SubsFilter>('ALL')
++  const [sort, setSort] = useState<SubsSort>('COST')
++  const [search, setSearch] = useState('')
+ 
+   useEffect(() => {
+     let cancelled = false
+@@ -40,12 +67,17 @@ export default function Subscriptions() {
+         <h1>Subscriptions</h1>
+         <p className="sub">Recurring wants, like streaming, apps and the gym. Rent, EMIs and SIPs are not counted here.</p>
+       </div>
++      <div className="actions">
++        <Link className="button" to="/recurring">
++          <PlusIcon size={18} /> Add subscription
++        </Link>
++      </div>
+     </div>
+   )
+ 
+   if (!data) {
+     return (
+-      <section className="narrow">
++      <section className="subscriptions">
+         {head}
+         {error ? (
+           <p className="error" role="alert">
+@@ -60,72 +92,206 @@ export default function Subscriptions() {
+ 
+   if (data.active.length === 0 && data.paused.length === 0) {
+     return (
+-      <section className="narrow sections">
++      <section className="subscriptions">
+         {head}
+-        <EmptyState
+-          emoji="📺"
+-          title="No subscriptions yet"
+-          action={
+-            <Link className="button" to="/recurring">
+-              Add a recurring expense
+-            </Link>
+-          }
+-        >
+-          Add a recurring expense in a Wants category, like Netflix every month, and it shows here with its yearly cost.
+-        </EmptyState>
++        <div className="subs-empty">
++          <EmptyState
++            icon={<RepeatIcon size={26} />}
++            title="No subscriptions yet"
++            action={
++              <Link className="button" to="/recurring">
++                Add a recurring expense
++              </Link>
++            }
++          >
++            Add a recurring expense in a Wants category, like Netflix every month, and it shows here with its yearly
++            cost.
++          </EmptyState>
++          <ol className="card subs-steps" aria-label="How it works">
++            <li>
++              <strong>Add it once</strong>
++              <span className="muted">In Recurring, with its amount and how often it's paid.</span>
++            </li>
++            <li>
++              <strong>See the year</strong>
++              <span className="muted">Small monthly amounts add up. Here they're shown for a whole year.</span>
++            </li>
++            <li>
++              <strong>Keep or cut</strong>
++              <span className="muted">Pause one you're not using; it stops counting straight away.</span>
++            </li>
++          </ol>
++        </div>
+       </section>
+     )
+   }
+ 
++  const today = todayIst()
+   const plan = report?.cycle.wantsPaise ?? 0
+   const share = plan > 0 ? Math.round((data.monthlyPaise * 100) / plan) : null
+-  const biggest = data.active[0]
++  const next = comingUp(data, today, addDays(today, 365))[0]
++  const soon = comingUp(data, today, addDays(today, AHEAD_DAYS))
++  const soonTotal = soon.reduce((t, s) => t + s.item.amountPaise, 0)
++  const groups = byCategory(data)
++  const counts = filterCounts(data)
++  const rows = shownSubscriptions(data, filter, sort, search)
++  const max = data.active[0]?.yearlyPaise ?? 0
+ 
+   return (
+-    <section className="narrow sections subscriptions">
++    <section className="subscriptions">
+       {head}
+-      <div className="card subs-hero">
+-        <p className="muted">You pay for these each year</p>
+-        <p className="subs-total num">{formatPaiseShort(data.yearlyPaise)}</p>
+-        <p>
+-          About <span className="num">{formatPaiseShort(data.monthlyPaise)}</span> a month
+-          {share != null && share > 0 && <>, {share}% of your Wants plan</>}.
+-          {biggest && data.active.length > 1 && (
+-            <>
+-              {' '}
+-              The biggest is {biggest.item.description} at{' '}
+-              <span className="num">{formatPaiseShort(biggest.yearlyPaise)}</span> a year.
+-            </>
+-          )}
+-        </p>
+-      </div>
+ 
+-      {data.active.length > 0 && (
+-        <div className="card">
+-          <h2>Running</h2>
+-          <ul className="subs-list" aria-label="Running subscriptions">
+-            {data.active.map((s) => (
+-              <SubscriptionRow key={s.item.id} s={s} max={biggest.yearlyPaise} />
+-            ))}
+-          </ul>
++      <div className="subs-stats">
++        <div className="card subs-stat subs-hero">
++          <span className="label">Per year</span>
++          <strong className="num">{formatPaiseShort(data.yearlyPaise)}</strong>
++          <span className="muted">
++            {data.active.length} running{data.paused.length ? `, ${data.paused.length} paused` : ''}
++          </span>
+         </div>
+-      )}
+-
+-      {data.paused.length > 0 && (
+-        <div className="card">
+-          <h2>Paused</h2>
+-          <p className="hint">Not counted in the total.</p>
+-          <ul className="subs-list" aria-label="Paused subscriptions">
+-            {data.paused.map((s) => (
+-              <SubscriptionRow key={s.item.id} s={s} max={0} />
+-            ))}
+-          </ul>
++        <div className="card subs-stat">
++          <span className="label">Per month</span>
++          <strong className="num">{formatPaiseShort(data.monthlyPaise)}</strong>
++          <span className="muted">A twelfth of the year</span>
++        </div>
++        <div className="card subs-stat">
++          <span className="label">Of your Wants plan</span>
++          <strong className="num">{share === null ? '–' : `${share}%`}</strong>
++          <span className="muted">{plan > 0 ? `Plan ${formatPaiseShort(plan)} a cycle` : 'Each month'}</span>
+         </div>
+-      )}
++        <div className="card subs-stat">
++          <span className="label">Next payment</span>
++          <strong className="num">{next ? formatPaiseShort(next.item.amountPaise) : '–'}</strong>
++          <span className="muted">{next ? `${next.item.description}, ${formatDate(next.item.nextDueDate)}` : 'None due'}</span>
++        </div>
++      </div>
++
++      <div className="subs-layout">
++        <article className="card subs-main" aria-labelledby="subs-list-title">
++          <div className="card-head">
++            <h2 id="subs-list-title">Every subscription</h2>
++          </div>
++          <div className="subs-controls">
++            <div className="chip-row" role="group" aria-label="Show">
++              {FILTERS.map((f) => (
++                <button
++                  key={f.value}
++                  type="button"
++                  className={`chip ${filter === f.value ? 'selected' : ''}`}
++                  aria-pressed={filter === f.value}
++                  onClick={() => setFilter(f.value)}
++                >
++                  {f.label} <span className="count">{counts[f.value]}</span>
++                </button>
++              ))}
++            </div>
++            <div className="subs-tools">
++              <label className="search-mini">
++                <SearchIcon size={16} />
++                <input
++                  type="search"
++                  aria-label="Search subscriptions"
++                  placeholder="Search"
++                  value={search}
++                  onChange={(e) => setSearch(e.target.value)}
++                />
++              </label>
++              <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as SubsSort)}>
++                {SORTS.map((s) => (
++                  <option key={s.value} value={s.value}>
++                    {s.label}
++                  </option>
++                ))}
++              </select>
++            </div>
++          </div>
++
++          {rows.length === 0 ? (
++            <p className="muted subs-none">Nothing matches. Try another filter or word.</p>
++          ) : (
++            <ul className="subs-list" aria-label="Subscriptions">
++              <li className="subs-row subs-row-head" aria-hidden="true">
++                <span>Name</span>
++                <span>Billing</span>
++                <span>Next</span>
++                <span className="end">Per year</span>
++              </li>
++              {rows.map((s) => (
++                <SubscriptionRow key={s.item.id} s={s} max={max} />
++              ))}
++            </ul>
++          )}
++          <p className="muted subs-foot">
++            To change, pause or stop one, go to <Link to="/recurring">Recurring expenses</Link>.
++          </p>
++        </article>
+ 
+-      <p className="muted">
+-        To change, pause or stop one, go to <Link to="/recurring">Recurring expenses</Link>.
+-      </p>
++        <aside className="subs-side">
++          <article className="card" aria-labelledby="soon-title">
++            <div className="card-head">
++              <div>
++                <h2 id="soon-title">Coming up</h2>
++                <p>Next {AHEAD_DAYS} days</p>
++              </div>
++              {soon.length > 0 && <span className="num">{formatPaiseShort(soonTotal)}</span>}
++            </div>
++            {soon.length === 0 ? (
++              <p className="muted">Nothing due in the next {AHEAD_DAYS} days.</p>
++            ) : (
++              <ul className="soon-list">
++                {soon.map((s) => (
++                  <li key={s.item.id}>
++                    <span className="soon-date">
++                      <CalendarIcon size={16} />
++                      {formatDate(s.item.nextDueDate)}
++                    </span>
++                    <span className="soon-name">{s.item.description}</span>
++                    <strong className="num">{formatPaiseShort(s.item.amountPaise)}</strong>
++                  </li>
++                ))}
++              </ul>
++            )}
++          </article>
++
++          {groups.length > 0 && (
++            <article className="card" aria-labelledby="bycat-title">
++              <div className="card-head">
++                <div>
++                  <h2 id="bycat-title">By category</h2>
++                  <p>What each costs in a year</p>
++                </div>
++              </div>
++              <ul className="bycat-list">
++                {groups.map((g) => (
++                  <li key={g.name}>
++                    <div className="bycat-top">
++                      <span>
++                        {g.name} <small className="muted">· {g.count}</small>
++                      </span>
++                      <strong className="num">{formatPaiseShort(g.yearlyPaise)}</strong>
++                    </div>
++                    <span className="subs-bar" aria-hidden="true">
++                      <span style={{ width: `${Math.max(4, Math.round((g.yearlyPaise * 100) / data.yearlyPaise))}%` }} />
++                    </span>
++                  </li>
++                ))}
++              </ul>
++            </article>
++          )}
++
++          {data.active.length > 1 && (
++            <article className="card subs-idea" aria-labelledby="idea-title">
++              <h2 id="idea-title">If you cut the biggest</h2>
++              <p>
++                Stopping {data.active[0].item.description} keeps{' '}
++                <strong className="num">{formatPaiseShort(data.active[0].yearlyPaise)}</strong> a year, about{' '}
++                <span className="num">{formatPaiseShort(Math.round(data.active[0].yearlyPaise / 1200) * 100)}</span> a
++                month.
++              </p>
++            </article>
++          )}
++        </aside>
++      </div>
+     </section>
+   )
+ }
+@@ -133,26 +299,31 @@ export default function Subscriptions() {
+ function SubscriptionRow({ s, max }: { s: Subscription; max: number }) {
+   const { item, category } = s
+   return (
+-    <li className="subs-row">
+-      <span className="badge-icon">
+-        <CategoryIcon name={category?.name ?? ''} type="WANT" emoji={category?.emoji} size={18} />
+-      </span>
++    <li className={`subs-row ${item.paused ? 'paused' : ''}`}>
+       <span className="subs-what">
+-        <span className="category-name">{item.description}</span>
+-        <span className="muted">
+-          <span className="num">{formatPaiseShort(item.amountPaise)}</span> {EVERY[item.frequency]}
+-          {item.paused ? '' : ` · next ${formatDate(item.nextDueDate)}`}
++        <span className="badge-icon small want">
++          <CategoryIcon name={category?.name ?? ''} type="WANT" emoji={category?.emoji} size={18} />
+         </span>
+-        {max > 0 && (
++        <span className="subs-name">
++          <span className="category-name">{item.description}</span>
++          <span className="muted">
++            {category?.name ?? 'Other'}
++            {item.paused ? ' · paused' : ''}
++          </span>
++        </span>
++      </span>
++      <span className="subs-billing">
++        <span className="num">{formatPaiseShort(item.amountPaise)}</span> <span className="muted">{EVERY[item.frequency]}</span>
++      </span>
++      <span className="subs-next muted">{item.paused ? 'Paused' : formatDate(item.nextDueDate)}</span>
++      <span className="subs-year">
++        <strong className="num">{item.paused ? '–' : formatPaiseShort(s.yearlyPaise)}</strong>
++        {!item.paused && max > 0 && (
+           <span className="subs-bar" aria-hidden="true">
+             <span style={{ width: `${Math.max(4, Math.round((s.yearlyPaise * 100) / max))}%` }} />
+           </span>
+         )}
+       </span>
+-      <span className="subs-year">
+-        <span className="num">{formatPaiseShort(s.yearlyPaise)}</span>
+-        <span className="muted">a year</span>
+-      </span>
+     </li>
+   )
+ }
+diff --git a/frontend/src/subscriptions.test.ts b/frontend/src/subscriptions.test.ts
+index ee211fd..e7f1985 100644
+--- a/frontend/src/subscriptions.test.ts
++++ b/frontend/src/subscriptions.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from 'vitest'
+ import type { Category, RecurringExpense } from './api'
+-import { subscriptions } from './subscriptions'
++import { byCategory, comingUp, filterCounts, shownSubscriptions, subscriptions } from './subscriptions'
+ 
+ const cats: Category[] = [
+   { id: 'fun', name: 'Entertainment', type: 'WANT', archived: false },
+@@ -46,3 +46,52 @@ describe('subscriptions', () => {
+     expect(s.monthlyPaise).toBe(164100)
+   })
+ })
++
++describe('filters, sorting and summaries', () => {
++  const cats: Category[] = [
++    { id: 'fun', name: 'Entertainment', type: 'WANT', archived: false },
++    { id: 'fit', name: 'Fitness', type: 'WANT', archived: false },
++  ]
++  const make = (id: string, cat: string, amount: number, f: RecurringExpense['frequency'], next: string, paused = false) =>
++    ({
++      id,
++      categoryId: cat,
++      type: null,
++      amountPaise: amount,
++      description: id,
++      nextDueDate: next,
++      paused,
++      due: false,
++      frequency: f,
++      dayOfMonth: 5,
++      dayOfWeek: null,
++      monthOfYear: null,
++    }) as RecurringExpense
++  const data = subscriptions(
++    [
++      make('Netflix', 'fun', 64900, 'MONTHLY', '2027-01-05'),
++      make('Prime', 'fun', 149900, 'YEARLY', '2027-03-01'),
++      make('Yoga', 'fit', 30000, 'WEEKLY', '2026-12-27'),
++      make('Gym', 'fit', 150000, 'MONTHLY', '2027-01-01', true),
++    ],
++    cats,
++  )
++
++  it('filters by how often, searches names and categories, and sorts', () => {
++    const names = (rows: ReturnType<typeof shownSubscriptions>) => rows.map((r) => r.item.description)
++    expect(names(shownSubscriptions(data, 'ALL', 'COST', ''))).toEqual(['Yoga', 'Netflix', 'Prime', 'Gym'])
++    expect(names(shownSubscriptions(data, 'MONTHLY', 'COST', ''))).toEqual(['Netflix'])
++    expect(names(shownSubscriptions(data, 'PAUSED', 'COST', ''))).toEqual(['Gym'])
++    expect(names(shownSubscriptions(data, 'ALL', 'NEXT', ''))).toEqual(['Yoga', 'Netflix', 'Prime', 'Gym'])
++    expect(names(shownSubscriptions(data, 'ALL', 'NAME', 'fit'))).toEqual(['Yoga', 'Gym'])
++    expect(filterCounts(data)).toEqual({ ALL: 4, WEEKLY: 1, MONTHLY: 1, YEARLY: 1, PAUSED: 1 })
++  })
++
++  it('lists what is coming up and the cost by category', () => {
++    expect(comingUp(data, '2026-12-25', '2027-01-24').map((s) => s.item.description)).toEqual(['Yoga', 'Netflix'])
++    expect(byCategory(data)).toEqual([
++      { name: 'Fitness', yearlyPaise: 1560000, count: 1 },
++      { name: 'Entertainment', yearlyPaise: 928700, count: 2 },
++    ])
++  })
++})
+diff --git a/frontend/src/subscriptions.ts b/frontend/src/subscriptions.ts
+index 037b1b6..7a83eaa 100644
+--- a/frontend/src/subscriptions.ts
++++ b/frontend/src/subscriptions.ts
+@@ -32,3 +32,59 @@ export function subscriptions(items: RecurringExpense[], categories: Category[])
+   const yearlyPaise = active.reduce((t, s) => t + s.yearlyPaise, 0)
+   return { active, paused: wants.filter((s) => s.item.paused), yearlyPaise, monthlyPaise: Math.round(yearlyPaise / 1200) * 100 }
+ }
++
++export type SubsFilter = 'ALL' | 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'PAUSED'
++export type SubsSort = 'COST' | 'NEXT' | 'NAME'
++
++/** The rows a filter, a search and a sort leave, from all of them (paused ones only under PAUSED or ALL). */
++export function shownSubscriptions(data: Subscriptions, filter: SubsFilter, sort: SubsSort, search: string): Subscription[] {
++  const words = search.trim().toLowerCase()
++  const pool = filter === 'PAUSED' ? data.paused : filter === 'ALL' ? [...data.active, ...data.paused] : data.active
++  const rows = pool.filter(
++    (s) =>
++      (filter === 'ALL' || filter === 'PAUSED' || s.item.frequency === filter) &&
++      (!words ||
++        s.item.description.toLowerCase().includes(words) ||
++        (s.category?.name.toLowerCase().includes(words) ?? false)),
++  )
++  const byName = (a: Subscription, b: Subscription) => a.item.description.localeCompare(b.item.description)
++  return [...rows].sort((a, b) => {
++    // Paused ones always after running ones.
++    if (a.item.paused !== b.item.paused) return a.item.paused ? 1 : -1
++    if (sort === 'NEXT') return a.item.nextDueDate.localeCompare(b.item.nextDueDate) || byName(a, b)
++    if (sort === 'NAME') return byName(a, b)
++    return b.yearlyPaise - a.yearlyPaise || byName(a, b)
++  })
++}
++
++/** How many each filter would show, for the chips. */
++export function filterCounts(data: Subscriptions): Record<SubsFilter, number> {
++  const count = (f: string) => data.active.filter((s) => s.item.frequency === f).length
++  return {
++    ALL: data.active.length + data.paused.length,
++    WEEKLY: count('WEEKLY'),
++    MONTHLY: count('MONTHLY'),
++    YEARLY: count('YEARLY'),
++    PAUSED: data.paused.length,
++  }
++}
++
++/** Running ones due within `days` days from today, soonest first. */
++export function comingUp(data: Subscriptions, today: string, until: string): Subscription[] {
++  return data.active
++    .filter((s) => s.item.nextDueDate >= today && s.item.nextDueDate <= until)
++    .sort((a, b) => a.item.nextDueDate.localeCompare(b.item.nextDueDate))
++}
++
++/** Yearly cost by category, biggest first. */
++export function byCategory(data: Subscriptions): { name: string; yearlyPaise: number; count: number }[] {
++  const totals = new Map<string, { name: string; yearlyPaise: number; count: number }>()
++  for (const s of data.active) {
++    const name = s.category?.name ?? 'Other'
++    const row = totals.get(name) ?? { name, yearlyPaise: 0, count: 0 }
++    row.yearlyPaise += s.yearlyPaise
++    row.count += 1
++    totals.set(name, row)
++  }
++  return [...totals.values()].sort((a, b) => b.yearlyPaise - a.yearlyPaise)
++}
+diff --git a/mobile/lib/core/subscriptions.dart b/mobile/lib/core/subscriptions.dart
+index ddd4d48..da9b971 100644
+--- a/mobile/lib/core/subscriptions.dart
++++ b/mobile/lib/core/subscriptions.dart
+@@ -43,3 +43,73 @@ Subscriptions subscriptions(List<RecurringExpense> items, List<Category> categor
+   final yearly = active.fold(0, (t, s) => t + s.yearlyPaise);
+   return Subscriptions(active, [for (final s in wants) if (s.item.paused) s], yearly, (yearly / 1200).round() * 100);
+ }
++
++/// The website's SubsFilter: everything, one frequency, or the paused ones.
++enum SubsFilter { all, monthly, yearly, weekly, paused }
++
++enum SubsSort { cost, next, name }
++
++/// The rows a filter, a search and a sort leave; paused ones always after running ones.
++List<Subscription> shownSubscriptions(Subscriptions data, SubsFilter filter, SubsSort sort, String search) {
++  final words = search.trim().toLowerCase();
++  final pool = switch (filter) {
++    SubsFilter.paused => data.paused,
++    SubsFilter.all => [...data.active, ...data.paused],
++    _ => data.active,
++  };
++  final frequency = switch (filter) {
++    SubsFilter.monthly => Frequency.monthly,
++    SubsFilter.yearly => Frequency.yearly,
++    SubsFilter.weekly => Frequency.weekly,
++    _ => null,
++  };
++  final rows = [
++    for (final s in pool)
++      if ((frequency == null || s.item.schedule.frequency == frequency) &&
++          (words.isEmpty ||
++              s.item.description.toLowerCase().contains(words) ||
++              (s.category?.name.toLowerCase().contains(words) ?? false)))
++        s,
++  ];
++  int byName(Subscription a, Subscription b) => a.item.description.compareTo(b.item.description);
++  rows.sort((a, b) {
++    if (a.item.paused != b.item.paused) return a.item.paused ? 1 : -1;
++    return switch (sort) {
++      SubsSort.next => a.item.nextDueDate.compareTo(b.item.nextDueDate) != 0
++          ? a.item.nextDueDate.compareTo(b.item.nextDueDate)
++          : byName(a, b),
++      SubsSort.name => byName(a, b),
++      SubsSort.cost => b.yearlyPaise != a.yearlyPaise ? b.yearlyPaise - a.yearlyPaise : byName(a, b),
++    };
++  });
++  return rows;
++}
++
++/// How many each filter would show, for the chips.
++Map<SubsFilter, int> filterCounts(Subscriptions data) {
++  int count(Frequency f) => data.active.where((s) => s.item.schedule.frequency == f).length;
++  return {
++    SubsFilter.all: data.active.length + data.paused.length,
++    SubsFilter.monthly: count(Frequency.monthly),
++    SubsFilter.yearly: count(Frequency.yearly),
++    SubsFilter.weekly: count(Frequency.weekly),
++    SubsFilter.paused: data.paused.length,
++  };
++}
++
++/// Running ones due from [today] to [until], soonest first.
++List<Subscription> comingUp(Subscriptions data, String today, String until) => [
++      for (final s in data.active)
++        if (s.item.nextDueDate.compareTo(today) >= 0 && s.item.nextDueDate.compareTo(until) <= 0) s,
++    ]..sort((a, b) => a.item.nextDueDate.compareTo(b.item.nextDueDate));
++
++/// Yearly cost by category, biggest first.
++List<({String name, int yearlyPaise, int count})> byCategory(Subscriptions data) {
++  final totals = <String, ({String name, int yearlyPaise, int count})>{};
++  for (final s in data.active) {
++    final name = s.category?.name ?? 'Other';
++    final row = totals[name] ?? (name: name, yearlyPaise: 0, count: 0);
++    totals[name] = (name: name, yearlyPaise: row.yearlyPaise + s.yearlyPaise, count: row.count + 1);
++  }
++  return totals.values.toList()..sort((a, b) => b.yearlyPaise - a.yearlyPaise);
++}
+diff --git a/mobile/lib/features/dashboard/dashboard_screen.dart b/mobile/lib/features/dashboard/dashboard_screen.dart
+index 2a3e8ad..2f2d0b6 100644
+--- a/mobile/lib/features/dashboard/dashboard_screen.dart
++++ b/mobile/lib/features/dashboard/dashboard_screen.dart
+@@ -50,15 +50,8 @@ class DashboardScreen extends ConsumerWidget {
+           physics: const AlwaysScrollableScrollPhysics(),
+           padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+           children: [
+-            Row(
+-              children: [
+-                Expanded(
+-                  child: Text(name == null ? greeting() : '${greeting()}, $name',
+-                      style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+-                ),
+-                const HideAmountsButton(),
+-              ],
+-            ),
++            Text(name == null ? greeting() : '${greeting()}, $name',
++                style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+             if (report.value case final r?)
+               Padding(
+                 padding: const EdgeInsets.only(top: 4),
+@@ -174,6 +167,8 @@ class _TodayCard extends StatelessWidget {
+             children: [
+               Expanded(child: Text('You can spend today', style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+               Pill(status.label, background: pillBg, foreground: pillFg),
++              // Hide or show every amount, right where they are.
++              const HideAmountsButton(),
+             ],
+           ),
+           const SizedBox(height: 8),
+diff --git a/mobile/lib/features/expenses/expenses_screen.dart b/mobile/lib/features/expenses/expenses_screen.dart
+index 2bc6a85..b597a36 100644
+--- a/mobile/lib/features/expenses/expenses_screen.dart
++++ b/mobile/lib/features/expenses/expenses_screen.dart
+@@ -375,7 +375,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+         padding: const EdgeInsets.only(top: 16),
+         child: filtered
+             ? EmptyState(
+-                emoji: '🔍',
++                icon: Icons.search,
+                 title: 'Nothing matches these filters',
+                 body: 'Try another category or word, or clear the filters to see everything in these dates.',
+                 action: 'Clear filters',
+@@ -385,7 +385,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+                 },
+               )
+             : EmptyState(
+-                emoji: '🧾',
++                icon: Icons.receipt_long_outlined,
+                 title: 'No expenses here yet',
+                 body: 'Log what you spend and Fifty30 shows where it goes and what you can still spend.',
+                 action: 'Add expense',
+diff --git a/mobile/lib/features/goals/goals_screen.dart b/mobile/lib/features/goals/goals_screen.dart
+index 0df1aa3..deb4920 100644
+--- a/mobile/lib/features/goals/goals_screen.dart
++++ b/mobile/lib/features/goals/goals_screen.dart
+@@ -58,7 +58,7 @@ class GoalsScreen extends ConsumerWidget {
+               children: [
+                 if (data.goals.isEmpty)
+                   EmptyState(
+-                    emoji: '🎯',
++                    icon: Icons.savings_outlined,
+                     title: 'No saving goals yet',
+                     body: 'Saving up for a trip, a phone or an emergency fund? Add a goal with the amount and the '
+                         'date, and Fifty30 works out how much to put aside each pay cycle.',
+diff --git a/mobile/lib/features/recurring/recurring_screen.dart b/mobile/lib/features/recurring/recurring_screen.dart
+index b3fbcf7..575f66b 100644
+--- a/mobile/lib/features/recurring/recurring_screen.dart
++++ b/mobile/lib/features/recurring/recurring_screen.dart
+@@ -68,7 +68,7 @@ class RecurringScreen extends ConsumerWidget {
+                 if (categories.isNotEmpty) RecurringSuggestions(categories: categories),
+                 if (items.isEmpty)
+                   EmptyState(
+-                    emoji: '🔁',
++                    icon: Icons.event_repeat_outlined,
+                     title: 'No recurring payments yet',
+                     body: 'Add rent, SIPs, EMIs, subscriptions or a weekly payment. When one is due, Home asks you '
+                         'to add it (with the amount you actually paid) or skip it. Nothing is logged without a tap.',
+diff --git a/mobile/lib/features/recurring/subscriptions_screen.dart b/mobile/lib/features/recurring/subscriptions_screen.dart
+index 8e0e895..1cebe04 100644
+--- a/mobile/lib/features/recurring/subscriptions_screen.dart
++++ b/mobile/lib/features/recurring/subscriptions_screen.dart
+@@ -16,12 +16,37 @@ import '../../widgets/type_style.dart';
+ 
+ const _every = {Frequency.weekly: 'a week', Frequency.monthly: 'a month', Frequency.yearly: 'a year'};
+ 
+-/// Every recurring want with what it costs in a year, so the small monthly ones add up.
+-class SubscriptionsScreen extends ConsumerWidget {
++/// Every recurring want with what it costs in a year, so the small monthly ones add up: totals,
++/// filters, what's coming up and the cost by category, like the website.
++class SubscriptionsScreen extends ConsumerStatefulWidget {
+   const SubscriptionsScreen({super.key});
+ 
+   @override
+-  Widget build(BuildContext context, WidgetRef ref) {
++  ConsumerState<SubscriptionsScreen> createState() => _SubscriptionsScreenState();
++}
++
++const _filterLabels = {
++  SubsFilter.all: 'All',
++  SubsFilter.monthly: 'Monthly',
++  SubsFilter.yearly: 'Yearly',
++  SubsFilter.weekly: 'Weekly',
++  SubsFilter.paused: 'Paused',
++};
++const _sortLabels = {SubsSort.cost: 'Costliest first', SubsSort.next: 'Due soonest', SubsSort.name: 'A to Z'};
++
++class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
++  SubsFilter _filter = SubsFilter.all;
++  SubsSort _sort = SubsSort.cost;
++  final _search = TextEditingController();
++
++  @override
++  void dispose() {
++    _search.dispose();
++    super.dispose();
++  }
++
++  @override
++  Widget build(BuildContext context) {
+     final p = Palette.of(context);
+     final recurring = ref.watch(recurringProvider);
+     final categories = ref.watch(allCategoriesProvider).value ?? const <Category>[];
+@@ -53,7 +78,7 @@ class SubscriptionsScreen extends ConsumerWidget {
+                     intro,
+                     const SizedBox(height: 16),
+                     EmptyState(
+-                      emoji: '📺',
++                      icon: Icons.event_repeat_outlined,
+                       title: 'No subscriptions yet',
+                       body: 'Add a recurring expense in a Wants category, like Netflix every month, and it shows '
+                           'here with its yearly cost.',
+@@ -63,39 +88,172 @@ class SubscriptionsScreen extends ConsumerWidget {
+                   ],
+                 );
+               }
++              final today = todayIst();
+               final share = plan > 0 ? (s.monthlyPaise * 100 / plan).round() : 0;
+-              final biggest = s.active.isEmpty ? null : s.active.first;
++              final next = comingUp(s, today, addDays(today, 365)).firstOrNull;
++              final soon = comingUp(s, today, addDays(today, 30));
++              final groups = byCategory(s);
++              final counts = filterCounts(s);
++              final rows = shownSubscriptions(s, _filter, _sort, _search.text);
++              final max = s.active.isEmpty ? 0 : s.active.first.yearlyPaise;
+               return ListView(
+                 physics: const AlwaysScrollableScrollPhysics(),
+                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                 children: [
+                   intro,
+                   const SizedBox(height: 16),
+-                  AppCard(
++                  // The year, dark like Home's top card, with the month, plan share and next payment.
++                  Container(
++                    padding: const EdgeInsets.all(20),
++                    decoration: BoxDecoration(color: p.hero, borderRadius: BorderRadius.circular(20)),
+                     child: Column(
+                       crossAxisAlignment: CrossAxisAlignment.start,
+                       children: [
+-                        Text('You pay for these each year', style: TextStyle(color: p.muted)),
+-                        const SizedBox(height: 2),
++                        Text('You pay for these each year', style: TextStyle(color: p.heroMuted)),
++                        const SizedBox(height: 4),
+                         Text(formatPaiseShort(s.yearlyPaise),
+-                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+-                        const SizedBox(height: 6),
+-                        Text(
+-                          'About ${formatPaiseShort(s.monthlyPaise)} a month'
+-                          '${share > 0 ? ', $share% of your Wants plan' : ''}.'
+-                          '${biggest != null && s.active.length > 1 ? ' The biggest is ${biggest.item.description} at '
+-                              '${formatPaiseShort(biggest.yearlyPaise)} a year.' : ''}',
++                            style: Theme.of(context)
++                                .textTheme
++                                .headlineMedium
++                                ?.copyWith(fontWeight: FontWeight.w800, color: p.heroText)),
++                        const SizedBox(height: 14),
++                        Wrap(
++                          spacing: 24,
++                          runSpacing: 12,
++                          children: [
++                            _HeroFigure(label: 'Per month', value: formatPaiseShort(s.monthlyPaise)),
++                            if (share > 0) _HeroFigure(label: 'Of your Wants plan', value: '$share%'),
++                            if (next != null)
++                              _HeroFigure(
++                                label: 'Next: ${next.item.description}',
++                                value: '${formatPaiseShort(next.item.amountPaise)} · ${formatDate(next.item.nextDueDate)}',
++                              ),
++                          ],
+                         ),
+                       ],
+                     ),
+                   ),
+-                  if (s.active.isNotEmpty) ...[
++                  const SizedBox(height: 16),
++                  SingleChildScrollView(
++                    scrollDirection: Axis.horizontal,
++                    child: Row(
++                      children: [
++                        for (final f in SubsFilter.values)
++                          Padding(
++                            padding: const EdgeInsets.only(right: 8),
++                            child: ChoiceChip(
++                              label: Text('${_filterLabels[f]} ${counts[f]}'),
++                              selected: _filter == f,
++                              showCheckmark: false,
++                              onSelected: (_) => setState(() => _filter = f),
++                            ),
++                          ),
++                      ],
++                    ),
++                  ),
++                  const SizedBox(height: 10),
++                  Row(
++                    children: [
++                      Expanded(
++                        child: TextField(
++                          controller: _search,
++                          decoration: fieldDecoration(context, 'Search').copyWith(prefixIcon: const Icon(Icons.search)),
++                          onChanged: (_) => setState(() {}),
++                        ),
++                      ),
++                      const SizedBox(width: 8),
++                      PopupMenuButton<SubsSort>(
++                        tooltip: 'Sort',
++                        initialValue: _sort,
++                        onSelected: (v) => setState(() => _sort = v),
++                        itemBuilder: (context) => [
++                          for (final v in SubsSort.values) PopupMenuItem(value: v, child: Text(_sortLabels[v]!)),
++                        ],
++                        child: Container(
++                          constraints: const BoxConstraints(minHeight: 48),
++                          padding: const EdgeInsets.symmetric(horizontal: 12),
++                          decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
++                          child: Row(mainAxisSize: MainAxisSize.min, children: [
++                            const Icon(Icons.sort, size: 18),
++                            const SizedBox(width: 6),
++                            Text(_sortLabels[_sort]!),
++                          ]),
++                        ),
++                      ),
++                    ],
++                  ),
++                  const SizedBox(height: 12),
++                  if (rows.isEmpty)
++                    Text('Nothing matches. Try another filter or word.', style: TextStyle(color: p.muted))
++                  else
++                    _Group(title: 'Every subscription', rows: rows, max: max),
++                  if (soon.isNotEmpty) ...[
++                    const SizedBox(height: 12),
++                    AppCard(
++                      child: Column(
++                        crossAxisAlignment: CrossAxisAlignment.stretch,
++                        children: [
++                          CardHeader(
++                            title: 'Coming up',
++                            subtitle: 'Next 30 days',
++                            trailing: Text(formatPaiseShort(soon.fold(0, (t, x) => t + x.item.amountPaise)),
++                                style: const TextStyle(fontWeight: FontWeight.w700)),
++                          ),
++                          for (final x in soon)
++                            Padding(
++                              padding: const EdgeInsets.symmetric(vertical: 6),
++                              child: Row(children: [
++                                SizedBox(
++                                  width: 92,
++                                  child: Text(formatDate(x.item.nextDueDate), style: TextStyle(color: p.muted, fontSize: 13)),
++                                ),
++                                Expanded(child: Text(x.item.description, overflow: TextOverflow.ellipsis)),
++                                const SizedBox(width: 8),
++                                Text(formatPaiseShort(x.item.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
++                              ]),
++                            ),
++                        ],
++                      ),
++                    ),
++                  ],
++                  if (groups.length > 1) ...[
+                     const SizedBox(height: 12),
+-                    _Group(title: 'Running', rows: s.active, max: biggest!.yearlyPaise),
++                    AppCard(
++                      child: Column(
++                        crossAxisAlignment: CrossAxisAlignment.stretch,
++                        children: [
++                          const CardHeader(title: 'By category', subtitle: 'What each costs in a year'),
++                          for (final g in groups)
++                            Padding(
++                              padding: const EdgeInsets.only(bottom: 10),
++                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
++                                Row(children: [
++                                  Expanded(child: Text('${g.name} · ${g.count}')),
++                                  Text(formatPaiseShort(g.yearlyPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
++                                ]),
++                                const SizedBox(height: 4),
++                                Meter(height: 4, parts: [
++                                  (share: s.yearlyPaise > 0 ? g.yearlyPaise / s.yearlyPaise : 0.0, color: p.want),
++                                ]),
++                              ]),
++                            ),
++                        ],
++                      ),
++                    ),
+                   ],
+-                  if (s.paused.isNotEmpty) ...[
++                  if (s.active.length > 1) ...[
+                     const SizedBox(height: 12),
+-                    _Group(title: 'Paused', hint: 'Not counted in the total.', rows: s.paused, max: 0),
++                    AppCard(
++                      child: Column(
++                        crossAxisAlignment: CrossAxisAlignment.stretch,
++                        children: [
++                          const CardHeader(title: 'If you cut the biggest', bottomGap: 4),
++                          Text('Stopping ${s.active.first.item.description} keeps '
++                              '${formatPaiseShort(s.active.first.yearlyPaise)} a year, about '
++                              '${formatPaiseShort((s.active.first.yearlyPaise / 1200).round() * 100)} a month.'),
++                        ],
++                      ),
++                    ),
+                   ],
+                   const SizedBox(height: 12),
+                   TextButton(
+@@ -112,6 +270,26 @@ class SubscriptionsScreen extends ConsumerWidget {
+   }
+ }
+ 
++class _HeroFigure extends StatelessWidget {
++  const _HeroFigure({required this.label, required this.value});
++
++  final String label;
++  final String value;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      mainAxisSize: MainAxisSize.min,
++      children: [
++        Text(label, style: TextStyle(color: p.heroMuted, fontSize: 12)),
++        Text(value, style: TextStyle(color: p.heroText, fontWeight: FontWeight.w700)),
++      ],
++    );
++  }
++}
++
+ class _Group extends StatelessWidget {
+   const _Group({required this.title, required this.rows, required this.max, this.hint});
+ 
+@@ -145,7 +323,7 @@ class _Group extends StatelessWidget {
+                         Text(s.item.description, style: const TextStyle(fontWeight: FontWeight.w600)),
+                         Text(
+                           '${formatPaiseShort(s.item.amountPaise)} ${_every[s.item.schedule.frequency]}'
+-                          '${s.item.paused ? '' : ' · next ${formatDate(s.item.nextDueDate)}'}',
++                          '${s.item.paused ? ' · paused' : ' · next ${formatDate(s.item.nextDueDate)}'}',
+                           style: TextStyle(color: p.muted, fontSize: 13),
+                         ),
+                         if (max > 0) ...[
+diff --git a/mobile/lib/features/settings/settings_screen.dart b/mobile/lib/features/settings/settings_screen.dart
+index 91bc68d..78b749c 100644
+--- a/mobile/lib/features/settings/settings_screen.dart
++++ b/mobile/lib/features/settings/settings_screen.dart
+@@ -477,8 +477,6 @@ class _DeviceCard extends ConsumerWidget {
+       title: 'On this phone',
+       hint: 'Saved on this phone only.',
+       children: [
+-        toggle('Hide amounts', 'Shows ₹•••• instead of every amount. The eye on Home does the same.', prefs.hideAmounts,
+-            (p, on) => p.copyWith(hideAmounts: on)),
+         toggle('Swipe expenses', 'Swipe a row left to delete it, right to edit it.', prefs.swipeActions,
+             (p, on) => p.copyWith(swipeActions: on)),
+         toggle('Vibrate when you add an expense', 'A short buzz when it is saved.', prefs.vibrate,
+diff --git a/mobile/lib/widgets/empty_state.dart b/mobile/lib/widgets/empty_state.dart
+index 7ba804f..5f8a9a2 100644
+--- a/mobile/lib/widgets/empty_state.dart
++++ b/mobile/lib/widgets/empty_state.dart
+@@ -3,18 +3,19 @@ import 'package:material_ui/material_ui.dart';
+ import '../core/theme.dart';
+ import 'app_card.dart';
+ 
+-/// A friendly empty page: one picture, one line, one action. The website's .empty-state.
++/// A friendly empty page: one icon, one line, one action. The website's EmptyState.
+ class EmptyState extends StatelessWidget {
+   const EmptyState({
+     super.key,
+-    required this.emoji,
++    required this.icon,
+     required this.title,
+     required this.body,
+     this.action,
+     this.onAction,
+   });
+ 
+-  final String emoji;
++  /// A line icon, never an emoji.
++  final IconData icon;
+   final String title;
+   final String body;
+   final String? action;
+@@ -27,7 +28,12 @@ class EmptyState extends StatelessWidget {
+       padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+       child: Column(
+         children: [
+-          ExcludeSemantics(child: Text(emoji, style: const TextStyle(fontSize: 40))),
++          Container(
++            width: 56,
++            height: 56,
++            decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(18)),
++            child: Icon(icon, color: p.text2, size: 26),
++          ),
+           const SizedBox(height: 10),
+           Semantics(
+             header: true,
+diff --git a/mobile/lib/widgets/goal_celebration.dart b/mobile/lib/widgets/goal_celebration.dart
+index 599785e..88fc3e3 100644
+--- a/mobile/lib/widgets/goal_celebration.dart
++++ b/mobile/lib/widgets/goal_celebration.dart
+@@ -75,7 +75,12 @@ class _CelebrationState extends State<_Celebration> with SingleTickerProviderSta
+                 child: Column(
+                   mainAxisSize: MainAxisSize.min,
+                   children: [
+-                    const ExcludeSemantics(child: Text('🎉', style: TextStyle(fontSize: 48))),
++                    Container(
++                      width: 72,
++                      height: 72,
++                      decoration: BoxDecoration(color: p.saveSoft, shape: BoxShape.circle),
++                      child: Icon(Icons.check_circle_outline, color: p.saveText, size: 40),
++                    ),
+                     const SizedBox(height: 10),
+                     Semantics(
+                       header: true,
+diff --git a/mobile/lib/widgets/no_spend_streak_card.dart b/mobile/lib/widgets/no_spend_streak_card.dart
+index 35baf3f..6503aa7 100644
+--- a/mobile/lib/widgets/no_spend_streak_card.dart
++++ b/mobile/lib/widgets/no_spend_streak_card.dart
+@@ -40,7 +40,16 @@ class NoSpendStreakCard extends ConsumerWidget {
+           children: [
+             Row(
+               children: [
+-                ExcludeSemantics(child: Text(days > 0 ? '🔥' : '🌱', style: const TextStyle(fontSize: 28))),
++                Container(
++                  width: 44,
++                  height: 44,
++                  decoration: BoxDecoration(
++                    color: days > 0 ? const Color(0x2EF5AE3D) : p.surface2,
++                    borderRadius: BorderRadius.circular(14),
++                  ),
++                  child: Icon(Icons.local_fire_department_outlined,
++                      color: days > 0 ? const Color(0xFFB45309) : p.muted, size: 24),
++                ),
+                 const SizedBox(width: 12),
+                 Expanded(
+                   child: Column(
+diff --git a/mobile/test/streak_subscriptions_test.dart b/mobile/test/streak_subscriptions_test.dart
+index 52d1f2e..d69dc5a 100644
+--- a/mobile/test/streak_subscriptions_test.dart
++++ b/mobile/test/streak_subscriptions_test.dart
+@@ -94,4 +94,37 @@ void main() {
+     expect(s.yearlyPaise, 1968700);
+     expect(s.monthlyPaise, 164100);
+   });
++
++  test('subscriptions: filters, search, sort, coming up and by category', () {
++    const cats = [
++      Category(id: 'fun', name: 'Entertainment', type: BudgetType.want, archived: false),
++      Category(id: 'fit', name: 'Fitness', type: BudgetType.want, archived: false),
++    ];
++    RecurringExpense at(String id, String cat, int amount, Frequency f, String next, {bool paused = false}) =>
++        RecurringExpense(
++          id: id,
++          categoryId: cat,
++          amountPaise: amount,
++          description: id,
++          nextDueDate: next,
++          paused: paused,
++          due: false,
++          schedule: Schedule(frequency: f, dayOfMonth: 5),
++        );
++    final data = subscriptions([
++      at('Netflix', 'fun', 64900, Frequency.monthly, '2027-01-05'),
++      at('Prime', 'fun', 149900, Frequency.yearly, '2027-03-01'),
++      at('Yoga', 'fit', 30000, Frequency.weekly, '2026-12-27'),
++      at('Gym', 'fit', 150000, Frequency.monthly, '2027-01-01', paused: true),
++    ], cats);
++    List<String> names(List<Subscription> rows) => [for (final r in rows) r.item.description];
++    expect(names(shownSubscriptions(data, SubsFilter.all, SubsSort.cost, '')), ['Yoga', 'Netflix', 'Prime', 'Gym']);
++    expect(names(shownSubscriptions(data, SubsFilter.monthly, SubsSort.cost, '')), ['Netflix']);
++    expect(names(shownSubscriptions(data, SubsFilter.paused, SubsSort.cost, '')), ['Gym']);
++    expect(names(shownSubscriptions(data, SubsFilter.all, SubsSort.name, 'fit')), ['Yoga', 'Gym']);
++    expect(filterCounts(data)[SubsFilter.weekly], 1);
++    expect(names(comingUp(data, '2026-12-25', '2027-01-24')), ['Yoga', 'Netflix']);
++    expect([for (final g in byCategory(data)) (g.name, g.yearlyPaise, g.count)],
++        [('Fitness', 1560000, 1), ('Entertainment', 928700, 2)]);
++  });
+ }

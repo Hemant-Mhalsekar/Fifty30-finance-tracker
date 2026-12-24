@@ -1,0 +1,22 @@
+diff --git a/backend/src/main/java/com/financetracker/goal/GoalController.java b/backend/src/main/java/com/financetracker/goal/GoalController.java
+index a0e9fbf..b4557d4 100644
+--- a/backend/src/main/java/com/financetracker/goal/GoalController.java
++++ b/backend/src/main/java/com/financetracker/goal/GoalController.java
+@@ -91,14 +91,14 @@ public class GoalController {
+         return goals.add(userId(jwt), id, r.amountPaise());
+     }
+ 
+-    @Operation(summary = "Delete a saving goal")
+-    @GetMapping("/{id}/history")
+     @Operation(summary = "What went into a goal and when, newest first (the latest 100)")
++    @GetMapping("/{id}/history")
+     public List<GoalService.Contribution> history(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+         return goals.history(userId(jwt), id);
+     }
+ 
+-        @DeleteMapping("/{id}")
++    @Operation(summary = "Delete a saving goal")
++    @DeleteMapping("/{id}")
+     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+         goals.delete(userId(jwt), id);
+         return ResponseEntity.noContent().build();

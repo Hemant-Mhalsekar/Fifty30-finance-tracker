@@ -1,0 +1,62 @@
+diff --git a/frontend/src/pages/Dashboard.tsx b/frontend/src/pages/Dashboard.tsx
+index 4479e5f..6a2e831 100644
+--- a/frontend/src/pages/Dashboard.tsx
++++ b/frontend/src/pages/Dashboard.tsx
+@@ -198,7 +198,7 @@ export default function Dashboard({ me }: { me: Me }) {
+         />
+       )}
+ 
+-      {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
++      {isCurrent && !isPhone && <FirstTips recentCount={recent?.length ?? null} />}
+       {isCurrent && <BudgetAlerts report={report} />}
+       <Warnings report={report} isCurrent={isCurrent} />
+       {/* The first week of a new cycle: how the last one went. */}
+@@ -208,6 +208,8 @@ export default function Dashboard({ me }: { me: Me }) {
+         <>
+           {isCurrent ? <TodayCard report={report} /> : <LeftToSpend report={report} isCurrent={false} />}
+           <BucketRows report={report} isCurrent={isCurrent} />
++          {/* Below the budget on a phone, so what can be spent stays on the first screen. */}
++          {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
+           {isCurrent && recurring && (
+             <UpcomingRecurring
+               items={recurring}
+diff --git a/mobile/lib/features/dashboard/dashboard_screen.dart b/mobile/lib/features/dashboard/dashboard_screen.dart
+index 9413fd7..0bd98ea 100644
+--- a/mobile/lib/features/dashboard/dashboard_screen.dart
++++ b/mobile/lib/features/dashboard/dashboard_screen.dart
+@@ -72,13 +72,14 @@ class DashboardScreen extends ConsumerWidget {
+               _PendingCard(items: pending),
+               const SizedBox(height: 12),
+             ],
+-            const _FirstTips(),
+             ...report.when<List<Widget>>(
+               data: (r) => [
+                 if (!r.cycle.salaryConfirmed) ...[_SalaryCheck(cycle: r.cycle), const SizedBox(height: 12)],
+                 _TodayCard(report: r),
+                 const SizedBox(height: 12),
+                 _BucketRows(report: r),
++                // Below the budget, so the figures that matter stay on the first screen.
++                const _FirstTips(topGap: 12),
+                 // The first week of a new cycle: how the last one went.
+                 if (r.daysElapsed <= _summaryDays) const CycleSummaryCard(topGap: 12),
+               ],
+@@ -574,7 +575,9 @@ class HideAmountsButton extends ConsumerWidget {
+ 
+ /// Three short hints for a new account; gone for good on this phone after "Got it".
+ class _FirstTips extends ConsumerWidget {
+-  const _FirstTips();
++  const _FirstTips({this.topGap = 0});
++
++  final double topGap;
+ 
+   static const _tips = [
+     ('Log what you spend.', 'It takes a few seconds.', '/add', 'Add expense'),
+@@ -590,7 +593,7 @@ class _FirstTips extends ConsumerWidget {
+     if (dismissed || recent == null || recent.length >= 10) return const SizedBox.shrink();
+     final p = Palette.of(context);
+     return Padding(
+-      padding: const EdgeInsets.only(bottom: 12),
++      padding: EdgeInsets.only(top: topGap),
+       child: AppCard(
+         child: Column(
+           crossAxisAlignment: CrossAxisAlignment.stretch,

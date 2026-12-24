@@ -1,0 +1,106 @@
+diff --git a/mobile/lib/core/theme.dart b/mobile/lib/core/theme.dart
+index c95589c..a812d5e 100644
+--- a/mobile/lib/core/theme.dart
++++ b/mobile/lib/core/theme.dart
+@@ -184,3 +184,7 @@ InputDecoration fieldDecoration(BuildContext context, String label, {String? hin
+     focusedErrorBorder: border(p.danger, 1.5),
+   );
+ }
++
++/// True when the phone's font size is set well above normal (Android's 150% and up): rows that
++/// put text and a figure side by side stack them instead, so nothing is cut off.
++bool largeText(BuildContext context) => MediaQuery.textScalerOf(context).scale(10) >= 15;
+diff --git a/mobile/lib/features/dashboard/dashboard_screen.dart b/mobile/lib/features/dashboard/dashboard_screen.dart
+index 937971a..04997f2 100644
+--- a/mobile/lib/features/dashboard/dashboard_screen.dart
++++ b/mobile/lib/features/dashboard/dashboard_screen.dart
+@@ -616,17 +616,17 @@ class _FirstTips extends ConsumerWidget {
+                 margin: const EdgeInsets.only(top: 8),
+                 padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                 decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
+-                child: Row(
+-                  children: [
+-                    Expanded(
+-                      child: Text.rich(TextSpan(children: [
+-                        TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
+-                        TextSpan(text: body),
+-                      ])),
+-                    ),
+-                    TextButton(onPressed: () => context.push(path), child: Text(action)),
+-                  ],
+-                ),
++                // Large text: the button goes under the tip instead of beside it.
++                child: Builder(builder: (context) {
++                  final tip = Text.rich(TextSpan(children: [
++                    TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
++                    TextSpan(text: body),
++                  ]));
++                  final button = TextButton(onPressed: () => context.push(path), child: Text(action));
++                  return largeText(context)
++                      ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [tip, button])
++                      : Row(children: [Expanded(child: tip), button]);
++                }),
+               ),
+           ],
+         ),
+diff --git a/mobile/lib/widgets/expense_row.dart b/mobile/lib/widgets/expense_row.dart
+index bd7e4be..205f9bd 100644
+--- a/mobile/lib/widgets/expense_row.dart
++++ b/mobile/lib/widgets/expense_row.dart
+@@ -30,6 +30,8 @@ class ExpenseRow extends StatelessWidget {
+   Widget build(BuildContext context) {
+     final p = Palette.of(context);
+     final style = typeStyle(context, expense.type);
++    final large = largeText(context);
++    final amount = Text(formatPaise(expense.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700));
+     final subtitle = showDate ? '$categoryName · ${formatDate(expense.expenseDate)}' : categoryName;
+     return InkWell(
+       onTap: onTap,
+@@ -47,15 +49,16 @@ class ExpenseRow extends StatelessWidget {
+               child: Column(
+                 crossAxisAlignment: CrossAxisAlignment.start,
+                 children: [
+-                  Text(expense.description, maxLines: 1, overflow: TextOverflow.ellipsis,
++                  Text(expense.description, maxLines: large ? 2 : 1, overflow: TextOverflow.ellipsis,
+                       style: const TextStyle(fontWeight: FontWeight.w600)),
+-                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
++                  Text(subtitle, maxLines: large ? 2 : 1, overflow: TextOverflow.ellipsis,
+                       style: TextStyle(color: p.muted, fontSize: 13)),
++                  // Large text: the amount goes under the name instead of beside it.
++                  if (large) amount,
+                 ],
+               ),
+             ),
+-            const SizedBox(width: 8),
+-            Text(formatPaise(expense.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
++            if (!large) ...[const SizedBox(width: 8), amount],
+           ],
+         ),
+       ),
+diff --git a/mobile/test/screens/large_text_test.dart b/mobile/test/screens/large_text_test.dart
+index 90a19bb..3b77f01 100644
+--- a/mobile/test/screens/large_text_test.dart
++++ b/mobile/test/screens/large_text_test.dart
+@@ -21,6 +21,11 @@ void main() {
+ 
+   for (final MapEntry(key: name, value: screen) in screens.entries) {
+     testWidgets('$name works at the largest font size', (tester) async {
++      // Every overflow in full, with the file and line of the widget, not just the first one.
++      final problems = <String>[];
++      final report = FlutterError.onError;
++      FlutterError.onError = (details) => problems.add(details.toString());
++      addTearDown(() => FlutterError.onError = report);
+       await pumpScreen(tester, FakeServer(), screen, textScale: 2);
+       // Lists build lazily: scroll to the end so every card is laid out once.
+       final list = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
+@@ -28,8 +33,9 @@ void main() {
+         await tester.drag(list, const Offset(0, -600), warnIfMissed: false);
+         await tester.pumpAndSettle();
+       }
+-      expect(tester.takeException(), isNull);
+       await closeScreen(tester);
++      FlutterError.onError = report;
++      expect(problems, isEmpty, reason: problems.join('\n\n'));
+     });
+   }
+ }

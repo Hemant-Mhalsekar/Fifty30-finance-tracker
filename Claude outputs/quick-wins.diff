@@ -1,0 +1,4229 @@
+diff --git a/backend/src/main/java/com/financetracker/category/Category.java b/backend/src/main/java/com/financetracker/category/Category.java
+index cb8e9c5..49e9627 100644
+--- a/backend/src/main/java/com/financetracker/category/Category.java
++++ b/backend/src/main/java/com/financetracker/category/Category.java
+@@ -39,6 +39,10 @@ public class Category {
+     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+     private OffsetDateTime createdAt;
+ 
++    // Optional, chosen by the person (V21); the app shows it in place of the type icon.
++    @Column
++    private String emoji;
++
+     protected Category() {
+         // required by JPA
+     }
+@@ -85,5 +89,13 @@ public class Category {
+     public void setArchived(boolean archived) {
+         this.archived = archived;
+     }
++
++    public String getEmoji() {
++        return emoji;
++    }
++
++    public void setEmoji(String emoji) {
++        this.emoji = emoji;
++    }
+ }
+ 
+diff --git a/backend/src/main/java/com/financetracker/category/CategoryController.java b/backend/src/main/java/com/financetracker/category/CategoryController.java
+index 99a2ef1..1dc3623 100644
+--- a/backend/src/main/java/com/financetracker/category/CategoryController.java
++++ b/backend/src/main/java/com/financetracker/category/CategoryController.java
+@@ -38,7 +38,10 @@ public class CategoryController {
+             String name,
+ 
+             @NotNull(message = "Type is required")
+-            BudgetType type) {
++            BudgetType type,
++
++            // Optional; blank means none.
++            String emoji) {
+ 
+         public CreateCategoryRequest {
+             if (name != null) {
+@@ -47,7 +50,8 @@ public class CategoryController {
+         }
+     }
+ 
+-    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived) {
++    // Left-out fields stay as they are. emoji "" removes it.
++    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived, String emoji) {
+     }
+ 
+     private final CategoryService categoryService;
+@@ -71,12 +75,12 @@ public class CategoryController {
+             @AuthenticationPrincipal Jwt jwt,
+             @Valid @RequestBody CreateCategoryRequest request) {
+         UUID userId = UUID.fromString(jwt.getSubject());
+-        CategoryView created = categoryService.create(userId, request.name(), request.type());
++        CategoryView created = categoryService.create(userId, request.name(), request.type(), request.emoji());
+         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+     }
+ 
+-    @Operation(summary = "Rename, retype, archive or restore a category",
+-            description = "The Other category cannot be changed.")
++    @Operation(summary = "Rename, retype, archive or restore a category, or give it an emoji",
++            description = "The Other category can only get an emoji. emoji \"\" removes it.")
+     @PatchMapping("/{id}")
+     public CategoryView update(
+             @AuthenticationPrincipal Jwt jwt,
+@@ -88,7 +92,8 @@ public class CategoryController {
+                 id,
+                 request.name(),
+                 request.type(),
+-                request.archived());
++                request.archived(),
++                request.emoji());
+     }
+ 
+     @Operation(summary = "Delete a category",
+diff --git a/backend/src/main/java/com/financetracker/category/CategoryService.java b/backend/src/main/java/com/financetracker/category/CategoryService.java
+index f86762b..6088f16 100644
+--- a/backend/src/main/java/com/financetracker/category/CategoryService.java
++++ b/backend/src/main/java/com/financetracker/category/CategoryService.java
+@@ -55,7 +55,13 @@ public class CategoryService {
+ 
+     @Transactional
+     public CategoryView create(UUID userId, String name, BudgetType type) {
++        return create(userId, name, type, null);
++    }
++
++    @Transactional
++    public CategoryView create(UUID userId, String name, BudgetType type, String emoji) {
+         String trimmedName = validateAndTrimName(name);
++        String cleanEmoji = validateEmoji(emoji);
+         if (type == null) {
+             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type is required");
+         }
+@@ -68,7 +74,9 @@ public class CategoryService {
+ 
+         Category category;
+         try {
+-            category = categoryRepository.saveAndFlush(new Category(userId, trimmedName, type));
++            Category created = new Category(userId, trimmedName, type);
++            created.setEmoji(cleanEmoji);
++            category = categoryRepository.saveAndFlush(created);
+         } catch (DataIntegrityViolationException e) {
+             throw duplicateName();
+         }
+@@ -77,15 +85,24 @@ public class CategoryService {
+ 
+     @Transactional
+     public CategoryView update(UUID userId, UUID id, String name, BudgetType type, Boolean archived) {
+-        if (name == null && type == null && archived == null) {
++        return update(userId, id, name, type, archived, null);
++    }
++
++    @Transactional
++    public CategoryView update(UUID userId, UUID id, String name, BudgetType type, Boolean archived, String emoji) {
++        if (name == null && type == null && archived == null && emoji == null) {
+             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing to update");
+         }
+ 
+         Category category = categoryRepository.findByIdAndUserId(id, userId)
+                 .orElseThrow(CategoryService::notFound);
+-        if (category.getType() == null) {
++        // Other can't be renamed, retyped or archived, but it can get an emoji like any category.
++        if (category.getType() == null && (name != null || type != null || archived != null)) {
+             throw new ResponseStatusException(HttpStatus.CONFLICT, PROTECTED_CATEGORY_MESSAGE);
+         }
++        if (emoji != null) {
++            category.setEmoji(validateEmoji(emoji));
++        }
+ 
+         if (name != null) {
+             String trimmedName = validateAndTrimName(name);
+@@ -131,6 +148,20 @@ public class CategoryService {
+         }
+     }
+ 
++    static final String EMOJI_TOO_LONG = "Choose one emoji";
++
++    /** Blank means none; otherwise one emoji (up to 16 characters, for skin tones and joined emoji). */
++    static String validateEmoji(String emoji) {
++        if (emoji == null || emoji.isBlank()) {
++            return null;
++        }
++        String trimmed = emoji.strip();
++        if (trimmed.length() > 16 || trimmed.codePoints().anyMatch(Character::isLetterOrDigit)) {
++            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, EMOJI_TOO_LONG);
++        }
++        return trimmed;
++    }
++
+     private static String validateAndTrimName(String name) {
+         if (name == null) {
+             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name is required");
+diff --git a/backend/src/main/java/com/financetracker/category/CategoryView.java b/backend/src/main/java/com/financetracker/category/CategoryView.java
+index c244fb8..ecb88de 100644
+--- a/backend/src/main/java/com/financetracker/category/CategoryView.java
++++ b/backend/src/main/java/com/financetracker/category/CategoryView.java
+@@ -4,15 +4,16 @@ import java.util.UUID;
+ 
+ import com.financetracker.common.BudgetType;
+ 
+-// type is null for the protected Other category.
+-public record CategoryView(UUID id, String name, BudgetType type, boolean archived) {
++// type is null for the protected Other category. emoji is null until the person picks one.
++public record CategoryView(UUID id, String name, BudgetType type, boolean archived, String emoji) {
+ 
+     public static CategoryView from(Category category) {
+         return new CategoryView(
+                 category.getId(),
+                 category.getName(),
+                 category.getType(),
+-                category.isArchived());
++                category.isArchived(),
++                category.getEmoji());
+     }
+ }
+ 
+diff --git a/backend/src/main/java/com/financetracker/expense/Expense.java b/backend/src/main/java/com/financetracker/expense/Expense.java
+index 14bc1b1..23e5ef8 100644
+--- a/backend/src/main/java/com/financetracker/expense/Expense.java
++++ b/backend/src/main/java/com/financetracker/expense/Expense.java
+@@ -44,6 +44,11 @@ public class Expense {
+     @Column(nullable = false)
+     private String description;
+ 
++    // UPI, card, cash or bank transfer (V21); null when not given.
++    @Enumerated(EnumType.STRING)
++    @Column(name = "payment_method")
++    private PaymentMethod paymentMethod;
++
+     // Set by the phone for expenses queued offline (V8); null otherwise. Never changes.
+     @Column(name = "client_id", updatable = false)
+     private UUID clientId;
+@@ -132,5 +137,13 @@ public class Expense {
+     public void setDescription(String description) {
+         this.description = description;
+     }
++
++    public PaymentMethod getPaymentMethod() {
++        return paymentMethod;
++    }
++
++    public void setPaymentMethod(PaymentMethod paymentMethod) {
++        this.paymentMethod = paymentMethod;
++    }
+ }
+ 
+diff --git a/backend/src/main/java/com/financetracker/expense/ExpenseController.java b/backend/src/main/java/com/financetracker/expense/ExpenseController.java
+index cead035..4a7c8ee 100644
+--- a/backend/src/main/java/com/financetracker/expense/ExpenseController.java
++++ b/backend/src/main/java/com/financetracker/expense/ExpenseController.java
+@@ -53,7 +53,10 @@ public class ExpenseController {
+             BudgetType type,
+ 
+             // Only for creating: an id from the phone that makes a retry safe. Ignored by PUT.
+-            UUID clientId) {
++            UUID clientId,
++
++            // Optional: UPI, CARD, CASH or BANK. PUT replaces it, so leaving it out clears it.
++            PaymentMethod paymentMethod) {
+ 
+         public ExpenseRequest {
+             if (description != null) {
+@@ -85,7 +88,8 @@ public class ExpenseController {
+                 request.description(),
+                 request.expenseDate(),
+                 request.type(),
+-                request.clientId());
++                request.clientId(),
++                request.paymentMethod());
+         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+     }
+ 
+@@ -103,7 +107,8 @@ public class ExpenseController {
+                 request.categoryId(),
+                 request.description(),
+                 request.expenseDate(),
+-                request.type());
++                request.type(),
++                request.paymentMethod());
+     }
+ 
+     @Operation(summary = "Delete an expense")
+diff --git a/backend/src/main/java/com/financetracker/expense/ExpenseService.java b/backend/src/main/java/com/financetracker/expense/ExpenseService.java
+index 1e78ed7..cb3b793 100644
+--- a/backend/src/main/java/com/financetracker/expense/ExpenseService.java
++++ b/backend/src/main/java/com/financetracker/expense/ExpenseService.java
+@@ -59,7 +59,7 @@ public class ExpenseService {
+             String description,
+             LocalDate expenseDate,
+             BudgetType type) {
+-        return create(userId, amountPaise, categoryId, description, expenseDate, type, null);
++        return create(userId, amountPaise, categoryId, description, expenseDate, type, null, null);
+     }
+ 
+     // clientId makes the request safe to repeat: the phone sends the same id when it retries an
+@@ -73,7 +73,8 @@ public class ExpenseService {
+             String description,
+             LocalDate expenseDate,
+             BudgetType type,
+-            UUID clientId) {
++            UUID clientId,
++            PaymentMethod paymentMethod) {
+         if (clientId != null) {
+             Optional<Expense> existing = expenseRepository.findByUserIdAndClientId(userId, clientId);
+             if (existing.isPresent()) {
+@@ -102,6 +103,7 @@ public class ExpenseService {
+                 validated.expenseDate(),
+                 validated.description());
+         expense.setClientId(clientId);
++        expense.setPaymentMethod(paymentMethod);
+         ExpenseView saved = ExpenseView.from(expenseRepository.saveAndFlush(expense));
+         // Heard only after the transaction commits (budget alerts); a rollback sends nothing.
+         events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate()));
+@@ -117,6 +119,19 @@ public class ExpenseService {
+             String description,
+             LocalDate expenseDate,
+             BudgetType type) {
++        return update(userId, id, amountPaise, categoryId, description, expenseDate, type, null);
++    }
++
++    @Transactional
++    public ExpenseView update(
++            UUID userId,
++            UUID id,
++            Long amountPaise,
++            UUID categoryId,
++            String description,
++            LocalDate expenseDate,
++            BudgetType type,
++            PaymentMethod paymentMethod) {
+         ValidatedFields validated = validateFields(amountPaise, categoryId, description, expenseDate);
+ 
+         Expense expense = expenseRepository.findByIdAndUserId(id, userId)
+@@ -147,6 +162,7 @@ public class ExpenseService {
+         expense.setAmountPaise(validated.amountPaise());
+         expense.setExpenseDate(validated.expenseDate());
+         expense.setDescription(validated.description());
++        expense.setPaymentMethod(paymentMethod);
+ 
+         Expense saved = expenseRepository.saveAndFlush(expense);
+         return ExpenseView.from(saved);
+diff --git a/backend/src/main/java/com/financetracker/expense/ExpenseView.java b/backend/src/main/java/com/financetracker/expense/ExpenseView.java
+index 25203d6..890809d 100644
+--- a/backend/src/main/java/com/financetracker/expense/ExpenseView.java
++++ b/backend/src/main/java/com/financetracker/expense/ExpenseView.java
+@@ -14,7 +14,8 @@ public record ExpenseView(
+         long amountPaise,
+         LocalDate expenseDate,
+         String description,
+-        OffsetDateTime createdAt) {
++        OffsetDateTime createdAt,
++        PaymentMethod paymentMethod) {
+ 
+     public static ExpenseView from(Expense expense) {
+         return new ExpenseView(
+@@ -24,6 +25,7 @@ public record ExpenseView(
+                 expense.getAmountPaise(),
+                 expense.getExpenseDate(),
+                 expense.getDescription(),
+-                expense.getCreatedAt());
++                expense.getCreatedAt(),
++                expense.getPaymentMethod());
+     }
+ }
+diff --git a/backend/src/main/java/com/financetracker/expense/PaymentMethod.java b/backend/src/main/java/com/financetracker/expense/PaymentMethod.java
+new file mode 100644
+index 0000000..4095f28
+--- /dev/null
++++ b/backend/src/main/java/com/financetracker/expense/PaymentMethod.java
+@@ -0,0 +1,6 @@
++package com.financetracker.expense;
++
++/** How an expense was paid; optional on every expense. BANK is a bank transfer (NEFT, IMPS, net banking). */
++public enum PaymentMethod {
++    UPI, CARD, CASH, BANK
++}
+diff --git a/backend/src/main/java/com/financetracker/smartadd/PaymentTextParser.java b/backend/src/main/java/com/financetracker/smartadd/PaymentTextParser.java
+index dfeb62e..0afd5ee 100644
+--- a/backend/src/main/java/com/financetracker/smartadd/PaymentTextParser.java
++++ b/backend/src/main/java/com/financetracker/smartadd/PaymentTextParser.java
+@@ -11,6 +11,8 @@ import java.util.Optional;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
+ 
++import com.financetracker.expense.PaymentMethod;
++
+ /**
+  * Reads expenses out of text without any AI: a bank or UPI message ("Rs.450.00 debited from A/c
+  * XX1234 on 21-12-26 to VPA zomato@hdfcbank") or a quick line ("chai 40, uber 230 yesterday").
+@@ -111,6 +113,39 @@ public final class PaymentTextParser {
+     private PaymentTextParser() {
+     }
+ 
++    private static final Pattern UPI_WORDS = Pattern.compile(
++            "\\b(upi|vpa|gpay|google pay|phonepe|paytm|bhim)\\b|@(ok\\w+|ybl|ibl|axl|paytm|upi)\\b",
++            Pattern.CASE_INSENSITIVE);
++    private static final Pattern CARD_WORDS = Pattern.compile(
++            "\\b(credit card|debit card|cc)\\b|\\bcard\\s+(?:no\\.?\\s*)?(?:ending|x{2,}|\\*{2,}|\\d{4})",
++            Pattern.CASE_INSENSITIVE);
++    private static final Pattern BANK_TRANSFER = Pattern.compile(
++            "\\b(neft|imps|rtgs|net ?banking|bank transfer)\\b", Pattern.CASE_INSENSITIVE);
++    private static final Pattern CASH_WORDS = Pattern.compile("\\b(cash|in cash)\\b", Pattern.CASE_INSENSITIVE);
++
++    /**
++     * How the payment was made, when the text says: a UPI app or handle, a card, a bank transfer or
++     * cash. Null when it doesn't; never a guess from the merchant.
++     */
++    public static PaymentMethod paymentMethod(String text) {
++        if (text == null) {
++            return null;
++        }
++        if (UPI_WORDS.matcher(text).find() || UPI_APP.matcher(text).find()) {
++            return PaymentMethod.UPI;
++        }
++        if (CARD_WORDS.matcher(text).find()) {
++            return PaymentMethod.CARD;
++        }
++        if (BANK_TRANSFER.matcher(text).find()) {
++            return PaymentMethod.BANK;
++        }
++        if (CASH_WORDS.matcher(text).find()) {
++            return PaymentMethod.CASH;
++        }
++        return null;
++    }
++
+     public static Result parse(String text, LocalDate today) {
+         return parse(text, today, false);
+     }
+diff --git a/backend/src/main/java/com/financetracker/smartadd/SmartAddService.java b/backend/src/main/java/com/financetracker/smartadd/SmartAddService.java
+index a6f1a93..7eadabc 100644
+--- a/backend/src/main/java/com/financetracker/smartadd/SmartAddService.java
++++ b/backend/src/main/java/com/financetracker/smartadd/SmartAddService.java
+@@ -21,6 +21,7 @@ import com.financetracker.category.Category;
+ import com.financetracker.category.CategoryRepository;
+ import com.financetracker.common.BudgetType;
+ import com.financetracker.expense.ExpenseRepository;
++import com.financetracker.expense.PaymentMethod;
+ import com.financetracker.ratelimit.RateLimitExceededException;
+ import com.financetracker.ratelimit.RateLimiter;
+ import com.financetracker.smartadd.PaymentTextParser.Item;
+@@ -54,7 +55,12 @@ public class SmartAddService {
+      * ("254 groceries" for "250 for groceries"): the user picks one.
+      */
+     public record Draft(long amountPaise, String description, LocalDate expenseDate, UUID categoryId,
+-            BudgetType type, boolean usedAi, Long alternativeAmountPaise) {
++            BudgetType type, boolean usedAi, Long alternativeAmountPaise, PaymentMethod paymentMethod) {
++
++        Draft withPaymentMethod(PaymentMethod method) {
++            return new Draft(amountPaise, description, expenseDate, categoryId, type, usedAi, alternativeAmountPaise,
++                    method);
++        }
+     }
+ 
+     /** The drafts, or why there are none. */
+@@ -151,13 +157,18 @@ public class SmartAddService {
+                         }
+                         drafts.set(i, new Draft(d.amountPaise(), name, d.expenseDate(),
+                                 c != null ? c.getId() : d.categoryId(), c != null ? c.getType() : d.type(), true,
+-                                d.alternativeAmountPaise()));
++                                d.alternativeAmountPaise(), null));
+                         unused.remove(item);
+                         break;
+                     }
+                 }
+             }
+         }
++        // How it was paid, when the message says: "via UPI", "Card XX1234", "NEFT".
++        PaymentMethod method = PaymentTextParser.paymentMethod(text);
++        if (method != null) {
++            drafts.replaceAll(d -> d.withPaymentMethod(method));
++        }
+         return new Result(List.copyOf(drafts), drafts.isEmpty() ? UNREADABLE : null);
+     }
+ 
+@@ -232,7 +243,7 @@ public class SmartAddService {
+     private static Draft draft(Item item, Category category, boolean usedAi) {
+         return new Draft(item.amountPaise(), item.description(), item.date(),
+                 category == null ? null : category.getId(), category == null ? null : category.getType(), usedAi,
+-                item.alternativePaise());
++                item.alternativePaise(), null);
+     }
+ 
+     private boolean allowAi(UUID userId) {
+diff --git a/backend/src/main/resources/db/migration/V21__payment_method_and_category_emoji.sql b/backend/src/main/resources/db/migration/V21__payment_method_and_category_emoji.sql
+new file mode 100644
+index 0000000..fe47710
+--- /dev/null
++++ b/backend/src/main/resources/db/migration/V21__payment_method_and_category_emoji.sql
+@@ -0,0 +1,7 @@
++-- How an expense was paid (optional), and an emoji a person can give any category (optional).
++ALTER TABLE expenses
++    ADD COLUMN payment_method TEXT CHECK (payment_method IN ('UPI', 'CARD', 'CASH', 'BANK'));
++
++-- An emoji can be several code points (skin tones, flags, joined emoji), so up to 16 characters.
++ALTER TABLE categories
++    ADD COLUMN emoji TEXT CHECK (emoji IS NULL OR char_length(emoji) BETWEEN 1 AND 16);
+diff --git a/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java b/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java
+new file mode 100644
+index 0000000..992a937
+--- /dev/null
++++ b/backend/src/test/java/com/financetracker/PaymentMethodAndEmojiIntegrationTest.java
+@@ -0,0 +1,105 @@
++package com.financetracker;
++
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++import java.util.HashMap;
++import java.util.Map;
++import java.util.UUID;
++
++import org.junit.jupiter.api.Test;
++import org.springframework.http.HttpHeaders;
++import org.springframework.http.MediaType;
++
++import tools.jackson.databind.JsonNode;
++
++// An expense can say how it was paid; any category, Other included, can have an emoji.
++class PaymentMethodAndEmojiIntegrationTest extends AbstractIntegrationTest {
++
++    @Test
++    void anExpenseKeepsItsPaymentMethodAndAnEditCanChangeOrClearIt() throws Exception {
++        String token = registerUserAndGetToken();
++        onboardUser(token);
++        UUID dining = findCategoryIdByName(token, "Dining");
++        Map<String, Object> body = new HashMap<>(Map.of("amountPaise", 45_000, "categoryId", dining,
++                "description", "Zomato", "paymentMethod", "UPI"));
++        String created = mockMvc.perform(post("/api/expenses")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(jsonMapper.writeValueAsString(body)))
++                .andExpect(status().isCreated())
++                .andExpect(jsonPath("$.paymentMethod").value("UPI"))
++                .andReturn().getResponse().getContentAsString();
++        String id = jsonMapper.readTree(created).get("id").asText();
++
++        body.put("paymentMethod", "CARD");
++        mockMvc.perform(put("/api/expenses/" + id)
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(jsonMapper.writeValueAsString(body)))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.paymentMethod").value("CARD"));
++
++        body.remove("paymentMethod");
++        mockMvc.perform(put("/api/expenses/" + id)
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(jsonMapper.writeValueAsString(body)))
++                .andExpect(jsonPath("$.paymentMethod").doesNotExist());
++
++        body.put("paymentMethod", "CHEQUE");
++        mockMvc.perform(post("/api/expenses")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content(jsonMapper.writeValueAsString(body)))
++                .andExpect(status().isBadRequest());
++    }
++
++    @Test
++    void categoriesCanHaveAnEmojiIncludingOther() throws Exception {
++        String token = registerUserAndGetToken();
++        onboardUser(token);
++        String created = mockMvc.perform(post("/api/categories")
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"name\":\"Pets\",\"type\":\"WANT\",\"emoji\":\"🐶\"}"))
++                .andExpect(status().isCreated())
++                .andExpect(jsonPath("$.emoji").value("🐶"))
++                .andReturn().getResponse().getContentAsString();
++        JsonNode pets = jsonMapper.readTree(created);
++
++        UUID other = findCategoryIdByName(token, "Other");
++        mockMvc.perform(patch("/api/categories/" + other)
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"emoji\":\"📦\"}"))
++                .andExpect(status().isOk())
++                .andExpect(jsonPath("$.emoji").value("📦"));
++        // Other still can't be renamed.
++        mockMvc.perform(patch("/api/categories/" + other)
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"name\":\"Misc\"}"))
++                .andExpect(status().isConflict());
++
++        // "" removes it; words aren't an emoji.
++        mockMvc.perform(patch("/api/categories/" + pets.get("id").asText())
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"emoji\":\"\"}"))
++                .andExpect(jsonPath("$.emoji").doesNotExist());
++        mockMvc.perform(patch("/api/categories/" + pets.get("id").asText())
++                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
++                        .contentType(MediaType.APPLICATION_JSON)
++                        .content("{\"emoji\":\"dog\"}"))
++                .andExpect(status().isBadRequest())
++                .andExpect(jsonPath("$.message").value("Choose one emoji"));
++
++        mockMvc.perform(get("/api/categories").header(HttpHeaders.AUTHORIZATION, bearer(token)))
++                .andExpect(status().isOk());
++    }
++}
+diff --git a/backend/src/test/java/com/financetracker/smartadd/PaymentTextParserTest.java b/backend/src/test/java/com/financetracker/smartadd/PaymentTextParserTest.java
+index 4dbc847..d47cb2a 100644
+--- a/backend/src/test/java/com/financetracker/smartadd/PaymentTextParserTest.java
++++ b/backend/src/test/java/com/financetracker/smartadd/PaymentTextParserTest.java
+@@ -1,6 +1,7 @@
+ package com.financetracker.smartadd;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertNull;
+ import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ import java.time.LocalDate;
+@@ -8,6 +9,7 @@ import java.util.List;
+ 
+ import org.junit.jupiter.api.Test;
+ 
++import com.financetracker.expense.PaymentMethod;
+ import com.financetracker.smartadd.PaymentTextParser.Item;
+ import com.financetracker.smartadd.PaymentTextParser.Kind;
+ import com.financetracker.smartadd.PaymentTextParser.Result;
+@@ -124,4 +126,18 @@ class PaymentTextParserTest {
+                 PaymentTextParser.parse("chai and samosa 60", TODAY).items());
+         assertEquals("Rs 350.5 on lunch", PaymentTextParser.addUp("Rs 100 + ₹250.50 on lunch"));
+     }
++
++    @Test
++    void readsHowAPaymentWasMadeOnlyWhenTheTextSays() {
++        assertEquals(PaymentMethod.UPI, PaymentTextParser.paymentMethod(
++                "Rs 450 debited from A/c XX1234 to VPA zomato@okaxis via UPI"));
++        assertEquals(PaymentMethod.UPI, PaymentTextParser.paymentMethod("Paid ₹230 to Uber"));
++        assertEquals(PaymentMethod.UPI, PaymentTextParser.paymentMethod("Rs 899 paid using PhonePe"));
++        assertEquals(PaymentMethod.CARD, PaymentTextParser.paymentMethod(
++                "INR 1,299 spent on your HDFC Credit Card ending 4321 at AMAZON"));
++        assertEquals(PaymentMethod.CARD, PaymentTextParser.paymentMethod("Rs.120 debited on Card XX9876 at STARBUCKS"));
++        assertEquals(PaymentMethod.BANK, PaymentTextParser.paymentMethod("Rs 5000 transferred via NEFT to Ramesh"));
++        assertEquals(PaymentMethod.CASH, PaymentTextParser.paymentMethod("250 cash for groceries"));
++        assertNull(PaymentTextParser.paymentMethod("Coffee 120"));
++    }
+ }
+diff --git a/frontend/e2e/fresh.spec.ts b/frontend/e2e/fresh.spec.ts
+index f1611a8..77f545e 100644
+--- a/frontend/e2e/fresh.spec.ts
++++ b/frontend/e2e/fresh.spec.ts
+@@ -46,7 +46,7 @@ test('a change clears the memory, so totals are never out of date', async ({ pag
+   await page.goto('/expenses')
+   await expect(page.getByText(/Showing 1–/)).toBeVisible()
+   await page.getByRole('link', { name: 'Add expense' }).click()
+-  await page.getByLabel('Amount').fill('777')
++  await page.getByLabel('Amount (INR)').fill('777')
+   await page.getByRole('button', { name: 'Groceries', exact: true }).click()
+   await page.getByLabel('Description').fill('Fresh test')
+   await page.getByRole('button', { name: 'Save expense' }).click()
+@@ -127,7 +127,7 @@ test('budget alerts: a note when an expense crosses 80%, then amber and red card
+   expect(start.spentPaise * 100).toBeLessThan(start.allocatedPaise * 80)
+ 
+   await page.goto('/add')
+-  await page.getByLabel('Amount').fill(String(rupees))
++  await page.getByLabel('Amount (INR)').fill(String(rupees))
+   await page.getByRole('button', { name: 'Dining', exact: true }).click()
+   await page.getByLabel('Description').fill('Team dinner')
+   await page.getByRole('button', { name: 'Save expense' }).click()
+diff --git a/frontend/e2e/manage.spec.ts b/frontend/e2e/manage.spec.ts
+index b305561..1d6e004 100644
+--- a/frontend/e2e/manage.spec.ts
++++ b/frontend/e2e/manage.spec.ts
+@@ -56,23 +56,29 @@ test('expenses: edit keeps the chosen type for Other and saves the new amount',
+ 
+   // On a phone the form opens in a bottom sheet over the list.
+   const form = page.getByRole('dialog', { name: 'Edit expense' })
+-  await expect(form.getByLabel('Amount')).toHaveValue('555')
++  await expect(form.getByLabel('Amount (INR)')).toHaveValue('555')
+   await expect(form.getByLabel('Want')).toBeChecked()
+-  await form.getByLabel('Amount').fill('600.25')
++  await form.getByLabel('Amount (INR)').fill('600.25')
+   await form.getByRole('button', { name: 'Save changes' }).click()
+ 
+   await expect(form).toBeHidden()
+   await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toContainText('₹600.25')
+ })
+ 
+-test('expenses: delete asks for confirmation first', async ({ page }) => {
++test('expenses: a delete can be undone for 5 seconds, then it is gone', async ({ page }) => {
++  await page.clock.install()
+   await page.goto('/expenses')
+   await page.getByRole('button', { name: 'Delete Gift for Asha' }).click()
+-  await page.getByRole('button', { name: 'Keep' }).click()
++  // Gone from the list at once, with Undo.
++  await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toHaveCount(0)
++  await page.getByRole('status').filter({ hasText: 'Deleted “Gift for Asha”' }).getByRole('button', { name: 'Undo' }).click()
++  await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toHaveCount(1)
+   await expect(page.getByText(/across 24 expenses/)).toBeVisible()
+ 
+   await page.getByRole('button', { name: 'Delete Gift for Asha' }).click()
+-  await page.getByRole('button', { name: 'Confirm delete' }).click()
++  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
++  await page.clock.runFor(5_100)
++  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+   await expect(page.getByText(/across 23 expenses/)).toBeVisible()
+   await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toHaveCount(0)
+ })
+diff --git a/frontend/e2e/mock-api.mjs b/frontend/e2e/mock-api.mjs
+index 65a9c44..3ae706b 100644
+--- a/frontend/e2e/mock-api.mjs
++++ b/frontend/e2e/mock-api.mjs
+@@ -312,6 +312,7 @@ function addExpense(res, body) {
+     amountPaise: body.amountPaise,
+     expenseDate: body.expenseDate ?? today(),
+     description: body.description,
++    paymentMethod: body.paymentMethod ?? null,
+     createdOrder: 1000 + state.expenses.length,
+     clientId: body.clientId,
+     createdAt: new Date().toISOString(),
+@@ -585,7 +586,7 @@ function handle(req, res, body) {
+     if (state.categories.some((c) => c.name.toLowerCase() === body.name.toLowerCase())) {
+       return fail(res, 409, 'A category with this name already exists')
+     }
+-    const category = { id: state.id('c'), name: body.name, type: body.type, archived: false }
++    const category = { id: state.id('c'), name: body.name, type: body.type, archived: false, emoji: body.emoji || null }
+     state.categories.push(category)
+     return send(res, 201, category)
+   }
+@@ -593,7 +594,10 @@ function handle(req, res, body) {
+   if (match) {
+     const category = state.categories.find((c) => c.id === match[1])
+     if (!category) return fail(res, 404, 'Category not found')
+-    if (category.type === null) return fail(res, 409, 'This category cannot be changed')
++    // Other can only get an emoji.
++    const onlyEmoji = method === 'PATCH' && Object.keys(body).every((k) => k === 'emoji')
++    if (category.type === null && !onlyEmoji) return fail(res, 409, 'This category cannot be changed')
++    if (body.emoji !== undefined) category.emoji = body.emoji || null
+     if (method === 'DELETE') {
+       if (state.expenses.some((e) => e.categoryId === category.id)) {
+         return fail(res, 409, 'This category has expenses.')
+@@ -867,6 +871,7 @@ function handle(req, res, body) {
+         categoryId: name ? state.categories.find((c) => c.name === name).id : null,
+         type: null,
+         usedAi: false,
++        paymentMethod: /\b(upi|gpay|phonepe|paytm)\b/i.test(text) ? 'UPI' : /\bcard\b/i.test(text) ? 'CARD' : null,
+         // Like the server: spoken "254 groceries" may have been "250 for groceries".
+         alternativeAmountPaise:
+           body.spoken === true && /\d+[42]\s+[a-z]/i.test(piece) && !/\d\s+(for|to)\b/i.test(piece)
+@@ -899,6 +904,8 @@ function handle(req, res, body) {
+       amountPaise: body.amountPaise,
+       expenseDate: body.expenseDate,
+       description: body.description,
++      // PUT replaces it: left out clears it.
++      paymentMethod: body.paymentMethod ?? null,
+     })
+     return send(res, 200, publicExpense(expense))
+   }
+diff --git a/frontend/e2e/onboarding-and-dashboard.spec.ts b/frontend/e2e/onboarding-and-dashboard.spec.ts
+index 72bc9ca..dcd876a 100644
+--- a/frontend/e2e/onboarding-and-dashboard.spec.ts
++++ b/frontend/e2e/onboarding-and-dashboard.spec.ts
+@@ -30,7 +30,7 @@ test('adding expenses updates the dashboard and flags overspending', async ({ pa
+   await resetApi(request)
+   await page.goto('/add')
+ 
+-  const amount = page.getByLabel('Amount')
++  const amount = page.getByLabel('Amount (INR)')
+   await expect(amount).toBeFocused()
+   await amount.fill('30000')
+   const rent = page.getByRole('button', { name: 'Rent', exact: true })
+@@ -54,7 +54,7 @@ test('adding expenses updates the dashboard and flags overspending', async ({ pa
+ test('Other needs a type, and bad amounts are rejected', async ({ page, request }) => {
+   await resetApi(request)
+   await page.goto('/add')
+-  await page.getByLabel('Amount').fill('1200.5')
++  await page.getByLabel('Amount (INR)').fill('1200.5')
+   await page.getByRole('button', { name: 'Other', exact: true }).click()
+   await page.getByLabel('Description').fill('Gift')
+   await page.getByRole('button', { name: 'Save expense' }).click()
+@@ -64,7 +64,7 @@ test('Other needs a type, and bad amounts are rejected', async ({ page, request
+   await page.getByRole('button', { name: 'Save expense' }).click()
+   await expect(page.getByRole('status')).toContainText('Saved ₹1,200.50 in Other')
+ 
+-  await page.getByLabel('Amount').fill('1.234')
++  await page.getByLabel('Amount (INR)').fill('1.234')
+   await page.getByLabel('Description').fill('Too precise')
+   await page.getByRole('button', { name: 'Save expense' }).click()
+   await expect(page.getByRole('alert')).toContainText('at most 2 decimals')
+diff --git a/frontend/e2e/quick-wins.spec.ts b/frontend/e2e/quick-wins.spec.ts
+new file mode 100644
+index 0000000..80fbb5c
+--- /dev/null
++++ b/frontend/e2e/quick-wins.spec.ts
+@@ -0,0 +1,69 @@
++import { expect, test } from '@playwright/test'
++import { resetApi } from './helpers'
++
++test.beforeEach(async ({ request }) => {
++  await resetApi(request)
++})
++
++test('hide amounts: one tap hides every figure, on every page, until it is shown again', async ({ page }) => {
++  await page.goto('/')
++  await expect(page.getByText('₹•••').first()).toHaveCount(0)
++  await page.getByRole('button', { name: 'Hide amounts' }).filter({ visible: true }).click()
++  await expect(page.getByText('₹••••').first()).toBeVisible()
++  await expect(page.locator('main')).not.toContainText(/₹\d/)
++
++  // It stays hidden on other pages and after a reload, until shown again.
++  await page.goto('/expenses')
++  await expect(page.locator('main')).not.toContainText(/₹\d/)
++  await page.reload()
++  await expect(page.locator('main')).not.toContainText(/₹\d/)
++  await page.goto('/settings')
++  const setting = page.getByRole('switch', { name: /Hide amounts/ })
++  await expect(setting).toBeChecked()
++  await setting.uncheck()
++  await page.goto('/expenses')
++  await expect(page.locator('main')).toContainText(/₹\d/)
++})
++
++test('payment method: chosen when adding, kept when editing, and shown in Reports', async ({ page }) => {
++  await page.goto('/add')
++  await page.getByLabel('Amount (INR)').fill('450')
++  await page.getByLabel('Description').fill('Zomato')
++  await page.getByRole('button', { name: 'Dining' }).click()
++  await page.getByRole('button', { name: 'UPI', exact: true }).click()
++  await expect(page.getByRole('button', { name: 'UPI', exact: true })).toHaveAttribute('aria-pressed', 'true')
++  await page.getByRole('button', { name: 'Save Expense' }).click()
++  await expect(page.getByRole('status').filter({ hasText: 'Saved ₹450' })).toBeVisible()
++
++  await page.goto('/reports')
++  const paid = page.getByRole('article', { name: 'How you paid' })
++  await expect(paid.getByRole('listitem').first()).toContainText('UPI')
++  await expect(paid.getByRole('listitem').first()).toContainText('₹450')
++  await expect(paid).toContainText('Not set')
++})
++
++test('categories: an emoji for a new category and for Other, shown where the icon was', async ({ page }) => {
++  await page.goto('/categories')
++  await page.getByRole('button', { name: 'Choose an emoji' }).first().click()
++  await page.getByRole('button', { name: '🐶' }).click()
++  await page.getByLabel('Category name').fill('Pets')
++  await page.getByRole('button', { name: 'Add', exact: true }).click()
++  await expect(page.locator('.category-row', { hasText: 'Pets' })).toContainText('🐶')
++
++  await page.getByRole('button', { name: 'Emoji for Other' }).click()
++  await page.getByRole('button', { name: '📦' }).click()
++  await expect(page.getByRole('button', { name: /Emoji for Other: 📦/ })).toBeVisible()
++  await page.goto('/add')
++  await expect(page.getByRole('button', { name: /Pets/ })).toContainText('🐶')
++})
++
++test('first-run tips show for a new account and go for good after "Got it"', async ({ page }) => {
++  await page.goto('/')
++  const tips = page.getByRole('region', { name: 'Getting started' })
++  await expect(tips.getByRole('listitem')).toHaveCount(3)
++  await tips.getByRole('button', { name: 'Got it' }).click()
++  await expect(tips).toHaveCount(0)
++  await page.reload()
++  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
++  await expect(page.getByRole('region', { name: 'Getting started' })).toHaveCount(0)
++})
+diff --git a/frontend/src/AppShell.tsx b/frontend/src/AppShell.tsx
+index b04e3c8..8ad6ac6 100644
+--- a/frontend/src/AppShell.tsx
++++ b/frontend/src/AppShell.tsx
+@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
+ import { Link, NavLink, Outlet, useLocation } from 'react-router'
+ import { getCurrentCycle, type Cycle } from './api'
+ import { clearApiCache } from './apiCache'
++import HideAmountsButton from './components/HideAmountsButton'
++import { usePrefs } from './devicePrefs'
+ import { usePullToRefresh } from './usePullToRefresh'
+ import { daysLeftLabel } from './display'
+ import { formatRange } from './dates'
+@@ -47,6 +49,8 @@ const SIDE_LINKS: { to: string; label: string; icon: ReactNode; end?: boolean }[
+ // a floating tab bar in thumb reach with Add in the middle; the other pages live under More.
+ export default function AppShell({ email, onLogout, loggingOut, flash, onDismissFlash, demo = false }: Props) {
+   const { pathname } = useLocation()
++  // Hiding amounts redraws the page, so every figure on it is hidden or shown at once.
++  const { hideAmounts } = usePrefs()
+   const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/categories', '/settings'].some((path) =>
+     pathname.startsWith(path),
+   )
+@@ -117,6 +121,7 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
+             <span className="email" title={email}>
+               {email}
+             </span>
++            <HideAmountsButton />
+             <button
+               type="button"
+               className="icon-plain"
+@@ -153,7 +158,7 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
+           )}
+           {/* The key remounts the page after a pull, which loads it again from the server, and
+               restarts the short entry animation on every new page. */}
+-          <div className="page-enter" key={`${pathname}#${refreshCount}`}>
++          <div className="page-enter" key={`${pathname}#${refreshCount}#${hideAmounts}`}>
+             <Outlet />
+           </div>
+         </main>
+diff --git a/frontend/src/api.ts b/frontend/src/api.ts
+index 0c45434..64b0a00 100644
+--- a/frontend/src/api.ts
++++ b/frontend/src/api.ts
+@@ -649,20 +649,21 @@ export function getHistory(date?: string, count = 6): Promise<CycleHistoryItem[]
+   return requestJson<CycleHistoryItem[]>(`/api/cycles/history?${params}`)
+ }
+ 
+-export type Category = { id: string; name: string; type: BudgetType | null; archived: boolean }
++// emoji is the person's own, shown in place of the icon; null until they pick one.
++export type Category = { id: string; name: string; type: BudgetType | null; archived: boolean; emoji?: string | null }
+ 
+ export function listCategories(includeArchived = false): Promise<Category[]> {
+   return requestJson<Category[]>(`/api/categories${includeArchived ? '?includeArchived=true' : ''}`)
+ }
+ 
+-export function createCategory(name: string, type: BudgetType): Promise<Category> {
+-  return sendJson<Category>('/api/categories', 'POST', { name, type })
++export function createCategory(name: string, type: BudgetType, emoji?: string | null): Promise<Category> {
++  return sendJson<Category>('/api/categories', 'POST', { name, type, ...(emoji ? { emoji } : {}) })
+ }
+ 
+-/** Only the fields given are changed. Other (type null) cannot be changed at all. */
++/** Only the fields given are changed. Other (type null) can only get an emoji. emoji "" removes it. */
+ export function updateCategory(
+   id: string,
+-  changes: { name?: string; type?: BudgetType; archived?: boolean },
++  changes: { name?: string; type?: BudgetType; archived?: boolean; emoji?: string },
+ ): Promise<Category> {
+   return sendJson<Category>(`/api/categories/${encodeURIComponent(id)}`, 'PATCH', changes)
+ }
+@@ -681,6 +682,8 @@ export type Expense = {
+   description: string
+   // When it was logged (ISO with offset), not when the money was spent.
+   createdAt: string | null
++  // UPI, card, cash or bank transfer; absent when not given.
++  paymentMethod?: PaymentMethod | null
+ }
+ 
+ export type NewExpense = {
+@@ -692,8 +695,19 @@ export type NewExpense = {
+   type?: BudgetType
+   // Makes the request safe to repeat: the server stores one expense per id.
+   clientId?: string
++  // How it was paid; optional. Editing replaces it, so leaving it out clears it.
++  paymentMethod?: PaymentMethod | null
+ }
+ 
++export type PaymentMethod = 'UPI' | 'CARD' | 'CASH' | 'BANK'
++
++export const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
++  { value: 'UPI', label: 'UPI' },
++  { value: 'CARD', label: 'Card' },
++  { value: 'CASH', label: 'Cash' },
++  { value: 'BANK', label: 'Bank transfer' },
++]
++
+ // --- Smart add ---
+ 
+ /** One expense read out of text, to check before saving. categoryId is null when none was guessed. */
+@@ -706,6 +720,8 @@ export type SmartAddDraft = {
+   usedAi: boolean
+   /** Set for spoken text when "for" or "to" may have been heard as a digit ("254 groceries"). */
+   alternativeAmountPaise?: number | null
++  /** When the text says how it was paid ("via UPI", "Card XX1234"). */
++  paymentMethod?: PaymentMethod | null
+ }
+ 
+ /**
+diff --git a/frontend/src/components/AskFifty30.tsx b/frontend/src/components/AskFifty30.tsx
+index ea20e63..f167dda 100644
+--- a/frontend/src/components/AskFifty30.tsx
++++ b/frontend/src/components/AskFifty30.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useRef, useState } from 'react'
+ import { askFifty30, type AskResult } from '../api'
+-import { formatPaiseShort } from '../money'
++import { formatPaiseShort, maskAmounts } from '../money'
+ import { listen, speechSupported, type Listening } from '../speech'
+ import { MicIcon, SparkIcon } from './icons'
+ 
+@@ -123,7 +123,7 @@ export default function AskFifty30({ onShow }: Props) {
+       )}
+       {result && (
+         <div role="status" className="ask-answer">
+-          {result.answer ? <p className="answer">{result.answer}</p> : <p className="muted">{result.message}</p>}
++          {result.answer ? <p className="answer">{maskAmounts(result.answer)}</p> : <p className="muted">{result.message}</p>}
+           {result.breakdown.length > 0 && (
+             <ul className="ask-breakdown">
+               {result.breakdown.map((part) => (
+diff --git a/frontend/src/components/CycleSummaryCard.tsx b/frontend/src/components/CycleSummaryCard.tsx
+index 7732642..450b6a2 100644
+--- a/frontend/src/components/CycleSummaryCard.tsx
++++ b/frontend/src/components/CycleSummaryCard.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useState } from 'react'
+ import { getLastCycleSummary, type CycleSummary } from '../api'
+ import { formatRange } from '../dates'
++import { maskAmounts } from '../money'
+ import { SparkIcon } from './icons'
+ 
+ /**
+@@ -32,7 +33,7 @@ export default function CycleSummaryCard() {
+       <p className="muted">{formatRange(summary.cycle.periodStart, summary.cycle.periodEnd)}</p>
+       <ul>
+         {summary.lines.map((line) => (
+-          <li key={line}>{line}</li>
++          <li key={line}>{maskAmounts(line)}</li>
+         ))}
+       </ul>
+       {summary.usedAi && <p className="hint">Written with AI from your own numbers.</p>}
+diff --git a/frontend/src/components/EmojiPicker.tsx b/frontend/src/components/EmojiPicker.tsx
+new file mode 100644
+index 0000000..8ef662a
+--- /dev/null
++++ b/frontend/src/components/EmojiPicker.tsx
+@@ -0,0 +1,77 @@
++import { useId, useState } from 'react'
++
++// Common picks for money categories; any other emoji can be typed or pasted.
++const EMOJIS = [
++  '🏠', '🛒', '🍽️', '🍔', '☕', '🚗', '🚕', '⛽', '💡', '📱',
++  '💊', '🏥', '🎬', '🎮', '🎵', '📚', '🎓', '✈️', '🏖️', '🎁',
++  '👕', '💄', '🐶', '👶', '🏋️', '💰', '📈', '🏦', '💳', '📦',
++]
++
++type Props = {
++  value: string | null
++  onChange: (emoji: string | null) => void
++  disabled?: boolean
++  label?: string
++}
++
++/** A button showing the chosen emoji; opens a grid of common ones, a box for any other, and "None". */
++export default function EmojiPicker({ value, onChange, disabled, label = 'Emoji' }: Props) {
++  const [open, setOpen] = useState(false)
++  const [typed, setTyped] = useState('')
++  const id = useId()
++  const pick = (emoji: string | null) => {
++    onChange(emoji)
++    setOpen(false)
++    setTyped('')
++  }
++  return (
++    <div className="emoji-picker">
++      <button
++        type="button"
++        className="secondary emoji-button"
++        aria-expanded={open}
++        aria-controls={id}
++        aria-label={value ? `${label}: ${value}. Change it` : `Choose an ${label.toLowerCase()}`}
++        disabled={disabled}
++        onClick={() => setOpen((o) => !o)}
++      >
++        {value ? <span className="emoji-glyph">{value}</span> : 'Emoji'}
++      </button>
++      {open && (
++        <div className="emoji-panel" id={id}>
++          <div className="emoji-grid" role="group" aria-label="Pick an emoji">
++            {EMOJIS.map((e) => (
++              <button
++                key={e}
++                type="button"
++                className="emoji-option"
++                aria-pressed={value === e}
++                aria-label={e}
++                onClick={() => pick(e)}
++              >
++                {e}
++              </button>
++            ))}
++          </div>
++          <div className="inline-fields">
++            <input
++              aria-label="Or type or paste an emoji"
++              placeholder="Or paste one"
++              value={typed}
++              maxLength={16}
++              onChange={(e) => setTyped(e.target.value)}
++            />
++            <button type="button" className="secondary" disabled={!typed.trim()} onClick={() => pick(typed.trim())}>
++              Use
++            </button>
++            {value && (
++              <button type="button" className="ghost" onClick={() => pick(null)}>
++                No emoji
++              </button>
++            )}
++          </div>
++        </div>
++      )}
++    </div>
++  )
++}
+diff --git a/frontend/src/components/ExpenseForm.tsx b/frontend/src/components/ExpenseForm.tsx
+index 2749951..8b4f480 100644
+--- a/frontend/src/components/ExpenseForm.tsx
++++ b/frontend/src/components/ExpenseForm.tsx
+@@ -1,5 +1,5 @@
+ import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+-import type { BudgetType, Category, NewExpense } from '../api'
++import { PAYMENT_METHODS, type BudgetType, type Category, type NewExpense, type PaymentMethod } from '../api'
+ import { addDays, todayIst } from '../dates'
+ import { TYPE_LABELS } from '../labels'
+ import { CategoryIcon } from './icons'
+@@ -14,6 +14,7 @@ export type ExpenseFormInitial = {
+   type: BudgetType
+   description: string
+   expenseDate: string
++  paymentMethod?: PaymentMethod | null
+ }
+ 
+ type Props = {
+@@ -52,6 +53,8 @@ export default function ExpenseForm({
+   const [type, setType] = useState<BudgetType | ''>(initialCategory?.type === null ? (initial?.type ?? '') : '')
+   const [description, setDescription] = useState(initial?.description ?? '')
+   const [date, setDate] = useState(initial?.expenseDate ?? todayIst())
++  // Optional; kept after saving in add mode, since people mostly pay the same way.
++  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(initial?.paymentMethod ?? null)
+ 
+   const [error, setError] = useState<string | null>(null)
+   const [success, setSuccess] = useState<string | null>(null)
+@@ -96,6 +99,7 @@ export default function ExpenseForm({
+           expenseDate: date,
+           // The API rejects a type for categories that have their own.
+           ...(needsType && type !== '' ? { type } : {}),
++          ...(paymentMethod ? { paymentMethod } : {}),
+         },
+         category!,
+       )
+@@ -119,7 +123,10 @@ export default function ExpenseForm({
+   return (
+     <form onSubmit={handleSubmit} noValidate className="expense-form">
+       {success && (
+-        <p className="toast" role="status">
++        <p className="toast saved-toast" role="status">
++          <span className="tick" aria-hidden="true">
++            ✓
++          </span>
+           {success}
+         </p>
+       )}
+@@ -206,7 +213,7 @@ export default function ExpenseForm({
+               }}
+             >
+               <span className={c.type ? `type-${c.type.toLowerCase()}` : ''}>
+-                <CategoryIcon name={c.name} type={c.type} size={16} />
++                <CategoryIcon name={c.name} type={c.type} emoji={c.emoji} size={16} />
+               </span>
+               {c.name}
+               {c.archived ? ' (archived)' : ''}
+@@ -215,6 +222,26 @@ export default function ExpenseForm({
+         </div>
+       </fieldset>
+ 
++      <fieldset className="field">
++        <legend>
++          Paid by <span className="hint">optional</span>
++        </legend>
++        <div className="chips pay-chips">
++          {PAYMENT_METHODS.map((m) => (
++            <button
++              key={m.value}
++              type="button"
++              className="chip"
++              aria-pressed={paymentMethod === m.value}
++              // Tapping the chosen one again clears it.
++              onClick={() => setPaymentMethod(paymentMethod === m.value ? null : m.value)}
++            >
++              {m.label}
++            </button>
++          ))}
++        </div>
++      </fieldset>
++
+       {needsType && (
+         <fieldset className="field">
+           <legend>Bucket type</legend>
+diff --git a/frontend/src/components/ExpenseRow.tsx b/frontend/src/components/ExpenseRow.tsx
+index d41440c..6efba47 100644
+--- a/frontend/src/components/ExpenseRow.tsx
++++ b/frontend/src/components/ExpenseRow.tsx
+@@ -5,7 +5,7 @@ import { TYPE_LABELS } from '../labels'
+ import { formatPaiseShort } from '../money'
+ import { CategoryIcon } from './icons'
+ 
+-export type RowCategory = { name: string; type: BudgetType | null }
++export type RowCategory = { name: string; type: BudgetType | null; emoji?: string | null }
+ 
+ type Props = {
+   expense: Expense
+@@ -32,7 +32,7 @@ export default function ExpenseRow({ expense, category, showDate = true, actions
+   const body = (
+     <>
+       <span className={`badge-icon ${typeClass(expense.type)}`}>
+-        <CategoryIcon name={category?.name ?? ''} type={expense.type} />
++        <CategoryIcon name={category?.name ?? ''} type={expense.type} emoji={category?.emoji} />
+       </span>
+       <span className="tx-main">
+         <span className="tx-title">{expense.description}</span>
+diff --git a/frontend/src/components/HideAmountsButton.tsx b/frontend/src/components/HideAmountsButton.tsx
+new file mode 100644
+index 0000000..53e3b71
+--- /dev/null
++++ b/frontend/src/components/HideAmountsButton.tsx
+@@ -0,0 +1,20 @@
++import { setPrefs, usePrefs } from '../devicePrefs'
++import { EyeIcon, EyeOffIcon } from './icons'
++
++/** Hides or shows every amount in the app, on this device. */
++export default function HideAmountsButton({ className = 'icon-plain' }: { className?: string }) {
++  const { hideAmounts } = usePrefs()
++  const label = hideAmounts ? 'Show amounts' : 'Hide amounts'
++  return (
++    <button
++      type="button"
++      className={className}
++      aria-pressed={hideAmounts}
++      aria-label={label}
++      title={label}
++      onClick={() => setPrefs({ hideAmounts: !hideAmounts })}
++    >
++      {hideAmounts ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
++    </button>
++  )
++}
+diff --git a/frontend/src/components/QuickRepeats.tsx b/frontend/src/components/QuickRepeats.tsx
+index 2c41bab..987e2d8 100644
+--- a/frontend/src/components/QuickRepeats.tsx
++++ b/frontend/src/components/QuickRepeats.tsx
+@@ -55,7 +55,7 @@ export default function QuickRepeats({
+                 })
+               }
+             >
+-              <CategoryIcon name={r.category.name} type={r.type ?? r.category.type} size={16} />
++              <CategoryIcon name={r.category.name} type={r.type ?? r.category.type} emoji={r.category.emoji} size={16} />
+               <span>{r.description}</span>
+               <strong className="num">{formatPaiseShort(r.amountPaise)}</strong>
+             </button>
+diff --git a/frontend/src/components/RecurringForm.tsx b/frontend/src/components/RecurringForm.tsx
+index 305b98d..2828910 100644
+--- a/frontend/src/components/RecurringForm.tsx
++++ b/frontend/src/components/RecurringForm.tsx
+@@ -129,7 +129,7 @@ export default function RecurringForm({
+               }}
+             >
+               <span className={c.type ? `type-${c.type.toLowerCase()}` : ''}>
+-                <CategoryIcon name={c.name} type={c.type} size={16} />
++                <CategoryIcon name={c.name} type={c.type} emoji={c.emoji} size={16} />
+               </span>
+               {c.name}
+               {c.archived ? ' (archived)' : ''}
+diff --git a/frontend/src/components/SmartAdd.tsx b/frontend/src/components/SmartAdd.tsx
+index c8a144f..9a25659 100644
+--- a/frontend/src/components/SmartAdd.tsx
++++ b/frontend/src/components/SmartAdd.tsx
+@@ -1,5 +1,15 @@
+ import { useEffect, useRef, useState } from 'react'
+-import { createExpense, readSmartAdd, readSmartAddImage, type BudgetType, type Category, type SmartAddDraft } from '../api'
++import {
++  createExpense,
++  PAYMENT_METHODS,
++  readSmartAdd,
++  readSmartAddImage,
++  type BudgetType,
++  type Category,
++  type PaymentMethod,
++  type SmartAddDraft,
++} from '../api'
++import { buzz } from '../devicePrefs'
+ import { todayIst } from '../dates'
+ import { formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
+ import { shrinkImage } from '../images'
+@@ -18,6 +28,8 @@ type Row = {
+   usedAi: boolean
+   // Spoken "254 groceries" may have been "250 for groceries": both are offered.
+   amounts: number[]
++  // Read from the text when it says ("via UPI"); the person can change it.
++  paymentMethod: PaymentMethod | ''
+   saved: boolean
+   error: string | null
+ }
+@@ -35,6 +47,7 @@ function toRow(d: SmartAddDraft): Row {
+     type: '',
+     usedAi: d.usedAi,
+     amounts: d.alternativeAmountPaise ? [d.alternativeAmountPaise, d.amountPaise] : [],
++    paymentMethod: d.paymentMethod ?? '',
+     saved: false,
+     error: null,
+   }
+@@ -165,6 +178,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
+           description: row.description.trim(),
+           expenseDate: row.date,
+           ...(category.type === null && row.type ? { type: row.type } : {}),
++          ...(row.paymentMethod ? { paymentMethod: row.paymentMethod } : {}),
+           clientId: row.clientId,
+         })
+         next[i] = { ...row, saved: true, error: null }
+@@ -174,6 +188,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
+     }
+     setSaving(false)
+     if (next.every((r) => r.saved)) {
++      buzz()
+       setRows([])
+       changeText('')
+       // Counts the ones saved on an earlier try too.
+@@ -329,6 +344,19 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
+                       disabled={row.saved}
+                       onChange={(e) => update(row.key, { date: e.target.value })}
+                     />
++                    <select
++                      aria-label={`Paid by ${n}`}
++                      value={row.paymentMethod}
++                      disabled={row.saved}
++                      onChange={(e) => update(row.key, { paymentMethod: e.target.value as PaymentMethod | '' })}
++                    >
++                      <option value="">Paid by (optional)</option>
++                      {PAYMENT_METHODS.map((m) => (
++                        <option key={m.value} value={m.value}>
++                          {m.label}
++                        </option>
++                      ))}
++                    </select>
+                   </div>
+                   {row.usedAi && !row.saved && <p className="hint">Read with AI: check it before saving.</p>}
+                   {row.saved && <p className="hint">Saved.</p>}
+diff --git a/frontend/src/components/UpcomingRecurring.tsx b/frontend/src/components/UpcomingRecurring.tsx
+index db6bf28..0eabc77 100644
+--- a/frontend/src/components/UpcomingRecurring.tsx
++++ b/frontend/src/components/UpcomingRecurring.tsx
+@@ -88,7 +88,7 @@ function UpcomingRow({
+   return (
+     <li className="upcoming-row">
+       <span className={`badge-icon ${typeClass(type)}`}>
+-        <CategoryIcon name={category?.name ?? item.description} type={type} />
++        <CategoryIcon name={category?.name ?? item.description} type={type} emoji={category?.emoji} />
+       </span>
+       <span className="tx-main">
+         <span className="tx-title">{item.description}</span>
+diff --git a/frontend/src/components/icons.tsx b/frontend/src/components/icons.tsx
+index 871bb94..a3a15bc 100644
+--- a/frontend/src/components/icons.tsx
++++ b/frontend/src/components/icons.tsx
+@@ -141,6 +141,28 @@ export const SparkIcon = (p: IconProps) => (
+   </Icon>
+ )
+ 
++export const EyeIcon = (p: IconProps) => (
++  <Icon {...p}>
++    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
++    <circle cx="12" cy="12" r="3" />
++  </Icon>
++)
++
++export const EyeOffIcon = (p: IconProps) => (
++  <Icon {...p}>
++    <path d="M9.9 5.7A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4" />
++    <path d="M6.3 7.3C3.8 9 2.5 12 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4.6-1.2" />
++    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
++    <path d="M3 3l18 18" />
++  </Icon>
++)
++
++export const CloseIcon = (p: IconProps) => (
++  <Icon {...p}>
++    <path d="M6 6l12 12M18 6L6 18" />
++  </Icon>
++)
++
+ export const PencilIcon = (p: IconProps) => (
+   <Icon {...p}>
+     <path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z" />
+@@ -297,7 +319,20 @@ const TYPE_FALLBACK: Record<BudgetType, (p: IconProps) => ReactNode> = {
+ }
+ 
+ /** Picks an icon from the category's name, falling back to one for its type. */
+-export function CategoryIcon({ name, type, ...p }: IconProps & { name: string; type: BudgetType | null }) {
++/** The category's own emoji when it has one, otherwise an icon picked from its name or type. */
++export function CategoryIcon({
++  name,
++  type,
++  emoji,
++  ...p
++}: IconProps & { name: string; type: BudgetType | null; emoji?: string | null }) {
++  if (emoji) {
++    return (
++      <span className="emoji-glyph" style={{ fontSize: (p.size ?? 20) * 0.95 }} aria-hidden="true">
++        {emoji}
++      </span>
++    )
++  }
+   const key = name.toLowerCase()
+   const Match = ICON_RULES.find(([pattern]) => pattern.test(key))?.[1] ?? (type ? TYPE_FALLBACK[type] : MoreIcon)
+   return <Match {...p} />
+diff --git a/frontend/src/devicePrefs.ts b/frontend/src/devicePrefs.ts
+new file mode 100644
+index 0000000..0150c16
+--- /dev/null
++++ b/frontend/src/devicePrefs.ts
+@@ -0,0 +1,77 @@
++import { useSyncExternalStore } from 'react'
++
++// Choices that belong to this device rather than the account: hiding amounts, vibrating on save,
++// and which first-run tips were dismissed. Kept in localStorage; when it can't be used (private
++// mode), the defaults apply for the visit.
++
++export type DevicePrefs = {
++  hideAmounts: boolean
++  vibrate: boolean
++  // "Don't like the vibration?" is shown once, after the first save.
++  vibrateHintShown: boolean
++  tipsDismissed: boolean
++}
++
++const KEY = 'fifty30.devicePrefs'
++const DEFAULTS: DevicePrefs = { hideAmounts: false, vibrate: true, vibrateHintShown: false, tipsDismissed: false }
++
++let current: DevicePrefs = read()
++const listeners = new Set<() => void>()
++
++function read(): DevicePrefs {
++  try {
++    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<DevicePrefs>
++    return { ...DEFAULTS, ...saved }
++  } catch {
++    return { ...DEFAULTS }
++  }
++}
++
++export function getPrefs(): DevicePrefs {
++  return current
++}
++
++export function setPrefs(changes: Partial<DevicePrefs>): void {
++  current = { ...current, ...changes }
++  try {
++    localStorage.setItem(KEY, JSON.stringify(current))
++  } catch {
++    // Not saved; still applies until the page is closed.
++  }
++  for (const listener of listeners) listener()
++}
++
++function subscribe(listener: () => void) {
++  listeners.add(listener)
++  return () => listeners.delete(listener)
++}
++
++export function usePrefs(): DevicePrefs {
++  return useSyncExternalStore(subscribe, getPrefs, getPrefs)
++}
++
++/** A short buzz on phones that support it, when vibration is on. */
++export function buzz(): void {
++  if (!current.vibrate || !canVibrate()) return
++  try {
++    navigator.vibrate?.(30)
++  } catch {
++    // Not supported: nothing to do.
++  }
++}
++
++/** True on a phone whose browser can vibrate (Android Chrome; not iPhones or computers). */
++export function canVibrate(): boolean {
++  try {
++    return typeof navigator.vibrate === 'function' && matchMedia('(pointer: coarse)').matches
++  } catch {
++    return false
++  }
++}
++
++/** After the first save that buzzed, once: where to turn it off. Empty otherwise. */
++export function vibrationHint(): string {
++  if (!current.vibrate || current.vibrateHintShown || !canVibrate()) return ''
++  setPrefs({ vibrateHintShown: true })
++  return " Don't like the vibration? Turn it off in Settings."
++}
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index 820b955..b8357b8 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -4872,6 +4872,10 @@ form.goal-add button {
+ }
+ 
+ .o-compare {
++  order: 7;
++}
++
++.o-paid {
+   order: 6;
+ }
+ 
+@@ -5419,6 +5423,253 @@ form.goal-add button {
+   font-size: 0.8125rem;
+ }
+ 
++/* ---- quick wins: saved tick, first-run tips, emoji, hide amounts, undo ---- */
++.saved-toast {
++  display: flex;
++  align-items: flex-start;
++  gap: 0.5rem;
++}
++
++.saved-toast .tick {
++  display: inline-grid;
++  place-items: center;
++  flex: none;
++  width: 1.4rem;
++  height: 1.4rem;
++  border-radius: 999px;
++  background: var(--save);
++  color: #fff;
++  font-size: 0.8rem;
++  font-weight: 800;
++  animation: tick-pop 420ms var(--ease-out, ease-out) both;
++}
++
++@keyframes tick-pop {
++  0% {
++    transform: scale(0.3);
++    opacity: 0;
++  }
++  60% {
++    transform: scale(1.15);
++    opacity: 1;
++  }
++  100% {
++    transform: scale(1);
++  }
++}
++
++.first-tips ol {
++  margin: 0;
++  padding: 0;
++  list-style: none;
++  display: grid;
++  gap: 0.6rem;
++}
++
++.first-tips li {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 0.75rem;
++  padding: 0.6rem 0.75rem;
++  border-radius: 12px;
++  background: var(--surface-2);
++}
++
++.first-tips .button {
++  flex: none;
++  white-space: nowrap;
++}
++
++.first-tips .card-head {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 0.75rem;
++  margin-bottom: 0.6rem;
++}
++
++.first-tips h2 {
++  margin: 0;
++  font-size: 1.0625rem;
++}
++
++.emoji-glyph {
++  display: inline-block;
++  line-height: 1;
++}
++
++.dash-head .hide-amounts {
++  align-self: center;
++}
++
++.undo-bar {
++  position: fixed;
++  left: 50%;
++  bottom: calc(env(safe-area-inset-bottom, 0px) + 6.5rem);
++  z-index: 60;
++  display: flex;
++  align-items: center;
++  gap: 0.75rem;
++  max-width: min(92vw, 30rem);
++  padding: 0.5rem 0.5rem 0.5rem 1rem;
++  border-radius: 14px;
++  background: var(--text);
++  color: var(--surface);
++  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
++  transform: translateX(-50%);
++  animation: undo-in 200ms var(--ease-out, ease-out) both;
++}
++
++.undo-bar span {
++  flex: 1;
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.undo-bar button {
++  flex: none;
++  background: transparent;
++  color: var(--surface);
++  border: 1px solid color-mix(in srgb, var(--surface) 40%, transparent);
++}
++
++.undo-bar .undo-timer {
++  position: absolute;
++  left: 0.75rem;
++  right: 0.75rem;
++  bottom: 3px;
++  height: 2px;
++  border-radius: 2px;
++  background: color-mix(in srgb, var(--surface) 55%, transparent);
++  transform-origin: left;
++  animation: undo-timer 5s linear both;
++}
++
++@keyframes undo-in {
++  from {
++    opacity: 0;
++    transform: translate(-50%, 12px);
++  }
++}
++
++@keyframes undo-timer {
++  from {
++    transform: scaleX(1);
++  }
++  to {
++    transform: scaleX(0);
++  }
++}
++
++@media (min-width: 1024px) {
++  .undo-bar {
++    bottom: 2rem;
++  }
++}
++
++.pay-chips .chip {
++  min-width: 4.5rem;
++  justify-content: center;
++}
++
++.paid-list {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++  display: grid;
++  gap: 0.75rem;
++}
++
++.paid-list li {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) auto;
++  gap: 0.3rem 0.75rem;
++}
++
++.paid-list .name {
++  font-weight: 600;
++}
++
++.paid-list .bar {
++  grid-column: 1 / -1;
++  height: 8px;
++  border-radius: 999px;
++  background: var(--track);
++  overflow: hidden;
++}
++
++.paid-list .fill {
++  display: block;
++  height: 100%;
++  border-radius: 999px;
++  background: var(--need);
++  animation: fill-in 700ms var(--ease-out, ease-out) both;
++}
++
++.paid-list .fill.none {
++  background: var(--slate, var(--muted));
++}
++
++.paid-list .small {
++  grid-column: 1 / -1;
++  font-size: 0.8125rem;
++}
++
++.emoji-picker {
++  position: relative;
++}
++
++.emoji-button {
++  min-width: 3.25rem;
++  font-size: 1.1rem;
++}
++
++.emoji-panel {
++  margin-top: 0.5rem;
++  padding: 0.75rem;
++  border: 1px solid var(--border);
++  border-radius: 14px;
++  background: var(--surface);
++  box-shadow: var(--shadow);
++  display: grid;
++  gap: 0.6rem;
++}
++
++.inline-form .emoji-picker {
++  margin-bottom: 0.6rem;
++}
++
++.emoji-grid {
++  display: grid;
++  grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
++  gap: 0.25rem;
++}
++
++.emoji-option {
++  min-height: 44px;
++  padding: 0;
++  border: 1px solid transparent;
++  border-radius: 10px;
++  background: transparent;
++  font-size: 1.35rem;
++}
++
++.emoji-option:hover,
++.emoji-option[aria-pressed='true'] {
++  background: var(--surface-2);
++  border-color: var(--border);
++}
++
++.label-text {
++  display: block;
++  margin-bottom: 0.35rem;
++  font-weight: 600;
++  font-size: 0.875rem;
++}
++
+ /* ---- motion ----
+    Small and quick: things fade and rise a few pixels as they appear, bars and rings fill from
+    empty, and controls ease between states. All of it is off under reduced motion (see the top). */
+diff --git a/frontend/src/money.ts b/frontend/src/money.ts
+index aa49f93..0ccdde2 100644
+--- a/frontend/src/money.ts
++++ b/frontend/src/money.ts
+@@ -1,3 +1,5 @@
++import { getPrefs } from './devicePrefs'
++
+ // All amounts are integer paise (1 rupee = 100 paise), matching the API.
+ // Conversion is done on the text, never through floating point, so "0.1" is exactly 10 paise.
+ 
+@@ -22,8 +24,19 @@ export function parseRupeesToPaise(text: string): number | null {
+ 
+ const RUPEE_GROUPING = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
+ 
++/** What every amount shows while "Hide amounts" is on. */
++export const HIDDEN_AMOUNT = '₹••••'
++
++const hidden = () => getPrefs().hideAmounts
++
++/** Text from the server (AI lines, answers) with its amounts hidden while "Hide amounts" is on. */
++export function maskAmounts(text: string): string {
++  return hidden() ? text.replace(/[−-]?₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:k|L|Cr)\b)?/g, HIDDEN_AMOUNT) : text
++}
++
+ /** Formats paise as Indian rupees with 2 decimals: 12345678 -> "₹1,23,456.78", -500 -> "-₹5.00". */
+ export function formatPaise(paise: number): string {
++  if (hidden()) return HIDDEN_AMOUNT
+   const sign = paise < 0 ? '-' : ''
+   const abs = Math.abs(paise)
+   const rupees = Math.trunc(abs / 100)
+@@ -53,6 +66,7 @@ export function paiseToInput(paise: number): string {
+ 
+ /** Like formatPaise but drops ".00" on whole rupees, for chart labels: 2500000 -> "₹25,000", 133250 -> "₹1,332.50". */
+ export function formatPaiseShort(paise: number): string {
++  if (hidden()) return HIDDEN_AMOUNT
+   const full = formatPaise(paise)
+   return paise % 100 === 0 ? full.slice(0, -3) : full
+ }
+@@ -62,6 +76,7 @@ export function formatPaiseShort(paise: number): string {
+  * 250000000 -> "₹25L", 1000000000 -> "₹1Cr". Below ₹1,000 it is the plain amount.
+  */
+ export function formatPaiseCompact(paise: number): string {
++  if (hidden()) return '₹••'
+   const sign = paise < 0 ? '−' : ''
+   const rupees = Math.abs(paise) / 100
+   const unit = (value: number, suffix: string) => {
+diff --git a/frontend/src/pages/AddExpense.tsx b/frontend/src/pages/AddExpense.tsx
+index 4e97e8c..4957be4 100644
+--- a/frontend/src/pages/AddExpense.tsx
++++ b/frontend/src/pages/AddExpense.tsx
+@@ -18,6 +18,7 @@ import SmartAdd from '../components/SmartAdd'
+ import { todayIst } from '../dates'
+ import { quickRepeats, repeatExpense, type QuickRepeat } from '../quickRepeats'
+ import { ArrowLeftIcon } from '../components/icons'
++import { buzz, vibrationHint } from '../devicePrefs'
+ import { formatPaise } from '../money'
+ 
+ // How many recent expenses decide the chip order. Enough to cover a few days of logging.
+@@ -51,9 +52,10 @@ export default function AddExpense() {
+   // Saves the expense; a failure (offline included) is shown under the form and nothing is kept.
+   async function send(expense: NewExpense, category: Category): Promise<Logged> {
+     const saved = await createExpense(expense)
++    buzz()
+     const alert = await budgetNote(saved)
+     return {
+-      message: `Saved ${formatPaise(saved.amountPaise)} in ${category.name}.${alert ? ` ${alert}` : ''}`,
++      message: `Saved ${formatPaise(saved.amountPaise)} in ${category.name}.${alert ? ` ${alert}` : ''}${vibrationHint()}`,
+       undo: () => deleteExpense(saved.id),
+     }
+   }
+diff --git a/frontend/src/pages/Categories.tsx b/frontend/src/pages/Categories.tsx
+index 4b2c360..ceb9aad 100644
+--- a/frontend/src/pages/Categories.tsx
++++ b/frontend/src/pages/Categories.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react'
+ import { createCategory, deleteCategory, listCategories, updateCategory, type BudgetType, type Category } from '../api'
++import EmojiPicker from '../components/EmojiPicker'
+ import { CategoryIcon } from '../components/icons'
+ import { typeClass } from '../display'
+ import { TYPE_COLORS, TYPE_LABELS } from '../labels'
+@@ -104,13 +105,20 @@ export default function Categories() {
+                   <div className="category-summary">
+                     <span className="category-name">
+                       <span className="badge-icon small">
+-                        <CategoryIcon name={c.name} type={null} size={18} />
++                        <CategoryIcon name={c.name} type={null} emoji={c.emoji} size={18} />
+                       </span>
+                       {c.name}
+                     </span>
+                     <span className="muted">Built in</span>
+                   </div>
+                   <p className="hint">You choose need, want or investment for each expense.</p>
++                  <EmojiPicker
++                    value={c.emoji ?? null}
++                    label={`Emoji for ${c.name}`}
++                    onChange={(e) => {
++                      void updateCategory(c.id, { emoji: e ?? '' }).then(replace, () => {})
++                    }}
++                  />
+                 </li>
+               ))}
+             </ul>
+@@ -138,6 +146,7 @@ function AddCategoryForm({ onAdded }: { onAdded: (category: Category) => void })
+   const [type, setType] = useState<BudgetType>('WANT')
+   const [error, setError] = useState<string | null>(null)
+   const [submitting, setSubmitting] = useState(false)
++  const [emoji, setEmoji] = useState<string | null>(null)
+ 
+   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault()
+@@ -150,8 +159,9 @@ function AddCategoryForm({ onAdded }: { onAdded: (category: Category) => void })
+     setSubmitting(true)
+     setError(null)
+     try {
+-      onAdded(await createCategory(trimmed, type))
++      onAdded(await createCategory(trimmed, type, emoji))
+       setName('')
++      setEmoji(null)
+     } catch (e) {
+       setError(e instanceof Error ? e.message : 'Something went wrong')
+     } finally {
+@@ -162,6 +172,7 @@ function AddCategoryForm({ onAdded }: { onAdded: (category: Category) => void })
+   return (
+     <form className="card inline-form" onSubmit={handleSubmit} noValidate>
+       <h2>New category</h2>
++      <EmojiPicker value={emoji} onChange={setEmoji} />
+       <div className="inline-fields">
+         <input
+           aria-label="Category name"
+@@ -242,7 +253,7 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
+       <div className="category-summary">
+         <span className="category-name">
+           <span className={`badge-icon small ${typeClass(category.type)}`}>
+-            <CategoryIcon name={category.name} type={category.type} size={18} />
++            <CategoryIcon name={category.name} type={category.type} emoji={category.emoji} size={18} />
+           </span>
+           {category.name}
+         </span>
+@@ -276,6 +287,15 @@ function CategoryRow({ category, onChanged, onDeleted }: RowProps) {
+             </div>
+           </form>
+ 
++          <div className="field">
++            <span className="label-text">Emoji</span>
++            <EmojiPicker
++              value={category.emoji ?? null}
++              disabled={busy}
++              onChange={(e) => run(async () => onChanged(await updateCategory(category.id, { emoji: e ?? '' })))}
++            />
++          </div>
++
+           <div className="field">
+             <label htmlFor={`${panelId}-type`}>Type</label>
+             <select
+diff --git a/frontend/src/pages/Dashboard.tsx b/frontend/src/pages/Dashboard.tsx
+index c5019a9..4479e5f 100644
+--- a/frontend/src/pages/Dashboard.tsx
++++ b/frontend/src/pages/Dashboard.tsx
+@@ -15,6 +15,8 @@ import {
+   type RecurringExpense,
+ } from '../api'
+ import CycleSpendChart from '../components/CycleSpendChart'
++import HideAmountsButton from '../components/HideAmountsButton'
++import { setPrefs, usePrefs } from '../devicePrefs'
+ import CycleSummaryCard from '../components/CycleSummaryCard'
+ import Donut from '../components/Donut'
+ import ExpenseRow from '../components/ExpenseRow'
+@@ -166,6 +168,7 @@ export default function Dashboard({ me }: { me: Me }) {
+               <ChevronRightIcon />
+             </button>
+           </div>
++          <HideAmountsButton className="icon-plain hide-amounts" />
+         </div>
+         {/* Phones: top right, next to the greeting. Wide screens: after the cycle switch. */}
+         <Link to="/settings" className="avatar" aria-label="Settings" title={me.email}>
+@@ -195,6 +198,7 @@ export default function Dashboard({ me }: { me: Me }) {
+         />
+       )}
+ 
++      {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
+       {isCurrent && <BudgetAlerts report={report} />}
+       <Warnings report={report} isCurrent={isCurrent} />
+       {/* The first week of a new cycle: how the last one went. */}
+@@ -830,3 +834,43 @@ function RecentCard({ items, categories }: { items: Expense[] | null; categories
+     </article>
+   )
+ }
++
++const TIPS = [
++  { title: 'Log what you spend.', text: 'It takes a few seconds.', to: '/add', action: 'Add expense' },
++  { title: 'Type or say it.', text: 'In Smart add, “250 for groceries” fills the form for you.', to: '/add', action: 'Try it' },
++  {
++    title: 'Save for something.',
++    text: 'Fifty30 works out what to put aside each pay cycle.',
++    to: '/goals',
++    action: 'Add a goal',
++  },
++]
++
++// Three short hints for a new account; gone for good on this device after "Got it".
++function FirstTips({ recentCount }: { recentCount: number | null }) {
++  const { tipsDismissed } = usePrefs()
++  // Only while the account is new: someone with plenty of expenses knows their way around.
++  if (tipsDismissed || recentCount === null || recentCount >= 10) return null
++  return (
++    <section className="card first-tips" aria-label="Getting started">
++      <div className="card-head">
++        <h2>Getting started</h2>
++        <button type="button" className="secondary small" onClick={() => setPrefs({ tipsDismissed: true })}>
++          Got it
++        </button>
++      </div>
++      <ol>
++        {TIPS.map((tip) => (
++          <li key={tip.title}>
++            <span className="tip-text">
++              <strong>{tip.title}</strong> {tip.text}
++            </span>
++            <Link to={tip.to} className="button secondary small">
++              {tip.action}
++            </Link>
++          </li>
++        ))}
++      </ol>
++    </section>
++  )
++}
+diff --git a/frontend/src/pages/Expenses.tsx b/frontend/src/pages/Expenses.tsx
+index 3b03576..3b2fcfd 100644
+--- a/frontend/src/pages/Expenses.tsx
++++ b/frontend/src/pages/Expenses.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useState } from 'react'
++import { useEffect, useRef, useState } from 'react'
+ import { Link, useSearchParams } from 'react-router'
+ import {
+   deleteExpense,
+@@ -24,6 +24,8 @@ import Sheet from '../components/Sheet'
+ import { useIsPhone } from '../useIsPhone'
+ 
+ const PAGE_SIZE = 20
++// How long "Deleted · Undo" stays before the expense is really deleted.
++const UNDO_MS = 5_000
+ // Typing pauses this long before the list reloads, so each key press is not a request.
+ const SEARCH_DELAY_MS = 300
+ 
+@@ -69,8 +71,10 @@ export default function Expenses() {
+   const [error, setError] = useState<string | null>(null)
+ 
+   const [editingId, setEditingId] = useState<string | null>(null)
+-  const [deletingId, setDeletingId] = useState<string | null>(null)
+-  const [deleting, setDeleting] = useState(false)
++  // Deleted but still undoable for 5 seconds: hidden from the list, then really deleted.
++  const [pendingDelete, setPendingDelete] = useState<Expense | null>(null)
++  const pendingRef = useRef<Expense | null>(null)
++  const undoTimer = useRef<number | undefined>(undefined)
+   const [downloading, setDownloading] = useState(false)
+   const isPhone = useIsPhone()
+   // The wide-screen popover's open state, so Done can close it.
+@@ -130,7 +134,6 @@ export default function Expenses() {
+ 
+   function closeRow() {
+     setEditingId(null)
+-    setDeletingId(null)
+   }
+ 
+   // Any filter change goes back to the first page.
+@@ -166,12 +169,16 @@ export default function Expenses() {
+     }
+   }
+ 
+-  async function handleDelete(expense: Expense) {
+-    setDeleting(true)
+-    setError(null)
++  // Deletes the expense that was waiting, now. Called when the 5 seconds are up, when another
++  // expense is deleted, and when the page closes.
++  async function finishDelete() {
++    window.clearTimeout(undoTimer.current)
++    const expense = pendingRef.current
++    pendingRef.current = null
++    setPendingDelete(null)
++    if (!expense) return
+     try {
+       await deleteExpense(expense.id)
+-      closeRow()
+       // Deleting the last row of a later page would leave an empty page.
+       if (page && page.items.length === 1 && page.page > 0) {
+         goToPage(page.page - 1)
+@@ -180,11 +187,41 @@ export default function Expenses() {
+       }
+     } catch (e) {
+       setError(e instanceof Error ? e.message : 'Something went wrong')
+-    } finally {
+-      setDeleting(false)
+     }
+   }
+ 
++  function handleDelete(expense: Expense) {
++    if (pendingRef.current) void finishDelete()
++    closeRow()
++    setError(null)
++    pendingRef.current = expense
++    setPendingDelete(expense)
++    undoTimer.current = window.setTimeout(() => void finishDelete(), UNDO_MS)
++  }
++
++  function undoDelete() {
++    window.clearTimeout(undoTimer.current)
++    pendingRef.current = null
++    setPendingDelete(null)
++  }
++
++  // Leaving the page (or closing the tab) doesn't keep a deleted expense: it is deleted then.
++  useEffect(() => {
++    const flush = () => {
++      const expense = pendingRef.current
++      if (expense) {
++        pendingRef.current = null
++        deleteExpense(expense.id).catch(() => {})
++      }
++    }
++    window.addEventListener('pagehide', flush)
++    return () => {
++      window.removeEventListener('pagehide', flush)
++      window.clearTimeout(undoTimer.current)
++      flush()
++    }
++  }, [])
++
+   // Editing may keep an archived category in place, but never move into one.
+   function editableCategories(expense: Expense): Category[] {
+     return (categories ?? [])
+@@ -398,7 +435,7 @@ export default function Expenses() {
+                 )}
+               </div>
+               <ul className="tx-list">
+-                {items.map((expense) => {
++                {items.filter((expense) => expense.id !== pendingDelete?.id).map((expense) => {
+                   const category = categoryById.get(expense.categoryId)
+                   if (editingId === expense.id && !isPhone) {
+                     return (
+@@ -427,10 +464,7 @@ export default function Expenses() {
+                         expense={expense}
+                         category={category}
+                         showDate={false}
+-                        onOpen={() => {
+-                          setEditingId(expense.id)
+-                          setDeletingId(null)
+-                        }}
++                        onOpen={() => setEditingId(expense.id)}
+                         openLabel={`Edit ${expense.description}, ${formatPaiseShort(expense.amountPaise)}`}
+                         actions={
+                           <span className="tx-actions">
+@@ -438,10 +472,7 @@ export default function Expenses() {
+                               type="button"
+                               className="icon-plain edit-action"
+                               aria-label={`Edit ${expense.description}`}
+-                              onClick={() => {
+-                                setEditingId(expense.id)
+-                                setDeletingId(null)
+-                              }}
++                              onClick={() => setEditingId(expense.id)}
+                             >
+                               <PencilIcon size={18} />
+                             </button>
+@@ -449,34 +480,13 @@ export default function Expenses() {
+                               type="button"
+                               className="icon-plain"
+                               aria-label={`Delete ${expense.description}`}
+-                              onClick={() => {
+-                                setDeletingId(expense.id)
+-                                setEditingId(null)
+-                              }}
++                              onClick={() => handleDelete(expense)}
+                             >
+                               <TrashIcon size={18} />
+                             </button>
+                           </span>
+                         }
+                       />
+-                      {deletingId === expense.id && (
+-                        <div className="delete-zone" role="group" aria-label="Confirm delete">
+-                          <span>Delete “{expense.description}” for good?</span>
+-                          <div className="row-actions">
+-                            <button
+-                              type="button"
+-                              className="danger"
+-                              disabled={deleting}
+-                              onClick={() => handleDelete(expense)}
+-                            >
+-                              {deleting ? 'Deleting…' : 'Confirm delete'}
+-                            </button>
+-                            <button type="button" className="secondary" disabled={deleting} onClick={closeRow}>
+-                              Keep
+-                            </button>
+-                          </div>
+-                        </div>
+-                      )}
+                     </li>
+                   )
+                 })}
+@@ -485,6 +495,16 @@ export default function Expenses() {
+           ))
+         ))}
+ 
++      {pendingDelete && (
++        <div className="undo-bar" role="status">
++          <span>Deleted “{pendingDelete.description}”</span>
++          <button type="button" className="small" onClick={undoDelete}>
++            Undo
++          </button>
++          <span className="undo-timer" aria-hidden="true" key={pendingDelete.id} />
++        </div>
++      )}
++
+       {isPhone && (
+         <Sheet open={editingExpense !== null} title="Edit expense" onClose={closeRow}>
+           {editingExpense && (
+diff --git a/frontend/src/pages/Goals.tsx b/frontend/src/pages/Goals.tsx
+index d97fbad..a034367 100644
+--- a/frontend/src/pages/Goals.tsx
++++ b/frontend/src/pages/Goals.tsx
+@@ -18,7 +18,7 @@ import Meter from '../components/Meter'
+ import PageSkeleton from '../components/PageSkeleton'
+ import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from '../components/icons'
+ import { formatDate, todayIst, addDays } from '../dates'
+-import { formatPaiseShort as formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
++import { formatPaiseShort as formatPaise, maskAmounts, paiseToInput, parseRupeesToPaise } from '../money'
+ 
+ /**
+  * Saving goals: "Goa trip, ₹40,000 by May". Fifty30 works out what to put aside each pay cycle and
+@@ -271,7 +271,7 @@ function Coach() {
+         <>
+           <ul>
+             {coach.lines.map((line) => (
+-              <li key={line}>{line}</li>
++              <li key={line}>{maskAmounts(line)}</li>
+             ))}
+           </ul>
+           {coach.usedAi && <p className="hint">Written with AI from your own numbers.</p>}
+diff --git a/frontend/src/pages/Reports.tsx b/frontend/src/pages/Reports.tsx
+index 8175e15..08683dc 100644
+--- a/frontend/src/pages/Reports.tsx
++++ b/frontend/src/pages/Reports.tsx
+@@ -11,6 +11,7 @@ import {
+   getYearReport,
+   listExpenses,
+   listGoals,
++  PAYMENT_METHODS,
+   listRecurring,
+   type GoalsOverview,
+   type Expense,
+@@ -30,9 +31,9 @@ import LineChart from '../components/LineChart'
+ import CycleSpendChart from '../components/CycleSpendChart'
+ import Donut from '../components/Donut'
+ import { SLICE_COLORS } from '../display'
+-import { byWeekday, categoryChanges, daysCovered, heatLevel, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
++import { byWeekday, categoryChanges, daysCovered, heatLevel, paymentBreakdown, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
+ import { addDays, formatDate, formatRange, todayIst } from '../dates'
+-import { formatPaiseCompact, formatPaiseShort } from '../money'
++import { formatPaiseCompact, formatPaiseShort, maskAmounts } from '../money'
+ import {
+   categoryExpensesLink,
+   categoryInsights,
+@@ -213,7 +214,7 @@ function Insights({ lines }: { lines: string[] }) {
+     <section className="card insights" aria-label="Highlights">
+       <ul>
+         {lines.map((line) => (
+-          <li key={line}>{line}</li>
++          <li key={line}>{maskAmounts(line)}</li>
+         ))}
+       </ul>
+     </section>
+@@ -823,7 +824,7 @@ function YearReviewBody({ year, items, today }: { year: number; items: CycleHist
+       </div>
+       <ul className="review-lines">
+         {yearReviewLines(review).map((line) => (
+-          <li key={line}>{line}</li>
++          <li key={line}>{maskAmounts(line)}</li>
+         ))}
+       </ul>
+       {top.length > 0 && (
+@@ -1424,6 +1425,44 @@ function SavingChances({ data }: { data: Overview }) {
+   )
+ }
+ 
++const METHOD_LABELS: Record<string, string> = Object.fromEntries(PAYMENT_METHODS.map((m) => [m.value, m.label]))
++
++// Needs and wants this cycle by how they were paid; only once some expense says.
++function HowYouPaid({ expenses }: { expenses: Expense[] }) {
++  const rows = paymentBreakdown(expenses)
++  if (rows.length === 0) return null
++  const max = Math.max(...rows.map((r) => r.totalPaise), 1)
++  return (
++    <article className="card" aria-labelledby="paid-title">
++      <div className="card-head">
++        <div>
++          <h2 id="paid-title">How you paid</h2>
++          <p className="muted">Needs and wants this cycle</p>
++        </div>
++      </div>
++      <ul className="paid-list" aria-label="Spending by payment method">
++        {rows.map((r) => (
++          <li key={r.method ?? 'none'}>
++            <span className="name">{r.method ? METHOD_LABELS[r.method] : 'Not set'}</span>
++            <span className="num">
++              {formatPaiseShort(r.totalPaise)} <span className="muted small">{r.sharePct}%</span>
++            </span>
++            <span className="bar" aria-hidden="true">
++              <span
++                className={r.method ? 'fill' : 'fill none'}
++                style={{ width: `${(r.totalPaise / max) * 100}%` }}
++              />
++            </span>
++            <span className="muted small">
++              {r.count} {r.count === 1 ? 'expense' : 'expenses'}
++            </span>
++          </li>
++        ))}
++      </ul>
++    </article>
++  )
++}
++
+ function TopExpenses({ data }: { data: Overview }) {
+   const top = topExpenses(data.expenses)
+   const names = new Map(data.current.categories.map((c) => [c.categoryId, c.name]))
+@@ -1518,7 +1557,7 @@ function SmartInsights({ lines, chances }: { lines: string[]; chances: SavingCha
+       )}
+       <ul>
+         {(worded ?? lines).map((line) => (
+-          <li key={line}>{line}</li>
++          <li key={line}>{maskAmounts(line)}</li>
+         ))}
+       </ul>
+     </section>
+@@ -1570,6 +1609,9 @@ function ThisCycle() {
+           <div className="o-top">
+             <TopExpenses data={data} />
+           </div>
++          <div className="o-paid">
++            <HowYouPaid expenses={data.expenses} />
++          </div>
+           {previous && previousMonth && shares.length > 0 && previous.needs.spentPaise + previous.wants.spentPaise > 0 && (
+             <div className="o-compare">
+               <article className="card" aria-labelledby="compare-title">
+diff --git a/frontend/src/pages/Settings.tsx b/frontend/src/pages/Settings.tsx
+index 49273b2..309791f 100644
+--- a/frontend/src/pages/Settings.tsx
++++ b/frontend/src/pages/Settings.tsx
+@@ -1,3 +1,4 @@
++import { setPrefs, usePrefs } from '../devicePrefs'
+ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+ import {
+   changeBonus,
+@@ -94,6 +95,7 @@ export default function Settings({
+         <PayDaySettings me={me} onUserChanged={onUserChanged} />
+         <NotificationsCard />
+         <AppearanceSettings />
++        <DeviceSettings />
+         <ResetData onReset={onDataReset} />
+         <DeleteAccount onDeleted={onAccountDeleted} />
+       </div>
+@@ -614,6 +616,47 @@ function AppearanceSettings() {
+   )
+ }
+ 
++// Choices kept on this device only: hiding amounts and vibrating on save.
++function DeviceSettings() {
++  const prefs = usePrefs()
++  const rows: { key: 'hideAmounts' | 'vibrate'; label: string; hint: string }[] = [
++    {
++      key: 'hideAmounts',
++      label: 'Hide amounts',
++      hint: 'Shows ₹•••• instead of every amount, for using Fifty30 in public. The eye button does the same.',
++    },
++    {
++      key: 'vibrate',
++      label: 'Vibrate when you add an expense',
++      hint: 'A short buzz on phones that support it.',
++    },
++  ]
++  return (
++    <article className="card" aria-labelledby="device-title">
++      <fieldset className="field">
++        <legend>
++          <h2 id="device-title">On this device</h2>
++        </legend>
++        {rows.map((row) => (
++          <label key={row.key} className="switch-row">
++            <input
++              type="checkbox"
++              role="switch"
++              checked={prefs[row.key]}
++              onChange={(e) => setPrefs({ [row.key]: e.target.checked })}
++            />
++            <span className="track" aria-hidden="true" />
++            <span className="text">
++              {row.label}
++              <small className="hint">{row.hint}</small>
++            </span>
++          </label>
++        ))}
++      </fieldset>
++    </article>
++  )
++}
++
+ // Two steps for both dangerous actions: a button that opens the form, then the password. The
+ // password proves it is the owner, not someone holding an unlocked phone.
+ function PasswordConfirmCard({
+diff --git a/frontend/src/reportFacts.test.ts b/frontend/src/reportFacts.test.ts
+index 9b9ffde..623b8a4 100644
+--- a/frontend/src/reportFacts.test.ts
++++ b/frontend/src/reportFacts.test.ts
+@@ -8,6 +8,7 @@ import {
+   firstLogged,
+   highlightLines,
+   mondayOf,
++  paymentBreakdown,
+   projection,
+   savingChances,
+   topExpenses,
+@@ -171,3 +172,27 @@ describe('the Cycles view', () => {
+     expect([0, 1, 25, 26, 50, 100].map((v) => heatLevel(v, 100))).toEqual([0, 1, 1, 2, 2, 4])
+   })
+ })
++
++describe('payment breakdown', () => {
++  const e = (amountPaise: number, paymentMethod: 'UPI' | 'CARD' | null, type: 'NEED' | 'WANT' | 'INVESTMENT' = 'WANT') => ({
++    id: String(amountPaise),
++    categoryId: 'c',
++    type,
++    amountPaise,
++    expenseDate: '2026-12-01',
++    description: 'x',
++    createdAt: null,
++    paymentMethod,
++  })
++  it('groups needs and wants by how they were paid, with "not set" last', () => {
++    const rows = paymentBreakdown([e(60_000, 'UPI'), e(20_000, null), e(10_000, 'CARD'), e(10_000, 'UPI'), e(99_000, 'CARD', 'INVESTMENT')])
++    expect(rows.map((r) => [r.method, r.totalPaise, r.count, r.sharePct])).toEqual([
++      ['UPI', 70_000, 2, 70],
++      ['CARD', 10_000, 1, 10],
++      [null, 20_000, 1, 20],
++    ])
++  })
++  it('is empty until some expense says how it was paid', () => {
++    expect(paymentBreakdown([e(100, null)])).toEqual([])
++  })
++})
+diff --git a/frontend/src/reportFacts.ts b/frontend/src/reportFacts.ts
+index 26f5839..db130a8 100644
+--- a/frontend/src/reportFacts.ts
++++ b/frontend/src/reportFacts.ts
+@@ -1,4 +1,4 @@
+-import type { CycleReport, Expense, RecurringExpense, WeeklyData } from './api'
++import type { CycleReport, Expense, PaymentMethod, RecurringExpense, WeeklyData } from './api'
+ import { addDays } from './dates'
+ import { formatPaiseShort } from './money'
+ import { incomeOf } from './splits'
+@@ -280,3 +280,23 @@ export function heatLevel(value: number, rowMax: number): 0 | 1 | 2 | 3 | 4 {
+   if (value <= 0 || rowMax <= 0) return 0
+   return Math.max(1, Math.min(4, Math.ceil((value / rowMax) * 4))) as 1 | 2 | 3 | 4
+ }
++
++export type PaymentShare = { method: PaymentMethod | null; totalPaise: number; count: number; sharePct: number }
++
++/** Needs and wants by how they were paid, biggest first; "not set" last. Empty when none says. */
++export function paymentBreakdown(items: Expense[]): PaymentShare[] {
++  const spending = items.filter((e) => e.type !== 'INVESTMENT')
++  if (!spending.some((e) => e.paymentMethod)) return []
++  const total = spending.reduce((t, e) => t + e.amountPaise, 0)
++  const by = new Map<PaymentMethod | null, PaymentShare>()
++  for (const e of spending) {
++    const key = e.paymentMethod ?? null
++    const row = by.get(key) ?? { method: key, totalPaise: 0, count: 0, sharePct: 0 }
++    row.totalPaise += e.amountPaise
++    row.count += 1
++    by.set(key, row)
++  }
++  return [...by.values()]
++    .map((r) => ({ ...r, sharePct: total > 0 ? Math.round((r.totalPaise * 100) / total) : 0 }))
++    .sort((a, b) => Number(a.method === null) - Number(b.method === null) || b.totalPaise - a.totalPaise)
++}
+diff --git a/mobile/android/app/build.gradle.kts b/mobile/android/app/build.gradle.kts
+index c212422..4244830 100644
+--- a/mobile/android/app/build.gradle.kts
++++ b/mobile/android/app/build.gradle.kts
+@@ -74,4 +74,6 @@ flutter {
+ 
+ dependencies {
+     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
++    // App lock (local_auth) needs AppCompat themes, or its prompt crashes on Android 8 and older.
++    implementation("androidx.appcompat:appcompat:1.7.1")
+ }
+diff --git a/mobile/android/app/src/main/AndroidManifest.xml b/mobile/android/app/src/main/AndroidManifest.xml
+index e477fda..534eaa2 100644
+--- a/mobile/android/app/src/main/AndroidManifest.xml
++++ b/mobile/android/app/src/main/AndroidManifest.xml
+@@ -4,6 +4,8 @@
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <!-- Smart add's mic (speech_to_text), asked for the first time it is tapped. -->
+     <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <!-- App lock: the phone's fingerprint or face prompt (local_auth). -->
++    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+     <application
+         android:label="Fifty30"
+         android:name="${applicationName}"
+diff --git a/mobile/android/app/src/main/kotlin/com/hemant/fifty30/MainActivity.kt b/mobile/android/app/src/main/kotlin/com/hemant/fifty30/MainActivity.kt
+index 30fac42..a7d9828 100644
+--- a/mobile/android/app/src/main/kotlin/com/hemant/fifty30/MainActivity.kt
++++ b/mobile/android/app/src/main/kotlin/com/hemant/fifty30/MainActivity.kt
+@@ -8,7 +8,7 @@ import android.graphics.BitmapFactory
+ import android.net.Uri
+ import android.provider.Settings
+ import java.io.File
+-import io.flutter.embedding.android.FlutterActivity
++import io.flutter.embedding.android.FlutterFragmentActivity
+ import io.flutter.embedding.engine.FlutterEngine
+ import io.flutter.plugin.common.MethodChannel
+ 
+@@ -18,8 +18,10 @@ import io.flutter.plugin.common.MethodChannel
+  * - a screenshot or photo shared to Fifty30 (a GPay receipt, a bill), shrunk to a JPEG file;
+  * - the "Add by voice" shortcut on the app icon (res/xml/shortcuts.xml), and the home screen
+  *   widget's Speak and Add buttons (SpendWidget.kt).
++ *
++ * A FlutterFragmentActivity, because App lock's fingerprint prompt (local_auth) needs one.
+  */
+-class MainActivity : FlutterActivity() {
++class MainActivity : FlutterFragmentActivity() {
+ 
+     private var channel: MethodChannel? = null
+     private var initial: Map<String, String>? = null
+diff --git a/mobile/android/app/src/main/res/values-night-v31/styles.xml b/mobile/android/app/src/main/res/values-night-v31/styles.xml
+index 24c5ceb..7b07e8e 100644
+--- a/mobile/android/app/src/main/res/values-night-v31/styles.xml
++++ b/mobile/android/app/src/main/res/values-night-v31/styles.xml
+@@ -1,12 +1,12 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Android 12+ draws the splash itself: page colour, the mark on a dark circle. -->
+ <resources>
+-    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
++    <style name="LaunchTheme" parent="Theme.AppCompat.NoActionBar">
+         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+         <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+     </style>
+-    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
++    <style name="NormalTheme" parent="Theme.AppCompat.NoActionBar">
+         <item name="android:windowBackground">?android:colorBackground</item>
+     </style>
+ </resources>
+diff --git a/mobile/android/app/src/main/res/values-night/styles.xml b/mobile/android/app/src/main/res/values-night/styles.xml
+index 06952be..468b2b3 100644
+--- a/mobile/android/app/src/main/res/values-night/styles.xml
++++ b/mobile/android/app/src/main/res/values-night/styles.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <!-- Theme applied to the Android Window while the process is starting when the OS's Dark Mode setting is on -->
+-    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
++    <style name="LaunchTheme" parent="Theme.AppCompat.NoActionBar">
+         <!-- Show a splash screen on the activity. Automatically removed when
+              the Flutter engine draws its first frame -->
+         <item name="android:windowBackground">@drawable/launch_background</item>
+@@ -12,7 +12,7 @@
+          running.
+ 
+          This Theme is only used starting with V2 of Flutter's Android embedding. -->
+-    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
++    <style name="NormalTheme" parent="Theme.AppCompat.NoActionBar">
+         <item name="android:windowBackground">?android:colorBackground</item>
+     </style>
+ </resources>
+diff --git a/mobile/android/app/src/main/res/values-v31/styles.xml b/mobile/android/app/src/main/res/values-v31/styles.xml
+index 4e28503..16d9a49 100644
+--- a/mobile/android/app/src/main/res/values-v31/styles.xml
++++ b/mobile/android/app/src/main/res/values-v31/styles.xml
+@@ -1,12 +1,12 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Android 12+ draws the splash itself: page colour, the mark on a dark circle. -->
+ <resources>
+-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
++    <style name="LaunchTheme" parent="Theme.AppCompat.Light.NoActionBar">
+         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+         <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+     </style>
+-    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
++    <style name="NormalTheme" parent="Theme.AppCompat.Light.NoActionBar">
+         <item name="android:windowBackground">?android:colorBackground</item>
+     </style>
+ </resources>
+diff --git a/mobile/android/app/src/main/res/values/styles.xml b/mobile/android/app/src/main/res/values/styles.xml
+index cb1ef88..d5c751c 100644
+--- a/mobile/android/app/src/main/res/values/styles.xml
++++ b/mobile/android/app/src/main/res/values/styles.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <!-- Theme applied to the Android Window while the process is starting when the OS's Dark Mode setting is off -->
+-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
++    <style name="LaunchTheme" parent="Theme.AppCompat.Light.NoActionBar">
+         <!-- Show a splash screen on the activity. Automatically removed when
+              the Flutter engine draws its first frame -->
+         <item name="android:windowBackground">@drawable/launch_background</item>
+@@ -12,7 +12,7 @@
+          running.
+ 
+          This Theme is only used starting with V2 of Flutter's Android embedding. -->
+-    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
++    <style name="NormalTheme" parent="Theme.AppCompat.Light.NoActionBar">
+         <item name="android:windowBackground">?android:colorBackground</item>
+     </style>
+ </resources>
+diff --git a/mobile/lib/app.dart b/mobile/lib/app.dart
+index 893caa4..ec28fc5 100644
+--- a/mobile/lib/app.dart
++++ b/mobile/lib/app.dart
+@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import 'core/theme.dart';
+ import 'router.dart';
+ import 'state/data.dart';
++import 'widgets/lock_gate.dart';
+ 
+ class Fifty30App extends ConsumerWidget {
+   const Fifty30App({super.key});
+@@ -18,6 +19,7 @@ class Fifty30App extends ConsumerWidget {
+       themeMode: ref.watch(themeModeProvider),
+       routerConfig: ref.watch(routerProvider),
+       scrollBehavior: const _NoStretchScrollBehavior(),
++      builder: (context, child) => LockGate(child: child ?? const SizedBox.shrink()),
+     );
+   }
+ }
+diff --git a/mobile/lib/core/app_lock.dart b/mobile/lib/core/app_lock.dart
+new file mode 100644
+index 0000000..c673bd1
+--- /dev/null
++++ b/mobile/lib/core/app_lock.dart
+@@ -0,0 +1,29 @@
++import 'package:local_auth/local_auth.dart';
++
++/// The phone's own screen lock (fingerprint, face, PIN, pattern) guards Fifty30 when App lock is
++/// on. Nothing about it is stored by Fifty30: the phone checks it and only says yes or no.
++class AppLock {
++  AppLock._();
++
++  static final _auth = LocalAuthentication();
++
++  /// False when the phone has no screen lock set, so there is nothing to check against.
++  static Future<bool> available() async {
++    try {
++      return await _auth.isDeviceSupported();
++    } catch (_) {
++      return false;
++    }
++  }
++
++  /// Shows the phone's prompt; true once it's the owner. PIN or pattern is allowed as well as
++  /// fingerprint, so a wet finger never locks anyone out.
++  static Future<bool> confirm(String reason) async {
++    try {
++      return await _auth.authenticate(localizedReason: reason, persistAcrossBackgrounding: true);
++    } catch (_) {
++      // LocalAuthException (lockout, no screen lock, cancelled) or a missing plugin: still locked.
++      return false;
++    }
++  }
++}
+diff --git a/mobile/lib/core/money.dart b/mobile/lib/core/money.dart
+index aaf51e1..f76a626 100644
+--- a/mobile/lib/core/money.dart
++++ b/mobile/lib/core/money.dart
+@@ -31,8 +31,19 @@ String groupIndian(int value) {
+   return '${parts.join(',')},$last3';
+ }
+ 
++/// "Hide amounts" (set from the phone's saved choice): every amount shows as [hiddenAmount].
++bool amountsHidden = false;
++
++const hiddenAmount = '₹••••';
++
++/// Text from the server (AI lines, answers) with its amounts hidden while "Hide amounts" is on.
++String maskAmounts(String text) => amountsHidden
++    ? text.replaceAll(RegExp(r'[−-]?₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:k|L|Cr)\b)?'), hiddenAmount)
++    : text;
++
+ /// 12345678 -> "₹1,23,456.78", -500 -> "-₹5.00".
+ String formatPaise(int paise) {
++  if (amountsHidden) return hiddenAmount;
+   final sign = paise < 0 ? '-' : '';
+   final abs = paise.abs();
+   return '$sign₹${groupIndian(abs ~/ 100)}.${(abs % 100).toString().padLeft(2, '0')}';
+@@ -40,6 +51,7 @@ String formatPaise(int paise) {
+ 
+ /// Like formatPaise without ".00" on whole rupees: 2500000 -> "₹25,000".
+ String formatPaiseShort(int paise) {
++  if (amountsHidden) return hiddenAmount;
+   final full = formatPaise(paise);
+   return paise % 100 == 0 ? full.substring(0, full.length - 3) : full;
+ }
+@@ -53,6 +65,7 @@ String formatPaiseShort(int paise) {
+ 
+ /// "₹12k", "₹1.5L", "₹2Cr": a short amount for the top of a chart column, like the website.
+ String formatPaiseCompact(int paise) {
++  if (amountsHidden) return '₹••';
+   final sign = paise < 0 ? '−' : '';
+   final rupees = paise.abs() / 100;
+   String unit(double value, String suffix) {
+diff --git a/mobile/lib/core/report_facts.dart b/mobile/lib/core/report_facts.dart
+index d96301d..434d7e1 100644
+--- a/mobile/lib/core/report_facts.dart
++++ b/mobile/lib/core/report_facts.dart
+@@ -308,3 +308,34 @@ int heatLevel(int value, int rowMax) {
+   if (value <= 0 || rowMax <= 0) return 0;
+   return (value / rowMax * 4).ceil().clamp(1, 4);
+ }
++
++class PaymentShare {
++  PaymentShare(this.method);
++
++  /// Null: "not set".
++  final PaymentMethod? method;
++  int totalPaise = 0;
++  int count = 0;
++  int sharePct = 0;
++}
++
++/// Needs and wants by how they were paid, biggest first, "not set" last. Empty when none says.
++List<PaymentShare> paymentBreakdown(List<Expense> items) {
++  final spending = items.where((e) => e.type != BudgetType.investment).toList();
++  if (!spending.any((e) => e.paymentMethod != null)) return const [];
++  final total = spending.fold(0, (t, e) => t + e.amountPaise);
++  final by = <PaymentMethod?, PaymentShare>{};
++  for (final e in spending) {
++    final row = by.putIfAbsent(e.paymentMethod, () => PaymentShare(e.paymentMethod));
++    row.totalPaise += e.amountPaise;
++    row.count += 1;
++  }
++  for (final r in by.values) {
++    r.sharePct = total > 0 ? jsRound(r.totalPaise * 100 / total) : 0;
++  }
++  return by.values.toList()
++    ..sort((a, b) {
++      final unset = (a.method == null ? 1 : 0) - (b.method == null ? 1 : 0);
++      return unset != 0 ? unset : b.totalPaise - a.totalPaise;
++    });
++}
+diff --git a/mobile/lib/data/finance_repository.dart b/mobile/lib/data/finance_repository.dart
+index 94d790e..7b7cdf1 100644
+--- a/mobile/lib/data/finance_repository.dart
++++ b/mobile/lib/data/finance_repository.dart
+@@ -162,15 +162,17 @@ class FinanceRepository {
+           Category.fromJson(item as Map<String, dynamic>),
+       ];
+ 
+-  Future<Category> createCategory(String name, BudgetType type) async => Category.fromJson(
+-      await _api.post('/api/categories', {'name': name, 'type': type.apiName}) as Map<String, dynamic>);
++  Future<Category> createCategory(String name, BudgetType type, {String? emoji}) async => Category.fromJson(
++      await _api.post('/api/categories', {'name': name, 'type': type.apiName, 'emoji': ?emoji})
++          as Map<String, dynamic>);
+ 
+-  /// Only the fields given change. "Other" cannot be changed at all.
+-  Future<Category> updateCategory(String id, {String? name, BudgetType? type, bool? archived}) async =>
++  /// Only the fields given change. "Other" can only get an emoji. emoji "" removes it.
++  Future<Category> updateCategory(String id, {String? name, BudgetType? type, bool? archived, String? emoji}) async =>
+       Category.fromJson(await _api.patch('/api/categories/${Uri.encodeComponent(id)}', {
+         'name': ?name,
+         'type': ?type?.apiName,
+         'archived': ?archived,
++        'emoji': ?emoji,
+       }) as Map<String, dynamic>);
+ 
+   /// 409 when expenses or a recurring payment use it: archive it instead.
+diff --git a/mobile/lib/data/models.dart b/mobile/lib/data/models.dart
+index 05060b2..dbf74f6 100644
+--- a/mobile/lib/data/models.dart
++++ b/mobile/lib/data/models.dart
+@@ -348,16 +348,18 @@ class CycleTotals {
+ }
+ 
+ class Category {
+-  const Category({required this.id, required this.name, required this.type, required this.archived});
++  const Category({required this.id, required this.name, required this.type, required this.archived, this.emoji});
+ 
+   factory Category.fromJson(Map<String, dynamic> json) => Category(
+         id: json['id'] as String,
+         name: json['name'] as String,
+         type: BudgetType.tryParse(json['type']),
+         archived: json['archived'] as bool? ?? false,
++        emoji: json['emoji'] as String?,
+       );
+ 
+-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived};
++  Map<String, dynamic> toJson() =>
++      {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived, 'emoji': emoji};
+ 
+   final String id;
+   final String name;
+@@ -365,6 +367,24 @@ class Category {
+   /// Null for "Other": the type is picked per expense.
+   final BudgetType? type;
+   final bool archived;
++
++  /// The person's own emoji for it, shown in place of the type icon; null until they pick one.
++  final String? emoji;
++}
++
++/// How an expense was paid; optional on every expense.
++enum PaymentMethod {
++  upi('UPI', 'UPI'),
++  card('CARD', 'Card'),
++  cash('CASH', 'Cash'),
++  bank('BANK', 'Bank transfer');
++
++  const PaymentMethod(this.apiName, this.label);
++
++  final String apiName;
++  final String label;
++
++  static PaymentMethod? tryParse(Object? value) => values.where((m) => m.apiName == value).firstOrNull;
+ }
+ 
+ class Expense {
+@@ -375,6 +395,7 @@ class Expense {
+     required this.amountPaise,
+     required this.expenseDate,
+     required this.description,
++    this.paymentMethod,
+   });
+ 
+   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
+@@ -384,6 +405,7 @@ class Expense {
+         amountPaise: _int(json['amountPaise']),
+         expenseDate: json['expenseDate'] as String,
+         description: json['description'] as String,
++        paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
+       );
+ 
+   final String id;
+@@ -392,6 +414,7 @@ class Expense {
+   final int amountPaise;
+   final String expenseDate;
+   final String description;
++  final PaymentMethod? paymentMethod;
+ }
+ 
+ /// What Add expense sends. type only for a category without one (Other); clientId makes a retry
+@@ -403,6 +426,7 @@ class NewExpense {
+     required this.description,
+     required this.expenseDate,
+     this.type,
++    this.paymentMethod,
+   });
+ 
+   factory NewExpense.fromJson(Map<String, dynamic> json) => NewExpense(
+@@ -411,6 +435,7 @@ class NewExpense {
+         description: json['description'] as String,
+         expenseDate: json['expenseDate'] as String,
+         type: BudgetType.tryParse(json['type']),
++        paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
+       );
+ 
+   final int amountPaise;
+@@ -419,12 +444,16 @@ class NewExpense {
+   final String expenseDate;
+   final BudgetType? type;
+ 
++  /// Optional. Editing replaces it, so leaving it out clears it.
++  final PaymentMethod? paymentMethod;
++
+   Map<String, dynamic> toJson({String? clientId}) => {
+         'amountPaise': amountPaise,
+         'categoryId': categoryId,
+         'description': description,
+         'expenseDate': expenseDate,
+         'type': ?type?.apiName,
++        'paymentMethod': ?paymentMethod?.apiName,
+         'clientId': ?clientId,
+       };
+ }
+@@ -621,9 +650,11 @@ class SmartAddDraft {
+     required this.categoryId,
+     required this.usedAi,
+     this.alternativeAmountPaise,
++    this.paymentMethod,
+   });
+ 
+   factory SmartAddDraft.fromJson(Map<String, dynamic> json) => SmartAddDraft(
++        paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
+         amountPaise: _int(json['amountPaise']),
+         description: json['description'] as String,
+         expenseDate: json['expenseDate'] as String,
+@@ -640,6 +671,9 @@ class SmartAddDraft {
+ 
+   /// Set for spoken text when "for" or "to" may have been heard as a digit ("254 groceries").
+   final int? alternativeAmountPaise;
++
++  /// When the text says how it was paid ("via UPI", "Card XX1234").
++  final PaymentMethod? paymentMethod;
+ }
+ 
+ /// The drafts, or why there are none.
+diff --git a/mobile/lib/features/add/add_expense_screen.dart b/mobile/lib/features/add/add_expense_screen.dart
+index e25a9fc..d534535 100644
+--- a/mobile/lib/features/add/add_expense_screen.dart
++++ b/mobile/lib/features/add/add_expense_screen.dart
+@@ -8,6 +8,7 @@ import '../../core/theme.dart';
+ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+ import '../../state/data.dart';
++import '../../state/device_prefs.dart';
+ import '../../widgets/app_card.dart';
+ import '../../widgets/expense_form.dart';
+ import '../../widgets/smart_add_panel.dart';
+@@ -33,6 +34,7 @@ class _AddExpenseScreenState extends ConsumerState<AddExpenseScreen> {
+ 
+   Future<String> _save(NewExpense expense, Category category) async {
+     final sent = await ref.read(pendingProvider.notifier).add(expense, category);
++    if (mounted) savedFeedback(context, ref);
+     return sent ? 'Saved ${formatPaise(expense.amountPaise)} in ${category.name}.' : _savedOffline;
+   }
+ 
+diff --git a/mobile/lib/features/categories/categories_screen.dart b/mobile/lib/features/categories/categories_screen.dart
+index 28fa455..ada961e 100644
+--- a/mobile/lib/features/categories/categories_screen.dart
++++ b/mobile/lib/features/categories/categories_screen.dart
+@@ -6,6 +6,7 @@ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+ import '../../state/data.dart';
+ import '../../widgets/app_card.dart';
++import '../../widgets/emoji_picker.dart';
+ import '../../widgets/meter.dart';
+ import '../../widgets/type_style.dart';
+ 
+@@ -56,7 +57,7 @@ class CategoriesScreen extends ConsumerWidget {
+                         child: Column(
+                           children: [
+                             for (final c in items)
+-                              _CategoryRow(category: c, onTap: c.type == null ? null : () => _open(context, ref, c)),
++                              _CategoryRow(category: c, onTap: () => _open(context, ref, c)),
+                           ],
+                         ),
+                       ),
+@@ -93,12 +94,14 @@ class _CategoryRow extends StatelessWidget {
+     return ListTile(
+       contentPadding: EdgeInsets.zero,
+       onTap: onTap,
+-      leading: style == null
+-          ? TypeBadge(background: p.surface2, foreground: p.muted, icon: Icons.category_outlined)
+-          : TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
++      leading: category.emoji != null
++          ? EmojiBadge(emoji: category.emoji!, background: style?.soft ?? p.surface2)
++          : style == null
++              ? TypeBadge(background: p.surface2, foreground: p.muted, icon: Icons.category_outlined)
++              : TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
+       title: Text(category.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+       subtitle: category.type == null
+-          ? Text('Cannot be changed', style: TextStyle(color: p.muted, fontSize: 13))
++          ? Text('Built in: you can give it an emoji', style: TextStyle(color: p.muted, fontSize: 13))
+           : category.archived
+               ? Text('Archived: not offered for new expenses', style: TextStyle(color: p.muted, fontSize: 13))
+               : null,
+@@ -119,6 +122,7 @@ class _CategorySheet extends ConsumerStatefulWidget {
+ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+   late final TextEditingController _name;
+   BudgetType? _type;
++  String? _emoji;
+   bool _busy = false;
+   bool _confirmDelete = false;
+   String? _error;
+@@ -131,8 +135,12 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+     super.initState();
+     _name = TextEditingController(text: widget.category?.name ?? '');
+     _type = widget.category?.type;
++    _emoji = widget.category?.emoji;
+   }
+ 
++  /// "Other" can only get an emoji.
++  bool get _builtIn => widget.category != null && widget.category!.type == null;
++
+   @override
+   void dispose() {
+     _name.dispose();
+@@ -160,6 +168,12 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+   }
+ 
+   Future<void> _save() async {
++    final repository = ref.read(repositoryProvider);
++    final current = widget.category;
++    if (_builtIn) {
++      await _run(() => repository.updateCategory(current!.id, emoji: _emoji ?? ''));
++      return;
++    }
+     final name = _name.text.trim();
+     if (name.isEmpty || name.length > 50) {
+       setState(() => _error = 'Enter a name of up to 50 characters');
+@@ -169,16 +183,15 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+       setState(() => _error = 'Choose a type');
+       return;
+     }
+-    final repository = ref.read(repositoryProvider);
+-    final current = widget.category;
+     await _run(() async {
+       if (current == null) {
+-        await repository.createCategory(name, _type!);
++        await repository.createCategory(name, _type!, emoji: _emoji);
+       } else {
+         await repository.updateCategory(
+           current.id,
+           name: name == current.name ? null : name,
+           type: _type == current.type ? null : _type,
++          emoji: _emoji == current.emoji ? null : (_emoji ?? ''),
+         );
+       }
+     });
+@@ -188,7 +201,8 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+   Widget build(BuildContext context) {
+     final p = Palette.of(context);
+     final current = widget.category;
+-    final unchanged = current != null && _name.text.trim() == current.name && _type == current.type;
++    final unchanged =
++        current != null && _name.text.trim() == current.name && _type == current.type && _emoji == current.emoji;
+     final repository = ref.read(repositoryProvider);
+ 
+     return Padding(
+@@ -198,28 +212,34 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+           crossAxisAlignment: CrossAxisAlignment.stretch,
+           mainAxisSize: MainAxisSize.min,
+           children: [
+-            Text(_editing ? 'Edit category' : 'New category',
++            Text(_builtIn ? 'Emoji for ${current!.name}' : (_editing ? 'Edit category' : 'New category'),
+                 style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+             const SizedBox(height: 16),
+-            TextField(
+-              controller: _name,
+-              decoration: fieldDecoration(context, 'Name'),
+-              textCapitalization: TextCapitalization.words,
+-              maxLength: 50,
+-              onChanged: (_) => setState(() {}),
+-            ),
+-            const SizedBox(height: 4),
+-            SegmentedButton<BudgetType>(
+-              segments: [for (final t in BudgetType.values) ButtonSegment(value: t, label: Text(t.label))],
+-              selected: {?_type},
+-              emptySelectionAllowed: true,
+-              showSelectedIcon: false,
+-              onSelectionChanged: (s) => setState(() => _type = s.isEmpty ? null : s.first),
+-            ),
+-            if (_editing && _type != current!.type) ...[
+-              const SizedBox(height: 6),
+-              Text('Expenses already logged keep the type they had.', style: TextStyle(color: p.muted, fontSize: 13)),
++            if (!_builtIn) ...[
++              TextField(
++                controller: _name,
++                decoration: fieldDecoration(context, 'Name'),
++                textCapitalization: TextCapitalization.words,
++                maxLength: 50,
++                onChanged: (_) => setState(() {}),
++              ),
++              const SizedBox(height: 4),
++              SegmentedButton<BudgetType>(
++                segments: [for (final t in BudgetType.values) ButtonSegment(value: t, label: Text(t.label))],
++                selected: {?_type},
++                emptySelectionAllowed: true,
++                showSelectedIcon: false,
++                onSelectionChanged: (s) => setState(() => _type = s.isEmpty ? null : s.first),
++              ),
++              if (_editing && _type != current!.type) ...[
++                const SizedBox(height: 6),
++                Text('Expenses already logged keep the type they had.', style: TextStyle(color: p.muted, fontSize: 13)),
++              ],
++              const SizedBox(height: 16),
+             ],
++            Text('Emoji (optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
++            const SizedBox(height: 8),
++            EmojiPicker(value: _emoji, onChanged: (e) => setState(() => _emoji = e)),
+             if (_error != null) ...[const SizedBox(height: 10), ErrorText(_error!)],
+             if (_hint != null) ...[const SizedBox(height: 4), Text(_hint!, style: TextStyle(color: p.muted))],
+             const SizedBox(height: 16),
+@@ -227,7 +247,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
+               onPressed: _busy || unchanged ? null : _save,
+               child: Text(_busy ? 'Saving…' : (_editing ? 'Save changes' : 'Add category')),
+             ),
+-            if (current != null) ...[
++            if (current != null && !_builtIn) ...[
+               const SizedBox(height: 8),
+               OutlinedButton(
+                 onPressed: _busy
+diff --git a/mobile/lib/features/dashboard/dashboard_screen.dart b/mobile/lib/features/dashboard/dashboard_screen.dart
+index cd80dec..9413fd7 100644
+--- a/mobile/lib/features/dashboard/dashboard_screen.dart
++++ b/mobile/lib/features/dashboard/dashboard_screen.dart
+@@ -1,6 +1,7 @@
+ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter/services.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:go_router/go_router.dart';
+ 
+ import '../../core/budget.dart';
+ import '../../core/dates.dart';
+@@ -10,6 +11,7 @@ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+ import '../../data/offline_queue.dart';
+ import '../../state/data.dart';
++import '../../state/device_prefs.dart';
+ import '../../state/session.dart';
+ import '../../widgets/app_card.dart';
+ import '../../widgets/cycle_summary_card.dart';
+@@ -46,8 +48,15 @@ class DashboardScreen extends ConsumerWidget {
+           physics: const AlwaysScrollableScrollPhysics(),
+           padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+           children: [
+-            Text(name == null ? greeting() : '${greeting()}, $name',
+-                style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
++            Row(
++              children: [
++                Expanded(
++                  child: Text(name == null ? greeting() : '${greeting()}, $name',
++                      style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
++                ),
++                const HideAmountsButton(),
++              ],
++            ),
+             if (report.value case final r?)
+               Padding(
+                 padding: const EdgeInsets.only(top: 4),
+@@ -63,6 +72,7 @@ class DashboardScreen extends ConsumerWidget {
+               _PendingCard(items: pending),
+               const SizedBox(height: 12),
+             ],
++            const _FirstTips(),
+             ...report.when<List<Widget>>(
+               data: (r) => [
+                 if (!r.cycle.salaryConfirmed) ...[_SalaryCheck(cycle: r.cycle), const SizedBox(height: 12)],
+@@ -544,3 +554,78 @@ class _RecentExpenses extends ConsumerWidget {
+     );
+   }
+ }
++
++/// The eye button: hides or shows every amount in the app, on this phone.
++class HideAmountsButton extends ConsumerWidget {
++  const HideAmountsButton({super.key});
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final hidden = ref.watch(devicePrefsProvider.select((p) => p.hideAmounts));
++    return IconButton(
++      tooltip: hidden ? 'Show amounts' : 'Hide amounts',
++      isSelected: hidden,
++      icon: const Icon(Icons.visibility_outlined),
++      selectedIcon: const Icon(Icons.visibility_off_outlined),
++      onPressed: () => ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(hideAmounts: !hidden)),
++    );
++  }
++}
++
++/// Three short hints for a new account; gone for good on this phone after "Got it".
++class _FirstTips extends ConsumerWidget {
++  const _FirstTips();
++
++  static const _tips = [
++    ('Log what you spend.', 'It takes a few seconds.', '/add', 'Add expense'),
++    ('Type or say it.', 'Smart add turns "250 for groceries" into an expense.', '/smart-add', 'Try it'),
++    ('Save for something.', 'Fifty30 works out what to put aside each pay cycle.', '/goals', 'Add a goal'),
++  ];
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final dismissed = ref.watch(devicePrefsProvider.select((p) => p.tipsDismissed));
++    final recent = ref.watch(recentExpensesProvider).value;
++    // Only while the account is new: someone with plenty of expenses knows their way around.
++    if (dismissed || recent == null || recent.length >= 10) return const SizedBox.shrink();
++    final p = Palette.of(context);
++    return Padding(
++      padding: const EdgeInsets.only(bottom: 12),
++      child: AppCard(
++        child: Column(
++          crossAxisAlignment: CrossAxisAlignment.stretch,
++          children: [
++            Row(
++              children: [
++                const Expanded(
++                  child: Text('Getting started', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
++                ),
++                TextButton(
++                  onPressed: () => ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(tipsDismissed: true)),
++                  child: const Text('Got it'),
++                ),
++              ],
++            ),
++            for (final (title, body, path, action) in _tips)
++              Container(
++                margin: const EdgeInsets.only(top: 8),
++                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
++                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12)),
++                child: Row(
++                  children: [
++                    Expanded(
++                      child: Text.rich(TextSpan(children: [
++                        TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w700)),
++                        TextSpan(text: body),
++                      ])),
++                    ),
++                    TextButton(onPressed: () => context.push(path), child: Text(action)),
++                  ],
++                ),
++              ),
++          ],
++        ),
++      ),
++    );
++  }
++}
+diff --git a/mobile/lib/features/expenses/expenses_screen.dart b/mobile/lib/features/expenses/expenses_screen.dart
+index d2ac977..7242405 100644
+--- a/mobile/lib/features/expenses/expenses_screen.dart
++++ b/mobile/lib/features/expenses/expenses_screen.dart
+@@ -11,6 +11,7 @@ import '../../core/theme.dart';
+ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+ import '../../state/data.dart';
++import '../../state/device_prefs.dart';
+ import '../../widgets/app_card.dart';
+ import '../../widgets/ask_sheet.dart';
+ import '../../widgets/expense_form.dart';
+@@ -142,18 +143,67 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+   }
+ 
+   Future<void> _edit(Expense expense, List<Category> categories) async {
+-    final changed = await showModalBottomSheet<bool>(
++    final result = await showModalBottomSheet<Object>(
+       context: context,
+       isScrollControlled: true,
+       showDragHandle: true,
+       builder: (context) => _EditSheet(expense: expense, categories: categories),
+     );
+-    if (changed == true) {
++    if (result == _EditSheet.deleted) {
++      _deleteWithUndo(expense);
++    } else if (result == true) {
+       refreshAll(ref);
+       await _load(reset: true);
+     }
+   }
+ 
++  // Deleted but still undoable: gone from the list at once, deleted for real when "Undo" has been
++  // on screen for 5 seconds without a tap (or when another one is deleted).
++  Expense? _pending;
++  int _pendingIndex = 0;
++
++  void _deleteWithUndo(Expense expense) {
++    final messenger = ScaffoldMessenger.of(context);
++    // Only one waits at a time: a second delete lets the first one go through now.
++    messenger.hideCurrentSnackBar();
++    final index = _items.indexWhere((e) => e.id == expense.id);
++    if (index < 0) return;
++    setState(() {
++      _items.removeAt(index);
++      _totalItems -= 1;
++    });
++    _pending = expense;
++    _pendingIndex = index;
++    final repo = ref.read(repositoryProvider);
++    final description = expense.description.length > 30 ? '${expense.description.substring(0, 30)}…' : expense.description;
++    final bar = messenger.showSnackBar(SnackBar(
++      content: Text('Deleted "$description"'),
++      duration: const Duration(seconds: 5),
++      persist: false,
++      action: SnackBarAction(label: 'Undo', onPressed: () {}),
++    ));
++    bar.closed.then((reason) async {
++      if (_pending?.id != expense.id) return;
++      _pending = null;
++      if (reason == SnackBarClosedReason.action) {
++        if (mounted) {
++          setState(() {
++            _items.insert(_pendingIndex.clamp(0, _items.length), expense);
++            _totalItems += 1;
++          });
++        }
++        return;
++      }
++      try {
++        await repo.deleteExpense(expense.id);
++        if (mounted) refreshAll(ref);
++      } on ApiException catch (e) {
++        messenger.showSnackBar(SnackBar(content: Text(e.message)));
++        if (mounted) await _load(reset: true);
++      }
++    });
++  }
++
+   // Ask Fifty30; "Show these expenses" puts its filter on this list.
+   Future<void> _openAsk() async {
+     final filter = await showModalBottomSheet<ExpenseFilter>(
+@@ -192,7 +242,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+     // Archived ones too, so old expenses still show their category's name.
+     final categories = ref.watch(allCategoriesProvider).value ?? const <Category>[];
+     final names = {for (final c in categories) c.id: c.name};
++    final emojis = {for (final c in categories) c.id: c.emoji};
+     final categoryName = _filter.categoryId == null ? null : names[_filter.categoryId];
++    final swipe = ref.watch(devicePrefsProvider.select((p) => p.swipeActions));
+ 
+     final children = <Widget>[
+       Row(
+@@ -281,12 +333,31 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
+           ),
+         ));
+       }
+-      children.add(ExpenseRow(
++      final row = ExpenseRow(
+         expense: e,
+         categoryName: names[e.categoryId] ?? 'Category',
++        categoryEmoji: emojis[e.categoryId],
+         showDate: false,
+         onTap: categories.isEmpty ? null : () => _edit(e, categories),
+-      ));
++      );
++      children.add(!swipe || categories.isEmpty
++          ? row
++          : Dismissible(
++              key: ValueKey('swipe-${e.id}'),
++              background: _SwipeBackground(color: p.need, icon: Icons.edit_outlined, label: 'Edit', start: true),
++              secondaryBackground:
++                  _SwipeBackground(color: p.danger, icon: Icons.delete_outline, label: 'Delete', start: false),
++              confirmDismiss: (direction) async {
++                if (direction == DismissDirection.startToEnd) {
++                  // Right: edit; the row stays where it is.
++                  await _edit(e, categories);
++                  return false;
++                }
++                return true;
++              },
++              onDismissed: (_) => _deleteWithUndo(e),
++              child: row,
++            ));
+     }
+     if (_error != null) children.add(Padding(padding: const EdgeInsets.only(top: 12), child: ErrorText(_error!)));
+     if (_loading) {
+@@ -430,9 +501,39 @@ class _FilterSheetState extends State<_FilterSheet> {
+   }
+ }
+ 
++/// The swipe's colour, icon and word behind a row.
++class _SwipeBackground extends StatelessWidget {
++  const _SwipeBackground({required this.color, required this.icon, required this.label, required this.start});
++
++  final Color color;
++  final IconData icon;
++  final String label;
++  final bool start;
++
++  @override
++  Widget build(BuildContext context) {
++    return Container(
++      alignment: start ? Alignment.centerLeft : Alignment.centerRight,
++      padding: const EdgeInsets.symmetric(horizontal: 20),
++      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
++      child: Row(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Icon(icon, color: Colors.white),
++          const SizedBox(width: 6),
++          Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
++        ],
++      ),
++    );
++  }
++}
++
+ class _EditSheet extends ConsumerStatefulWidget {
+   const _EditSheet({required this.expense, required this.categories});
+ 
++  /// Popped when "Delete" is tapped: the list deletes it, with Undo.
++  static const deleted = 'deleted';
++
+   final Expense expense;
+   final List<Category> categories;
+ 
+@@ -441,28 +542,6 @@ class _EditSheet extends ConsumerStatefulWidget {
+ }
+ 
+ class _EditSheetState extends ConsumerState<_EditSheet> {
+-  bool _confirmDelete = false;
+-  bool _deleting = false;
+-  String? _error;
+-
+-  Future<void> _delete() async {
+-    setState(() {
+-      _deleting = true;
+-      _error = null;
+-    });
+-    try {
+-      await ref.read(repositoryProvider).deleteExpense(widget.expense.id);
+-      if (mounted) Navigator.of(context).pop(true);
+-    } on ApiException catch (e) {
+-      if (mounted) {
+-        setState(() {
+-          _error = e.message;
+-          _deleting = false;
+-        });
+-      }
+-    }
+-  }
+-
+   @override
+   Widget build(BuildContext context) {
+     final p = Palette.of(context);
+@@ -488,32 +567,13 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
+               },
+             ),
+             const SizedBox(height: 12),
+-            if (!_confirmDelete)
+-              TextButton(
+-                onPressed: () => setState(() => _confirmDelete = true),
+-                style: TextButton.styleFrom(foregroundColor: p.danger),
+-                child: const Text('Delete this expense'),
+-              )
+-            else
+-              Row(
+-                children: [
+-                  Expanded(
+-                    child: FilledButton(
+-                      style: FilledButton.styleFrom(backgroundColor: p.danger),
+-                      onPressed: _deleting ? null : _delete,
+-                      child: Text(_deleting ? 'Deleting…' : 'Delete'),
+-                    ),
+-                  ),
+-                  const SizedBox(width: 10),
+-                  Expanded(
+-                    child: OutlinedButton(
+-                      onPressed: _deleting ? null : () => setState(() => _confirmDelete = false),
+-                      child: const Text('Keep it'),
+-                    ),
+-                  ),
+-                ],
+-              ),
+-            if (_error != null) ...[const SizedBox(height: 8), ErrorText(_error!)],
++            // No "are you sure": the list shows Undo for 5 seconds instead.
++            TextButton.icon(
++              onPressed: () => Navigator.of(context).pop(_EditSheet.deleted),
++              style: TextButton.styleFrom(foregroundColor: p.danger),
++              icon: const Icon(Icons.delete_outline),
++              label: const Text('Delete this expense'),
++            ),
+           ],
+         ),
+       ),
+diff --git a/mobile/lib/features/goals/goals_screen.dart b/mobile/lib/features/goals/goals_screen.dart
+index b2ace64..43270c3 100644
+--- a/mobile/lib/features/goals/goals_screen.dart
++++ b/mobile/lib/features/goals/goals_screen.dart
+@@ -232,7 +232,7 @@ class _CoachState extends ConsumerState<_Coach> {
+                 padding: const EdgeInsets.only(bottom: 6),
+                 child: Row(
+                   crossAxisAlignment: CrossAxisAlignment.start,
+-                  children: [Text('•  ', style: TextStyle(color: p.muted)), Expanded(child: Text(line))],
++                  children: [Text('•  ', style: TextStyle(color: p.muted)), Expanded(child: Text(maskAmounts(line)))],
+                 ),
+               ),
+             if (coach.usedAi)
+diff --git a/mobile/lib/features/reports/reports_screen.dart b/mobile/lib/features/reports/reports_screen.dart
+index 3ca4ea0..85fa33d 100644
+--- a/mobile/lib/features/reports/reports_screen.dart
++++ b/mobile/lib/features/reports/reports_screen.dart
+@@ -18,6 +18,7 @@ import '../../widgets/column_chart.dart';
+ import '../../widgets/cycle_summary_card.dart';
+ import '../../widgets/ask_sheet.dart';
+ import '../../widgets/donut.dart';
++import '../../widgets/meter.dart';
+ import '../../widgets/month_line_chart.dart';
+ import '../../widgets/spend_trend.dart';
+ 
+@@ -235,6 +236,7 @@ class _ThisCycle extends ConsumerWidget {
+       SpendTrendCard(report: current, today: todayIst(), upFrontPaise: oneOffs(current, data.expenses)),
+       _SavingChancesCard(chances: savingChances(current, data.recurring, data.expenses)),
+       _TopExpensesCard(data: data),
++      if (paymentBreakdown(data.expenses).isNotEmpty) _HowYouPaidCard(rows: paymentBreakdown(data.expenses)),
+       if (weekly != null) _WeekdaysCard(weekly: weekly),
+       ...statement,
+     ]);
+@@ -502,7 +504,7 @@ class _HighlightsState extends ConsumerState<_Highlights> {
+                 crossAxisAlignment: CrossAxisAlignment.start,
+                 children: [
+                   const Text('•  '),
+-                  Expanded(child: Text(line)),
++                  Expanded(child: Text(maskAmounts(line))),
+                 ],
+               ),
+             ),
+@@ -793,6 +795,49 @@ class _TopExpensesCard extends StatelessWidget {
+   }
+ }
+ 
++/// Needs and wants this cycle by how they were paid; only once some expense says.
++class _HowYouPaidCard extends StatelessWidget {
++  const _HowYouPaidCard({required this.rows});
++
++  final List<PaymentShare> rows;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    final max = rows.fold<int>(1, (m, r) => r.totalPaise > m ? r.totalPaise : m);
++    return AppCard(
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.stretch,
++        children: [
++          Text('How you paid', style: _cardTitle),
++          Text('Needs and wants this cycle', style: TextStyle(color: p.muted, fontSize: 13)),
++          const SizedBox(height: 10),
++          for (final r in rows)
++            Padding(
++              padding: const EdgeInsets.only(bottom: 10),
++              child: Column(
++                crossAxisAlignment: CrossAxisAlignment.stretch,
++                children: [
++                  Row(children: [
++                    Expanded(
++                      child: Text(r.method?.label ?? 'Not set', style: const TextStyle(fontWeight: FontWeight.w600)),
++                    ),
++                    Text('${formatPaiseShort(r.totalPaise)}  ${r.sharePct}%',
++                        style: const TextStyle(fontWeight: FontWeight.w700)),
++                  ]),
++                  const SizedBox(height: 4),
++                  Meter(parts: [(share: r.totalPaise / max, color: r.method == null ? p.muted : p.need)]),
++                  const SizedBox(height: 2),
++                  Text('${r.count} ${r.count == 1 ? 'expense' : 'expenses'}', style: TextStyle(color: p.muted, fontSize: 12)),
++                ],
++              ),
++            ),
++        ],
++      ),
++    );
++  }
++}
++
+ class _WeekdaysCard extends StatelessWidget {
+   const _WeekdaysCard({required this.weekly});
+ 
+diff --git a/mobile/lib/features/settings/settings_screen.dart b/mobile/lib/features/settings/settings_screen.dart
+index 01f8c49..91bc68d 100644
+--- a/mobile/lib/features/settings/settings_screen.dart
++++ b/mobile/lib/features/settings/settings_screen.dart
+@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter/services.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
++import '../../core/app_lock.dart';
+ import '../../core/dates.dart';
+ import '../../core/money.dart';
+ import '../../core/theme.dart';
+ import '../../data/api_exception.dart';
+ import '../../data/models.dart';
+ import '../../state/data.dart';
++import '../../state/device_prefs.dart';
+ import '../../state/session.dart';
+ import '../../widgets/app_card.dart';
+ 
+@@ -37,6 +39,7 @@ class SettingsScreen extends ConsumerWidget {
+             _OpeningBalanceCard(me: me),
+             _PayDayCard(me: me),
+             const _AppearanceCard(),
++            const _DeviceCard(),
+             const _PasswordActionCard(deleteAccount: false),
+             const _PasswordActionCard(deleteAccount: true),
+           ].expand((w) => [w, const SizedBox(height: 12)]).toList(),
+@@ -441,6 +444,57 @@ class _AppearanceCard extends ConsumerWidget {
+   }
+ }
+ 
++/// Choices kept on this phone only.
++class _DeviceCard extends ConsumerWidget {
++  const _DeviceCard();
++
++  /// Both ways need the owner: turning it on proves the lock works, and turning it off stops
++  /// someone holding an unlocked phone from removing it.
++  static Future<void> _setAppLock(BuildContext context, WidgetRef ref, bool on) async {
++    final messenger = ScaffoldMessenger.of(context);
++    if (on && !await AppLock.available()) {
++      messenger.showSnackBar(const SnackBar(content: Text('Set a screen lock on your phone first, then turn this on.')));
++      return;
++    }
++    final ok = await AppLock.confirm(on ? 'Turn on App lock' : 'Turn off App lock');
++    if (!ok) return;
++    ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(appLock: on));
++  }
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final prefs = ref.watch(devicePrefsProvider);
++    final notifier = ref.read(devicePrefsProvider.notifier);
++    Widget toggle(String title, String subtitle, bool value, DevicePrefs Function(DevicePrefs, bool) change) =>
++        SwitchListTile(
++          contentPadding: EdgeInsets.zero,
++          title: Text(title),
++          subtitle: Text(subtitle),
++          value: value,
++          onChanged: (on) => notifier.update((p) => change(p, on)),
++        );
++    return _SettingCard(
++      title: 'On this phone',
++      hint: 'Saved on this phone only.',
++      children: [
++        toggle('Hide amounts', 'Shows ₹•••• instead of every amount. The eye on Home does the same.', prefs.hideAmounts,
++            (p, on) => p.copyWith(hideAmounts: on)),
++        toggle('Swipe expenses', 'Swipe a row left to delete it, right to edit it.', prefs.swipeActions,
++            (p, on) => p.copyWith(swipeActions: on)),
++        toggle('Vibrate when you add an expense', 'A short buzz when it is saved.', prefs.vibrate,
++            (p, on) => p.copyWith(vibrate: on)),
++        SwitchListTile(
++          contentPadding: EdgeInsets.zero,
++          title: const Text('App lock'),
++          subtitle: const Text('Ask for your fingerprint or phone PIN when Fifty30 opens.'),
++          value: prefs.appLock,
++          onChanged: (on) => _setAppLock(context, ref, on),
++        ),
++      ],
++    );
++  }
++}
++
+ /// Reset data or Delete account: both open a password form first.
+ class _PasswordActionCard extends ConsumerStatefulWidget {
+   const _PasswordActionCard({required this.deleteAccount});
+diff --git a/mobile/lib/main.dart b/mobile/lib/main.dart
+index b3e5ec1..103ef9c 100644
+--- a/mobile/lib/main.dart
++++ b/mobile/lib/main.dart
+@@ -3,10 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import 'app.dart';
+ import 'state/data.dart';
++import 'state/device_prefs.dart';
+ 
+ Future<void> main() async {
+   WidgetsFlutterBinding.ensureInitialized();
+   final container = ProviderContainer();
++  // The phone's own choices (hide amounts, app lock) before anything is drawn.
++  await container.read(devicePrefsProvider.notifier).load();
+   // Before the first frame, so a tapped notification that started the app is not missed.
+   await container.read(pushServiceProvider).init();
+   runApp(UncontrolledProviderScope(container: container, child: const Fifty30App()));
+diff --git a/mobile/lib/state/device_prefs.dart b/mobile/lib/state/device_prefs.dart
+new file mode 100644
+index 0000000..0863d46
+--- /dev/null
++++ b/mobile/lib/state/device_prefs.dart
+@@ -0,0 +1,123 @@
++import 'dart:convert';
++
++import 'package:flutter/services.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../core/money.dart';
++import 'data.dart';
++
++/// Choices that belong to this phone rather than the account, like the website's: hiding amounts,
++/// swiping expense rows, vibrating on save, the app lock, and the first-run tips.
++class DevicePrefs {
++  const DevicePrefs({
++    this.hideAmounts = false,
++    this.swipeActions = true,
++    this.vibrate = true,
++    this.vibrateHintShown = false,
++    this.appLock = false,
++    this.tipsDismissed = false,
++  });
++
++  final bool hideAmounts;
++  final bool swipeActions;
++  final bool vibrate;
++
++  /// "Don't like the vibration?" is shown once, after the first save.
++  final bool vibrateHintShown;
++  final bool appLock;
++  final bool tipsDismissed;
++
++  DevicePrefs copyWith({
++    bool? hideAmounts,
++    bool? swipeActions,
++    bool? vibrate,
++    bool? vibrateHintShown,
++    bool? appLock,
++    bool? tipsDismissed,
++  }) =>
++      DevicePrefs(
++        hideAmounts: hideAmounts ?? this.hideAmounts,
++        swipeActions: swipeActions ?? this.swipeActions,
++        vibrate: vibrate ?? this.vibrate,
++        vibrateHintShown: vibrateHintShown ?? this.vibrateHintShown,
++        appLock: appLock ?? this.appLock,
++        tipsDismissed: tipsDismissed ?? this.tipsDismissed,
++      );
++
++  Map<String, Object> toJson() => {
++        'hideAmounts': hideAmounts,
++        'swipeActions': swipeActions,
++        'vibrate': vibrate,
++        'vibrateHintShown': vibrateHintShown,
++        'appLock': appLock,
++        'tipsDismissed': tipsDismissed,
++      };
++
++  factory DevicePrefs.fromJson(Map<String, dynamic> json) {
++    bool flag(String key, bool fallback) => json[key] is bool ? json[key] as bool : fallback;
++    return DevicePrefs(
++      hideAmounts: flag('hideAmounts', false),
++      swipeActions: flag('swipeActions', true),
++      vibrate: flag('vibrate', true),
++      vibrateHintShown: flag('vibrateHintShown', false),
++      appLock: flag('appLock', false),
++      tipsDismissed: flag('tipsDismissed', false),
++    );
++  }
++}
++
++final devicePrefsProvider = NotifierProvider<DevicePrefsController, DevicePrefs>(DevicePrefsController.new);
++
++class DevicePrefsController extends Notifier<DevicePrefs> {
++  static const _key = 'fifty30.devicePrefs';
++
++  @override
++  DevicePrefs build() => const DevicePrefs();
++
++  /// Reads the saved choices; main() waits for it, so hidden amounts never show on the first frame.
++  Future<void> load() async {
++    try {
++      final saved = await ref.read(keyValueStoreProvider).read(_key);
++      if (saved != null) _apply(DevicePrefs.fromJson(jsonDecode(saved) as Map<String, dynamic>));
++    } on Object {
++      // Unreadable or unavailable: keep the defaults.
++    }
++  }
++
++  Future<void> update(DevicePrefs Function(DevicePrefs) change) async {
++    _apply(change(state));
++    await ref.read(keyValueStoreProvider).write(_key, jsonEncode(state.toJson()));
++  }
++
++  void _apply(DevicePrefs next) {
++    final redraw = next.hideAmounts != amountsHidden;
++    amountsHidden = next.hideAmounts;
++    state = next;
++    if (redraw) redrawEverything();
++  }
++}
++
++/// Every amount is drawn from [amountsHidden] while building, so after it changes the whole app is
++/// built again, the screens under the current one included.
++void redrawEverything() {
++  void mark(Element element) {
++    element.markNeedsBuild();
++    element.visitChildren(mark);
++  }
++
++  WidgetsBinding.instance.rootElement?.visitChildren(mark);
++}
++
++/// After an expense is saved: a short buzz when vibration is on, and once, where to turn it off.
++void savedFeedback(BuildContext context, WidgetRef ref) {
++  final prefs = ref.read(devicePrefsProvider);
++  if (!prefs.vibrate) return;
++  HapticFeedback.mediumImpact();
++  if (prefs.vibrateHintShown) return;
++  ref.read(devicePrefsProvider.notifier).update((p) => p.copyWith(vibrateHintShown: true));
++  ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
++    content: Text("Don't like the vibration? Turn it off in Settings."),
++    duration: Duration(seconds: 5),
++  ));
++}
+diff --git a/mobile/lib/widgets/ask_sheet.dart b/mobile/lib/widgets/ask_sheet.dart
+index 4efb186..94a7b1d 100644
+--- a/mobile/lib/widgets/ask_sheet.dart
++++ b/mobile/lib/widgets/ask_sheet.dart
+@@ -172,7 +172,7 @@ class _AskSheetState extends ConsumerState<AskSheet> {
+               Semantics(
+                 liveRegion: true,
+                 child: Text(
+-                  result.answer ?? result.message ?? '',
++                  maskAmounts(result.answer ?? result.message ?? ''),
+                   style: result.answer == null
+                       ? TextStyle(color: p.muted)
+                       : text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+diff --git a/mobile/lib/widgets/column_chart.dart b/mobile/lib/widgets/column_chart.dart
+index 77ea19b..0709c27 100644
+--- a/mobile/lib/widgets/column_chart.dart
++++ b/mobile/lib/widgets/column_chart.dart
+@@ -2,6 +2,7 @@ import 'dart:math' as math;
+ 
+ import 'package:material_ui/material_ui.dart';
+ 
++import '../core/money.dart';
+ import '../core/theme.dart';
+ import 'app_card.dart';
+ 
+@@ -329,7 +330,7 @@ class Insights extends StatelessWidget {
+                     padding: const EdgeInsets.only(top: 2, right: 8),
+                     child: Icon(Icons.auto_awesome, size: 14, color: p.saveText),
+                   ),
+-                  Expanded(child: Text(line)),
++                  Expanded(child: Text(maskAmounts(line))),
+                 ],
+               ),
+             ),
+diff --git a/mobile/lib/widgets/cycle_summary_card.dart b/mobile/lib/widgets/cycle_summary_card.dart
+index 308d921..86b64d5 100644
+--- a/mobile/lib/widgets/cycle_summary_card.dart
++++ b/mobile/lib/widgets/cycle_summary_card.dart
+@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ 
+ import '../core/dates.dart';
++import '../core/money.dart';
+ import '../core/theme.dart';
+ import '../state/data.dart';
+ import 'app_card.dart';
+@@ -49,7 +50,7 @@ class CycleSummaryCard extends ConsumerWidget {
+                     crossAxisAlignment: CrossAxisAlignment.start,
+                     children: [
+                       Text('•  ', style: TextStyle(color: p.muted)),
+-                      Expanded(child: Text(line)),
++                      Expanded(child: Text(maskAmounts(line))),
+                     ],
+                   ),
+                 ),
+diff --git a/mobile/lib/widgets/emoji_picker.dart b/mobile/lib/widgets/emoji_picker.dart
+new file mode 100644
+index 0000000..00bd884
+--- /dev/null
++++ b/mobile/lib/widgets/emoji_picker.dart
+@@ -0,0 +1,96 @@
++import 'package:material_ui/material_ui.dart';
++
++import '../core/theme.dart';
++
++/// Common picks for money categories, like the website; any other emoji can be typed or pasted.
++const _emojis = [
++  '🏠', '🛒', '🍽️', '🍔', '☕', '🚗', '🚕', '⛽', '💡', '📱',
++  '💊', '🏥', '🎬', '🎮', '🎵', '📚', '🎓', '✈️', '🏖️', '🎁',
++  '👕', '💄', '🐶', '👶', '🏋️', '💰', '📈', '🏦', '💳', '📦',
++];
++
++/// A grid of emoji to tap, a box for any other, and "No emoji". [value] null means none.
++class EmojiPicker extends StatefulWidget {
++  const EmojiPicker({super.key, required this.value, required this.onChanged});
++
++  final String? value;
++  final ValueChanged<String?> onChanged;
++
++  @override
++  State<EmojiPicker> createState() => _EmojiPickerState();
++}
++
++class _EmojiPickerState extends State<EmojiPicker> {
++  final _typed = TextEditingController();
++
++  @override
++  void dispose() {
++    _typed.dispose();
++    super.dispose();
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.stretch,
++      children: [
++        Wrap(
++          spacing: 4,
++          runSpacing: 4,
++          children: [
++            for (final e in _emojis)
++              Semantics(
++                button: true,
++                selected: widget.value == e,
++                label: e,
++                child: InkWell(
++                  borderRadius: BorderRadius.circular(10),
++                  onTap: () => widget.onChanged(widget.value == e ? null : e),
++                  child: Container(
++                    width: 48,
++                    height: 48,
++                    alignment: Alignment.center,
++                    decoration: BoxDecoration(
++                      color: widget.value == e ? p.surface2 : null,
++                      border: Border.all(color: widget.value == e ? p.border : Colors.transparent),
++                      borderRadius: BorderRadius.circular(10),
++                    ),
++                    child: Text(e, style: const TextStyle(fontSize: 24)),
++                  ),
++                ),
++              ),
++          ],
++        ),
++        const SizedBox(height: 8),
++        Row(
++          children: [
++            Expanded(
++              child: TextField(
++                controller: _typed,
++                maxLength: 16,
++                decoration: fieldDecoration(context, 'Or paste one').copyWith(counterText: ''),
++                onChanged: (_) => setState(() {}),
++              ),
++            ),
++            const SizedBox(width: 8),
++            OutlinedButton(
++              onPressed: _typed.text.trim().isEmpty
++                  ? null
++                  : () {
++                      widget.onChanged(_typed.text.trim());
++                      _typed.clear();
++                    },
++              child: const Text('Use'),
++            ),
++          ],
++        ),
++        if (widget.value != null)
++          Align(
++            alignment: Alignment.centerLeft,
++            child: TextButton(onPressed: () => widget.onChanged(null), child: const Text('No emoji')),
++          ),
++      ],
++    );
++  }
++}
+diff --git a/mobile/lib/widgets/expense_form.dart b/mobile/lib/widgets/expense_form.dart
+index 3b2cb19..800e50d 100644
+--- a/mobile/lib/widgets/expense_form.dart
++++ b/mobile/lib/widgets/expense_form.dart
+@@ -48,6 +48,8 @@ class _ExpenseFormState extends State<ExpenseForm> {
+   late String _date;
+   String? _categoryId;
+   BudgetType? _type;
++  // Optional; kept after saving in add mode, since people mostly pay the same way.
++  PaymentMethod? _method;
+   bool _busy = false;
+   String? _error;
+   String? _status;
+@@ -61,6 +63,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
+     _date = e?.expenseDate ?? todayIst();
+     _categoryId = e?.categoryId;
+     _type = e?.type;
++    _method = e?.paymentMethod;
+   }
+ 
+   @override
+@@ -129,6 +132,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
+       description: description,
+       expenseDate: _date,
+       type: category.type == null ? _type : null,
++      paymentMethod: _method,
+     );
+     try {
+       final status = await widget.onSubmit(expense, category);
+@@ -174,7 +178,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
+           children: [
+             for (final c in widget.categories)
+               ChoiceChip(
+-                label: Text(c.name),
++                label: Text(c.emoji == null ? c.name : '${c.emoji} ${c.name}'),
+                 selected: c.id == _categoryId,
+                 showCheckmark: false,
+                 onSelected: (_) => setState(() {
+@@ -215,10 +219,45 @@ class _ExpenseFormState extends State<ExpenseForm> {
+           icon: const Icon(Icons.event_outlined),
+           label: Text(isToday ? 'Today, ${formatDate(_date)}' : formatDate(_date)),
+         ),
++        const SizedBox(height: 12),
++        Text('Paid by (optional)', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
++        const SizedBox(height: 8),
++        Wrap(
++          spacing: 8,
++          runSpacing: 8,
++          children: [
++            for (final m in PaymentMethod.values)
++              ChoiceChip(
++                label: Text(m.label),
++                selected: _method == m,
++                showCheckmark: false,
++                // Tapping the chosen one again clears it.
++                onSelected: (_) => setState(() => _method = _method == m ? null : m),
++              ),
++          ],
++        ),
+         if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
+         if (_status != null) ...[
+           const SizedBox(height: 12),
+-          Semantics(liveRegion: true, child: Text(_status!, style: TextStyle(color: p.success, fontWeight: FontWeight.w600))),
++          Semantics(
++            liveRegion: true,
++            child: Row(
++              crossAxisAlignment: CrossAxisAlignment.start,
++              children: [
++                // A small tick that pops in when the expense is saved.
++                TweenAnimationBuilder<double>(
++                  key: ValueKey(_status),
++                  tween: Tween<double>(begin: 0.3, end: 1.0),
++                  duration: const Duration(milliseconds: 380),
++                  curve: Curves.elasticOut,
++                  builder: (context, t, child) => Transform.scale(scale: t, child: child),
++                  child: Icon(Icons.check_circle, color: p.success, size: 20),
++                ),
++                const SizedBox(width: 8),
++                Expanded(child: Text(_status!, style: TextStyle(color: p.success, fontWeight: FontWeight.w600))),
++              ],
++            ),
++          ),
+         ],
+         const SizedBox(height: 16),
+         if (widget.sideAction == null)
+diff --git a/mobile/lib/widgets/expense_row.dart b/mobile/lib/widgets/expense_row.dart
+index bf15614..bd7e4be 100644
+--- a/mobile/lib/widgets/expense_row.dart
++++ b/mobile/lib/widgets/expense_row.dart
+@@ -9,10 +9,20 @@ import 'type_style.dart';
+ 
+ /// One expense: type icon, description, category and date, amount.
+ class ExpenseRow extends StatelessWidget {
+-  const ExpenseRow({super.key, required this.expense, required this.categoryName, this.onTap, this.showDate = true});
++  const ExpenseRow({
++    super.key,
++    required this.expense,
++    required this.categoryName,
++    this.categoryEmoji,
++    this.onTap,
++    this.showDate = true,
++  });
+ 
+   final Expense expense;
+   final String categoryName;
++
++  /// The category's own emoji, shown in place of the type icon.
++  final String? categoryEmoji;
+   final VoidCallback? onTap;
+   final bool showDate;
+ 
+@@ -28,7 +38,10 @@ class ExpenseRow extends StatelessWidget {
+         padding: const EdgeInsets.symmetric(vertical: 10),
+         child: Row(
+           children: [
+-            TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
++            if (categoryEmoji case final emoji?)
++              EmojiBadge(emoji: emoji, background: style.soft)
++            else
++              TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
+             const SizedBox(width: 12),
+             Expanded(
+               child: Column(
+diff --git a/mobile/lib/widgets/lock_gate.dart b/mobile/lib/widgets/lock_gate.dart
+new file mode 100644
+index 0000000..f34b5d0
+--- /dev/null
++++ b/mobile/lib/widgets/lock_gate.dart
+@@ -0,0 +1,116 @@
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:material_ui/material_ui.dart';
++
++import '../core/app_lock.dart';
++import '../core/theme.dart';
++import '../state/device_prefs.dart';
++
++/// Covers the whole app with a lock screen when App lock is on: at start, and when coming back
++/// after more than [_grace] away (a quick trip to copy an OTP or share a photo doesn't lock).
++class LockGate extends ConsumerStatefulWidget {
++  const LockGate({super.key, required this.child});
++
++  final Widget child;
++
++  @override
++  ConsumerState<LockGate> createState() => _LockGateState();
++}
++
++class _LockGateState extends ConsumerState<LockGate> with WidgetsBindingObserver {
++  static const _grace = Duration(seconds: 30);
++
++  late bool _locked;
++  bool _asking = false;
++  DateTime? _leftAt;
++
++  @override
++  void initState() {
++    super.initState();
++    WidgetsBinding.instance.addObserver(this);
++    _locked = ref.read(devicePrefsProvider).appLock;
++    if (_locked) WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
++  }
++
++  @override
++  void dispose() {
++    WidgetsBinding.instance.removeObserver(this);
++    super.dispose();
++  }
++
++  @override
++  void didChangeAppLifecycleState(AppLifecycleState state) {
++    if (!ref.read(devicePrefsProvider).appLock) return;
++    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
++      // The unlock prompt itself can hide the app for a moment; that isn't leaving.
++      if (!_asking) _leftAt ??= DateTime.now();
++    } else if (state == AppLifecycleState.resumed) {
++      final left = _leftAt;
++      _leftAt = null;
++      if (left != null && DateTime.now().difference(left) > _grace && !_locked) {
++        setState(() => _locked = true);
++        _unlock();
++      }
++    }
++  }
++
++  Future<void> _unlock() async {
++    if (_asking) return;
++    _asking = true;
++    final ok = await AppLock.confirm('Unlock Fifty30');
++    _asking = false;
++    if (ok && mounted) setState(() => _locked = false);
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    // Turning App lock off in Settings never locks; turning it on doesn't lock until next time.
++    final on = ref.watch(devicePrefsProvider.select((p) => p.appLock));
++    final locked = on && _locked;
++    return Stack(
++      children: [
++        // Hidden from TalkBack and taps while locked, so nothing behind can be read.
++        ExcludeSemantics(excluding: locked, child: AbsorbPointer(absorbing: locked, child: widget.child)),
++        if (locked) Positioned.fill(child: _LockScreen(onUnlock: _unlock)),
++      ],
++    );
++  }
++}
++
++class _LockScreen extends StatelessWidget {
++  const _LockScreen({required this.onUnlock});
++
++  final VoidCallback onUnlock;
++
++  @override
++  Widget build(BuildContext context) {
++    final p = Palette.of(context);
++    final text = Theme.of(context).textTheme;
++    return Material(
++      color: p.bg,
++      child: SafeArea(
++        child: Center(
++          child: Padding(
++            padding: const EdgeInsets.all(32),
++            child: Column(
++              mainAxisSize: MainAxisSize.min,
++              children: [
++                Icon(Icons.lock_outline, size: 56, color: p.muted),
++                const SizedBox(height: 16),
++                Text('Fifty30 is locked', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
++                const SizedBox(height: 6),
++                Text('Use your fingerprint or phone PIN to open it.',
++                    textAlign: TextAlign.center, style: TextStyle(color: p.muted)),
++                const SizedBox(height: 24),
++                FilledButton.icon(
++                  onPressed: onUnlock,
++                  icon: const Icon(Icons.fingerprint),
++                  label: const Text('Unlock'),
++                ),
++              ],
++            ),
++          ),
++        ),
++      ),
++    );
++  }
++}
+diff --git a/mobile/lib/widgets/meter.dart b/mobile/lib/widgets/meter.dart
+index 232e270..cf79053 100644
+--- a/mobile/lib/widgets/meter.dart
++++ b/mobile/lib/widgets/meter.dart
+@@ -76,3 +76,23 @@ class TypeBadge extends StatelessWidget {
+     );
+   }
+ }
++
++/// A category's emoji on the same round badge as [TypeBadge].
++class EmojiBadge extends StatelessWidget {
++  const EmojiBadge({super.key, required this.emoji, required this.background, this.size = 40});
++
++  final String emoji;
++  final Color background;
++  final double size;
++
++  @override
++  Widget build(BuildContext context) {
++    return Container(
++      width: size,
++      height: size,
++      alignment: Alignment.center,
++      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
++      child: Text(emoji, style: TextStyle(fontSize: size * 0.48)),
++    );
++  }
++}
+diff --git a/mobile/lib/widgets/smart_add_panel.dart b/mobile/lib/widgets/smart_add_panel.dart
+index ea1e110..5d43012 100644
+--- a/mobile/lib/widgets/smart_add_panel.dart
++++ b/mobile/lib/widgets/smart_add_panel.dart
+@@ -17,6 +17,7 @@ import '../core/transcript.dart';
+ import '../data/api_exception.dart';
+ import '../data/models.dart';
+ import '../state/data.dart';
++import '../state/device_prefs.dart';
+ import 'app_card.dart';
+ 
+ /// Smart add: paste a bank or UPI message, or type or say a quick line ("chai 40, uber 230
+@@ -60,6 +61,7 @@ class _Row {
+         date = d.expenseDate,
+         categoryId = d.categoryId,
+         usedAi = d.usedAi,
++        method = d.paymentMethod,
+         amounts = d.alternativeAmountPaise == null ? const [] : [d.alternativeAmountPaise!, d.amountPaise];
+ 
+   final String key;
+@@ -71,6 +73,9 @@ class _Row {
+   BudgetType? type;
+   final bool usedAi;
+ 
++  /// Read from the text when it says ("via UPI"); the person can change it.
++  PaymentMethod? method;
++
+   /// Spoken "254 groceries" may have been "250 for groceries": both are offered.
+   final List<int> amounts;
+   String? error;
+@@ -369,6 +374,7 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
+             description: description,
+             expenseDate: row.date,
+             type: category.type == null ? row.type : null,
++            paymentMethod: row.method,
+           ),
+           category,
+         );
+@@ -387,6 +393,7 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
+       }
+     });
+     if (done.isEmpty) return;
++    savedFeedback(context, ref);
+     refreshAll(ref);
+     final saved = sent + waiting;
+     final note = waiting == 0
+@@ -573,6 +580,17 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
+               ),
+             ],
+           ),
++          const SizedBox(height: 10),
++          DropdownButtonFormField<PaymentMethod?>(
++            initialValue: row.method,
++            isExpanded: true,
++            decoration: fieldDecoration(context, 'Paid by (optional)'),
++            items: [
++              const DropdownMenuItem<PaymentMethod?>(value: null, child: Text('Not set')),
++              for (final m in PaymentMethod.values) DropdownMenuItem<PaymentMethod?>(value: m, child: Text(m.label)),
++            ],
++            onChanged: (m) => setState(() => row.method = m),
++          ),
+           if (row.amounts.isNotEmpty) ...[
+             const SizedBox(height: 10),
+             // Speech can turn "250 for" into "254": the user says which.
+diff --git a/mobile/pubspec.yaml b/mobile/pubspec.yaml
+index 72b2e56..5917ff9 100644
+--- a/mobile/pubspec.yaml
++++ b/mobile/pubspec.yaml
+@@ -19,6 +19,7 @@ dependencies:
+   http: ^1.7.0
+   image_picker: ^1.1.2
+   intl: ^0.20.3
++  local_auth: ^3.0.4
+   material_ui: ^1.1.0
+   share_plus: ^13.3.1
+   speech_to_text: ^7.3.0
+diff --git a/mobile/test/report_facts_test.dart b/mobile/test/report_facts_test.dart
+index b3e7f24..5e2eadc 100644
+--- a/mobile/test/report_facts_test.dart
++++ b/mobile/test/report_facts_test.dart
+@@ -170,4 +170,27 @@ void main() {
+     expect(firstLogged(data), '2026-12-22');
+     expect(weekComparison(data), isNull);
+   });
++
++  test('paymentBreakdown: needs and wants by method, biggest first, not set last; empty when none says', () {
++    Expense paid(String id, int amount, BudgetType type, PaymentMethod? m) => Expense(
++        id: id,
++        categoryId: 'c',
++        type: type,
++        amountPaise: amount,
++        expenseDate: '2026-12-01',
++        description: id,
++        paymentMethod: m);
++    expect(paymentBreakdown([expense('a', 1000, BudgetType.need)]), isEmpty);
++    final rows = paymentBreakdown([
++      paid('a', 30000, BudgetType.need, PaymentMethod.upi),
++      paid('b', 10000, BudgetType.want, PaymentMethod.card),
++      paid('c', 20000, BudgetType.want, PaymentMethod.upi),
++      paid('d', 50000, BudgetType.need, null),
++      paid('e', 99999, BudgetType.investment, PaymentMethod.bank),
++    ]);
++    expect([for (final r in rows) r.method], [PaymentMethod.upi, PaymentMethod.card, null]);
++    expect([for (final r in rows) r.totalPaise], [50000, 10000, 50000]);
++    expect([for (final r in rows) r.count], [2, 1, 1]);
++    expect([for (final r in rows) r.sharePct], [45, 9, 45]);
++  });
+ }

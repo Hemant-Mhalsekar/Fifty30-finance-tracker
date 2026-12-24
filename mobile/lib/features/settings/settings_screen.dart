@@ -477,8 +477,6 @@ class _DeviceCard extends ConsumerWidget {
       title: 'On this phone',
       hint: 'Saved on this phone only.',
       children: [
-        toggle('Hide amounts', 'Shows ₹•••• instead of every amount. The eye on Home does the same.', prefs.hideAmounts,
-            (p, on) => p.copyWith(hideAmounts: on)),
         toggle('Swipe expenses', 'Swipe a row left to delete it, right to edit it.', prefs.swipeActions,
             (p, on) => p.copyWith(swipeActions: on)),
         toggle('Vibrate when you add an expense', 'A short buzz when it is saved.', prefs.vibrate,

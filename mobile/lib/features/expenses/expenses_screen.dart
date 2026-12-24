@@ -375,7 +375,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
         padding: const EdgeInsets.only(top: 16),
         child: filtered
             ? EmptyState(
-                emoji: '🔍',
+                icon: Icons.search,
                 title: 'Nothing matches these filters',
                 body: 'Try another category or word, or clear the filters to see everything in these dates.',
                 action: 'Clear filters',
@@ -385,7 +385,7 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                 },
               )
             : EmptyState(
-                emoji: '🧾',
+                icon: Icons.receipt_long_outlined,
                 title: 'No expenses here yet',
                 body: 'Log what you spend and Fifty30 shows where it goes and what you can still spend.',
                 action: 'Add expense',

@@ -1,5 +1,3 @@
-import { getPrefs } from './devicePrefs'
-
 // All amounts are integer paise (1 rupee = 100 paise), matching the API.
 // Conversion is done on the text, never through floating point, so "0.1" is exactly 10 paise.
 
@@ -24,19 +22,11 @@ export function parseRupeesToPaise(text: string): number | null {
 
 const RUPEE_GROUPING = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
 
-/** What every amount shows while "Hide amounts" is on. */
+/** What the black card on Home shows in place of an amount while its eye is closed. */
 export const HIDDEN_AMOUNT = '₹••••'
-
-const hidden = () => getPrefs().hideAmounts
-
-/** Text from the server (AI lines, answers) with its amounts hidden while "Hide amounts" is on. */
-export function maskAmounts(text: string): string {
-  return hidden() ? text.replace(/[−-]?₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:k|L|Cr)\b)?/g, HIDDEN_AMOUNT) : text
-}
 
 /** Formats paise as Indian rupees with 2 decimals: 12345678 -> "₹1,23,456.78", -500 -> "-₹5.00". */
 export function formatPaise(paise: number): string {
-  if (hidden()) return HIDDEN_AMOUNT
   const sign = paise < 0 ? '-' : ''
   const abs = Math.abs(paise)
   const rupees = Math.trunc(abs / 100)
@@ -66,7 +56,6 @@ export function paiseToInput(paise: number): string {
 
 /** Like formatPaise but drops ".00" on whole rupees, for chart labels: 2500000 -> "₹25,000", 133250 -> "₹1,332.50". */
 export function formatPaiseShort(paise: number): string {
-  if (hidden()) return HIDDEN_AMOUNT
   const full = formatPaise(paise)
   return paise % 100 === 0 ? full.slice(0, -3) : full
 }
@@ -76,7 +65,6 @@ export function formatPaiseShort(paise: number): string {
  * 250000000 -> "₹25L", 1000000000 -> "₹1Cr". Below ₹1,000 it is the plain amount.
  */
 export function formatPaiseCompact(paise: number): string {
-  if (hidden()) return '₹••'
   const sign = paise < 0 ? '−' : ''
   const rupees = Math.abs(paise) / 100
   const unit = (value: number, suffix: string) => {

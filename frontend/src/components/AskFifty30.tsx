@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { askFifty30, type AskResult } from '../api'
-import { formatPaiseShort, maskAmounts } from '../money'
+import { formatPaiseShort } from '../money'
 import { listen, speechSupported, type Listening } from '../speech'
 import { MicIcon, SparkIcon } from './icons'
 
@@ -123,7 +123,7 @@ export default function AskFifty30({ onShow }: Props) {
       )}
       {result && (
         <div role="status" className="ask-answer">
-          {result.answer ? <p className="answer">{maskAmounts(result.answer)}</p> : <p className="muted">{result.message}</p>}
+          {result.answer ? <p className="answer">{result.answer}</p> : <p className="muted">{result.message}</p>}
           {result.breakdown.length > 0 && (
             <ul className="ask-breakdown">
               {result.breakdown.map((part) => (

@@ -40,7 +40,16 @@ class NoSpendStreakCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                ExcludeSemantics(child: Text(days > 0 ? '🔥' : '🌱', style: const TextStyle(fontSize: 28))),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: days > 0 ? const Color(0x2EF5AE3D) : p.surface2,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(Icons.local_fire_department_outlined,
+                      color: days > 0 ? const Color(0xFFB45309) : p.muted, size: 24),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
