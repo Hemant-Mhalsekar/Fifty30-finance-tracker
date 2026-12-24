@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.financetracker.expense.ExpenseCreated;
+import com.financetracker.goal.GoalMilestone;
 
 /**
  * Runs the reminders. A fixed delay, not a cron time, because the free server sleeps when idle and
@@ -56,6 +57,18 @@ public class ReminderJobs {
         } catch (RuntimeException e) {
             log.warn("Reminder run failed: {}", e.getClass().getSimpleName());
         }
+    }
+
+    // After commit only, like budget alerts: "Halfway to Laptop" when a goal passes a step.
+    @TransactionalEventListener
+    public void onGoalMilestone(GoalMilestone milestone) {
+        background.execute(() -> {
+            try {
+                reminders.afterGoal(milestone);
+            } catch (RuntimeException e) {
+                log.warn("Goal milestone failed: {}", e.getClass().getSimpleName());
+            }
+        });
     }
 
     // After commit only: an expense that was rolled back must not trigger an alert.

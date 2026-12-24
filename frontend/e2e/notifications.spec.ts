@@ -17,7 +17,7 @@ test('notifications: the kinds save for the account and stay after a reload', as
   await evening.click()
   await expect(evening).not.toBeChecked()
   const saved = await (await request.get('http://localhost:8080/api/notifications/settings')).json()
-  expect(saved).toEqual({ recurringDue: true, eveningReminder: false, budgetAlerts: true, cycleSummary: true })
+  expect(saved).toEqual({ recurringDue: true, eveningReminder: false, budgetAlerts: true, cycleSummary: true, goalMilestones: true })
 
   await page.reload()
   await expect(

@@ -8,12 +8,17 @@ const KINDS: { key: keyof NotificationSettings; label: string; hint: string }[] 
     hint: 'In the morning on the day rent, a SIP or a bill is due.',
   },
   { key: 'eveningReminder', label: 'Evening reminder', hint: 'At about 9 pm, only if nothing was logged that day.' },
-  { key: 'budgetAlerts', label: 'Budget alerts', hint: 'When needs or wants reach 80% and 100% of the plan.' },
+  {
+    key: 'budgetAlerts',
+    label: 'Budget alerts',
+    hint: 'When needs, wants or a category with a limit reach 80% and 100%.',
+  },
   {
     key: 'cycleSummary',
     label: 'New cycle and weekly summary',
     hint: 'On pay day, and a short summary on Sunday evening.',
   },
+  { key: 'goalMilestones', label: 'Goal milestones', hint: 'When a goal is a quarter, half, three quarters and all saved.' },
 ]
 
 // Which kinds of notification to get. They are saved for the account and sent to the Android

@@ -11,8 +11,9 @@ import '../../widgets/app_card.dart';
 const _kinds = [
   ('recurringDue', 'Recurring payment due', 'In the morning on the day rent, a SIP or a bill is due.'),
   ('eveningReminder', 'Evening reminder', 'At about 9 pm, only if nothing was logged that day.'),
-  ('budgetAlerts', 'Budget alerts', 'When needs or wants reach 80% and 100% of the plan.'),
+  ('budgetAlerts', 'Budget alerts', 'When needs, wants or a category with a limit reach 80% and 100%.'),
   ('cycleSummary', 'New cycle and weekly summary', 'On pay day, and a short summary on Sunday evening.'),
+  ('goalMilestones', 'Goal milestones', 'When a goal is a quarter, half, three quarters and all saved.'),
 ];
 
 const _hints = {

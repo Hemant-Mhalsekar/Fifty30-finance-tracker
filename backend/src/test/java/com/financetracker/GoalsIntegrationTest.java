@@ -201,6 +201,93 @@ class GoalsIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(4));
     }
 
+    @Test
+    void dropRestoreBoughtAndWithdraw() throws Exception {
+        String token = registerUserAndGetToken();
+        onboardUser(token, 1_000_000L, 1);
+        String id = create(token, "Bike", 1_000_000L, 400_000L, LocalDate.now(clock).plusMonths(5));
+
+        // Withdraw: never more than it has; recorded as a negative WITHDRAW.
+        send(token, "/api/goals/" + id + "/withdraw", "{\"amountPaise\": 500000}").andExpect(status().isBadRequest());
+        send(token, "/api/goals/" + id + "/withdraw", "{\"amountPaise\": 100000}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.savedPaise").value(300_000));
+        mockMvc.perform(get("/api/goals/" + id + "/history").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$[0].kind").value("WITHDRAW"))
+                .andExpect(jsonPath("$[0].amountPaise").value(-100_000));
+
+        // Drop: out of the plan, money and history kept, nothing more goes in until restored.
+        send(token, "/api/goals/" + id + "/drop", "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DROPPED"))
+                .andExpect(jsonPath("$.perCyclePaise").value(0))
+                .andExpect(jsonPath("$.savedPaise").value(300_000))
+                .andExpect(jsonPath("$.droppedAt").exists());
+        mockMvc.perform(get("/api/goals").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$.perCyclePaise").value(0));
+        send(token, "/api/goals/" + id + "/add", "{\"amountPaise\": 1000}").andExpect(status().isConflict());
+        send(token, "/api/goals/" + id + "/restore", "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.droppedAt").doesNotExist());
+
+        // Bought it: done with a date, even with less saved than the target.
+        send(token, "/api/goals/" + id + "/bought", "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.completedAt").exists())
+                .andExpect(jsonPath("$.perCyclePaise").value(0));
+    }
+
+    @Test
+    void putAsideAllSplitsByPriorityThenDateUpToEachGoalsNeed() throws Exception {
+        String token = registerUserAndGetToken();
+        // ₹1,00,000 a cycle: room for every plan below.
+        onboardUser(token, 10_000_000L, 1);
+        LocalDate soon = LocalDate.now(clock).plusMonths(2);
+        String trip = create(token, "Trip", 600_000L, 0L, soon);
+        String phone = create(token, "Phone", 6_000_000L, 0L, soon.plusMonths(10));
+        mockMvc.perform(put("/api/goals/" + phone).header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(Map.of("name", "Phone", "targetPaise", 6_000_000,
+                                "savedPaise", 0, "targetDate", soon.plusMonths(10).toString(), "priority", "HIGH"))))
+                .andExpect(status().isOk());
+        long phoneNeeds = jsonMapper.readTree(mockMvc.perform(get("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))).andReturn().getResponse().getContentAsString())
+                .get("goals").findValues("perCyclePaise").stream()
+                .mapToLong(n -> n.asLong()).max().orElseThrow();
+
+        // High priority first, even with the later date; the rest goes to Trip.
+        send(token, "/api/goals/put-aside-all", "{\"amountPaise\": " + (phoneNeeds + 1000) + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.added[0].name").value("Phone"))
+                .andExpect(jsonPath("$.added[0].amountPaise").value(phoneNeeds))
+                .andExpect(jsonPath("$.added[1].name").value("Trip"))
+                .andExpect(jsonPath("$.added[1].amountPaise").value(1000));
+        mockMvc.perform(get("/api/goals/" + trip + "/history").header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(jsonPath("$[0].kind").value("ADD"));
+        send(token, "/api/goals/put-aside-all", "{\"amountPaise\": 0}").andExpect(status().isBadRequest());
+    }
+
+    private String create(String token, String name, long target, long saved, LocalDate date) throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(name, target, saved, date)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return jsonMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions send(String token, String path, String json)
+            throws Exception {
+        return mockMvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json));
+    }
+
     private String body(String name, Long target, Long saved, LocalDate date) throws Exception {
         Map<String, Object> b = new LinkedHashMap<>();
         b.put("name", name);

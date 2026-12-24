@@ -91,6 +91,39 @@ public class GoalController {
         return goals.add(userId(jwt), id, r.amountPaise());
     }
 
+    @Operation(summary = "Take money out of a goal", description = "At most what it has saved.")
+    @PostMapping("/{id}/withdraw")
+    public GoalService.GoalView withdraw(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+            @RequestBody AddRequest r) {
+        return goals.withdraw(userId(jwt), id, r.amountPaise());
+    }
+
+    @Operation(summary = "Drop a goal", description = "It leaves the plan but keeps its money and history.")
+    @PostMapping("/{id}/drop")
+    public GoalService.GoalView drop(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return goals.drop(userId(jwt), id);
+    }
+
+    @Operation(summary = "Mark a goal bought", description = "It moves to Completed with today's date.")
+    @PostMapping("/{id}/bought")
+    public GoalService.GoalView bought(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return goals.bought(userId(jwt), id);
+    }
+
+    @Operation(summary = "Restore a dropped or bought goal", description = "It goes back into the plan.")
+    @PostMapping("/{id}/restore")
+    public GoalService.GoalView restore(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return goals.restore(userId(jwt), id);
+    }
+
+    @Operation(summary = "Put an amount aside across goals",
+            description = "In plan order (higher priority, then the sooner date), each up to what it needs this"
+                    + " cycle. Returns what each got and the goals after.")
+    @PostMapping("/put-aside-all")
+    public GoalService.SplitResult putAsideAll(@AuthenticationPrincipal Jwt jwt, @RequestBody AddRequest r) {
+        return goals.putAsideAll(userId(jwt), r.amountPaise());
+    }
+
     @Operation(summary = "What went into a goal and when, newest first (the latest 100)")
     @GetMapping("/{id}/history")
     public List<GoalService.Contribution> history(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {

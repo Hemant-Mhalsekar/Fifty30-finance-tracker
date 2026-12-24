@@ -277,6 +277,42 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
         assertEquals(2, to(phone).size());
     }
 
+    @Test
+    void goalMilestonesNotifyOncePerStep() throws Exception {
+        String token = registerUserAndGetToken();
+        onboardUser(token, 10_000_000L, LocalDate.now(clock).getDayOfMonth());
+        String phone = subscribe(token);
+        String id = jsonMapper.readTree(mockMvc.perform(post("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Laptop\", \"targetPaise\": 10000000, \"targetDate\": \""
+                                + LocalDate.now(clock).plusMonths(10) + "\"}"))
+                .andReturn().getResponse().getContentAsString()).get("id").asText();
+
+        addToGoal(token, id, 5_200_000);
+        waitFor(phone, 1);
+        assertEquals("Halfway to Laptop", to(phone).getFirst().title());
+        assertEquals("₹52,000 of ₹1,00,000 saved.", to(phone).getFirst().body());
+        assertEquals("/goals", to(phone).getFirst().url());
+
+        // Out and back in across 50%: already told, nothing new. Then 100%.
+        mockMvc.perform(post("/api/goals/" + id + "/withdraw").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"amountPaise\": 1000000}"));
+        addToGoal(token, id, 1_000_000);
+        addToGoal(token, id, 4_000_000);
+        waitFor(phone, 2);
+        assertEquals("Three quarters of the way to Laptop", to(phone).get(1).title());
+        addToGoal(token, id, 2_000_000);
+        waitFor(phone, 3);
+        assertEquals("You reached Laptop", to(phone).get(2).title());
+    }
+
+    private void addToGoal(String token, String id, long paise) throws Exception {
+        mockMvc.perform(post("/api/goals/" + id + "/add").header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amountPaise\": " + paise + "}"))
+                .andExpect(status().isOk());
+    }
+
     // ---- helpers ----
 
     private static ZonedDateTime at(LocalDate date, int hour, int minute) {

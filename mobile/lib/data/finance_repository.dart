@@ -109,6 +109,29 @@ class FinanceRepository {
   Future<Goal> addToGoal(String id, int amountPaise) async => Goal.fromJson(
       await _api.post('/api/goals/${Uri.encodeComponent(id)}/add', {'amountPaise': amountPaise}) as Map<String, dynamic>);
 
+  /// Takes money out of a goal again; at most what it has saved.
+  Future<Goal> withdrawFromGoal(String id, int amountPaise) async => Goal.fromJson(await _api
+      .post('/api/goals/${Uri.encodeComponent(id)}/withdraw', {'amountPaise': amountPaise}) as Map<String, dynamic>);
+
+  /// "drop" (out of the plan, kept), "bought" (Completed with today's date) or "restore".
+  Future<Goal> setGoalState(String id, String action) async => Goal.fromJson(
+      await _api.post('/api/goals/${Uri.encodeComponent(id)}/$action', const <String, dynamic>{})
+          as Map<String, dynamic>);
+
+  /// Pay day: an amount across goals in plan order, each up to what it needs this cycle. Returns
+  /// what each goal got.
+  Future<List<({String id, String name, int amountPaise})>> putAsideAcrossGoals(int amountPaise) async {
+    final json = await _api.post('/api/goals/put-aside-all', {'amountPaise': amountPaise}) as Map<String, dynamic>;
+    return [
+      for (final a in json['added'] as List<dynamic>)
+        (
+          id: (a as Map<String, dynamic>)['id'] as String,
+          name: a['name'] as String,
+          amountPaise: (a['amountPaise'] as num).toInt(),
+        ),
+    ];
+  }
+
   /// What went into a goal and when, newest first (the latest 100).
   Future<List<GoalContribution>> goalHistory(String id) async => [
         for (final c in await _api.get('/api/goals/${Uri.encodeComponent(id)}/history') as List<dynamic>)

@@ -19,6 +19,7 @@ import com.financetracker.cycle.CycleRepository;
 import com.financetracker.cycle.CycleService;
 import com.financetracker.cycle.CycleView;
 import com.financetracker.expense.ExpenseCreated;
+import com.financetracker.goal.GoalMilestone;
 import com.financetracker.goal.GoalService;
 import com.financetracker.report.CycleReport;
 import com.financetracker.report.CycleReportService;
@@ -249,6 +250,29 @@ public class Reminders {
         String url = "/expenses?type=" + expense.type() + "&from=" + cycle.periodStart() + "&to=" + cycle.periodEnd();
         return send(expense.userId(), "budget-" + bucket + "-" + level, cycle.periodStart().toString(),
                 new PushMessage(title, body, url, "budget-" + bucket, 12 * 3600, PushMessage.Urgency.HIGH));
+    }
+
+    /**
+     * Money put into a goal took it past 25%, 50%, 75% or 100%: "Halfway to Laptop". Once per goal
+     * and step, so taking money out and putting it back sends nothing new.
+     */
+    public boolean afterGoal(GoalMilestone m) {
+        if (!queries.wants(m.userId(), NotificationKind.GOAL_MILESTONES)) {
+            return false;
+        }
+        String name = clip(m.name(), 40);
+        String title = switch (m.percent()) {
+            case 100 -> "You reached " + name;
+            case 75 -> "Three quarters of the way to " + name;
+            case 50 -> "Halfway to " + name;
+            default -> "A quarter of the way to " + name;
+        };
+        String body = m.percent() == 100
+                ? "All " + Rupees.format(m.targetPaise()) + " saved. Well done."
+                : Rupees.format(m.savedPaise()) + " of " + Rupees.format(m.targetPaise()) + " saved.";
+        String shortId = m.goalId().toString().replace("-", "").substring(0, 20);
+        return send(m.userId(), "goal-" + m.percent(), shortId,
+                new PushMessage(title, body, "/goals", "goal-" + shortId, 24 * 3600, PushMessage.Urgency.NORMAL));
     }
 
     /** "near" or "reached" when this expense moved spending across 80% or 100%; null otherwise. */

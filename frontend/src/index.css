@@ -6515,3 +6515,423 @@ button,
   background: var(--hero-surface);
 }
 
+
+/* ---- goals: filters, planner, timeline, leftover, progress, more actions ---- */
+
+.goal.dropped {
+  border-top-color: var(--border-strong);
+  opacity: 0.8;
+}
+
+.goal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.goal-filters .chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.goal-filters select {
+  width: auto;
+  min-height: var(--tap);
+  border-radius: 999px;
+}
+
+.goals-none {
+  margin: 0.5rem 0;
+}
+
+.goals-plan-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .planner-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 2rem;
+  }
+
+  .goal-planner .planner-budget,
+  .goal-planner .payday {
+    max-width: 40rem;
+  }
+}
+
+.goal-planner {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.goal-planner .card-head {
+  margin-bottom: 0;
+}
+
+.planner-budget {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.planner-budget-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.planner-over {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.planner-ok {
+  color: var(--save-text);
+  font-weight: 600;
+}
+
+.planner-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.planner-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.planner-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.planner-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.planner-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.planner-amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.planner-row input[type='range'] {
+  width: 100%;
+  min-height: var(--tap);
+  accent-color: var(--text);
+}
+
+.planner-when {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--save-text);
+}
+
+.planner-when.late {
+  color: var(--want-text);
+}
+
+.payday {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.payday h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.payday .goal-add {
+  justify-content: flex-start;
+}
+
+.payday-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9375rem;
+}
+
+.payday-preview li {
+  display: flex;
+  justify-content: space-between;
+}
+
+.goal-timeline .card-head {
+  margin-bottom: 0.75rem;
+}
+
+.timeline-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.timeline-rows li,
+.timeline-axis {
+  display: grid;
+  grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr) 4.75rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.timeline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.timeline-track {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+}
+
+.timeline-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: var(--save);
+}
+
+.timeline-bar.late {
+  background: var(--want);
+}
+
+.timeline-bar.never {
+  background: repeating-linear-gradient(45deg, var(--border-strong) 0 4px, transparent 4px 8px);
+}
+
+.timeline-mark {
+  position: absolute;
+  top: -5px;
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background: var(--text);
+}
+
+.timeline-when {
+  font-size: 0.8125rem;
+  color: var(--save-text);
+  font-weight: 600;
+  text-align: right;
+}
+
+.timeline-when.late {
+  color: var(--want-text);
+}
+
+.timeline-axis {
+  margin-top: 0.5rem;
+}
+
+.timeline-ticks {
+  position: relative;
+  height: 1rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.timeline-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.timeline-ticks span:first-child {
+  transform: none;
+}
+
+.timeline-ticks span:last-child {
+  transform: translateX(-100%);
+}
+
+.leftover {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  border-left: 0;
+  background: var(--save-soft);
+}
+
+.leftover h2 {
+  margin: 0;
+}
+
+.leftover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.leftover-actions select {
+  width: auto;
+  min-height: var(--tap);
+}
+
+.goal-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.goal-more-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.goal-more-panel .goal-add {
+  justify-content: flex-start;
+}
+
+.what-if {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.what-if-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.what-if-answer {
+  font-size: 0.9375rem;
+  color: var(--save-text);
+}
+
+.goal-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.goal-templates .chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.goal-progress {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.goal-progress svg {
+  width: 100%;
+  height: auto;
+  max-height: 140px;
+  display: block;
+}
+
+.goal-progress .saved {
+  fill: none;
+  stroke: var(--save);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.goal-progress .plan {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.goal-progress .target {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.goal-progress .now {
+  fill: var(--save);
+}
+
+.goal-progress .key {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  margin: 0 0.25rem 0.2rem 0.5rem;
+  vertical-align: middle;
+  border-top: 2.5px solid var(--save);
+}
+
+.goal-progress .key.plan {
+  border-top: 2px dashed var(--muted);
+}
+
+.goal-progress .key.target {
+  border-top: 2px dotted var(--border-strong);
+}
+
+/* Phones: the name and date above a full-width bar, so the axis has room. */
+@media (max-width: 640px) {
+  .timeline-rows li,
+  .timeline-axis {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.35rem;
+  }
+
+  .timeline-rows .timeline-track,
+  .timeline-axis .timeline-ticks {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .timeline-axis .timeline-name,
+  .timeline-axis .timeline-when {
+    display: none;
+  }
+
+  .timeline-ticks span:nth-child(2) {
+    display: none;
+  }
+}

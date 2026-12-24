@@ -156,7 +156,15 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.recurringDue").value(false))
                 .andExpect(jsonPath("$.eveningReminder").value(true))
                 .andExpect(jsonPath("$.budgetAlerts").value(false))
-                .andExpect(jsonPath("$.cycleSummary").value(true));
+                .andExpect(jsonPath("$.cycleSummary").value(true))
+                // Left out by an app that doesn't know it yet: it stays on.
+                .andExpect(jsonPath("$.goalMilestones").value(true));
+        putSettings(token, "{\"recurringDue\":false,\"eveningReminder\":true,\"budgetAlerts\":false,"
+                + "\"cycleSummary\":true,\"goalMilestones\":false}")
+                .andExpect(jsonPath("$.goalMilestones").value(false));
+        // Still off when an older app saves the other four.
+        putSettings(token, "{\"recurringDue\":true,\"eveningReminder\":true,\"budgetAlerts\":true,\"cycleSummary\":true}")
+                .andExpect(jsonPath("$.goalMilestones").value(false));
     }
 
     // ---- helpers ----

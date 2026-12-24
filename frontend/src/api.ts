@@ -499,7 +499,8 @@ export function readSmartAddImage(image: Blob): Promise<{ drafts: SmartAddDraft[
   return requestJson('/api/smart-add/image', { method: 'POST', body: form })
 }
 
-export type GoalStatus = 'ACTIVE' | 'DONE' | 'PAST_DUE'
+/** DONE: saved, or marked bought. DROPPED: given up for now, kept with its history to restore. */
+export type GoalStatus = 'ACTIVE' | 'DONE' | 'PAST_DUE' | 'DROPPED'
 
 /** Realistic on this income? Fits the savings plan, a stretch (some from wants), or out of reach. */
 export type GoalFit = 'FITS' | 'STRETCH' | 'OUT_OF_REACH'
@@ -532,6 +533,9 @@ export type GoalView = {
   /** What the person plans to put aside each cycle, and when that reaches the target. */
   plannedPaise: number | null
   plannedDate: string | null
+  /** When it was dropped or marked bought; null otherwise. */
+  droppedAt?: string | null
+  completedAt?: string | null
 }
 
 export type GoalPriority = 'HIGH' | 'MEDIUM' | 'LOW'
@@ -582,8 +586,25 @@ export function addToGoal(id: string, amountPaise: number): Promise<GoalView> {
   return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}/add`, 'POST', { amountPaise })
 }
 
+/** Takes money out of a goal again; at most what it has saved. */
+export function withdrawFromGoal(id: string, amountPaise: number): Promise<GoalView> {
+  return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}/withdraw`, 'POST', { amountPaise })
+}
+
+/** Drop (out of the plan, kept), Bought it (Completed with today's date), or Restore either. */
+export function setGoalState(id: string, action: 'drop' | 'bought' | 'restore'): Promise<GoalView> {
+  return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}/${action}`, 'POST', {})
+}
+
+export type GoalSplit = { added: { id: string; name: string; amountPaise: number }[]; overview: GoalsOverview }
+
+/** Pay day: an amount across goals in plan order, each up to what it needs this cycle. */
+export function putAsideAcrossGoals(amountPaise: number): Promise<GoalSplit> {
+  return sendJson<GoalSplit>('/api/goals/put-aside-all', 'POST', { amountPaise })
+}
+
 /** One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT (changed by hand). */
-export type GoalContribution = { amountPaise: number; kind: 'START' | 'ADD' | 'EDIT'; createdAt: string }
+export type GoalContribution = { amountPaise: number; kind: 'START' | 'ADD' | 'EDIT' | 'WITHDRAW'; createdAt: string }
 
 /** Newest first; the latest 100. */
 export function getGoalHistory(id: string): Promise<GoalContribution[]> {
@@ -943,6 +964,8 @@ export type NotificationSettings = {
   eveningReminder: boolean
   budgetAlerts: boolean
   cycleSummary: boolean
+  /** "Halfway to Laptop": a goal passing 25%, 50%, 75% and 100%. */
+  goalMilestones: boolean
 }
 
 export function getNotificationSettings(): Promise<NotificationSettings> {

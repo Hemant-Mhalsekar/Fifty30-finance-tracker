@@ -3,8 +3,11 @@ import {
   addToGoal,
   createGoal,
   deleteGoal,
+  getCurrentCycle,
   getGoalCoach,
   getGoalHistory,
+  setGoalState,
+  withdrawFromGoal,
   listGoals,
   updateGoal,
   previewGoal,
@@ -17,6 +20,21 @@ import {
   type GoalsOverview,
 } from '../api'
 import GoalCelebration from '../components/GoalCelebration'
+import GoalPlanner from '../components/GoalPlanner'
+import GoalProgressChart from '../components/GoalProgressChart'
+import GoalTimeline from '../components/GoalTimeline'
+import LeftoverSweep from '../components/LeftoverSweep'
+import {
+  ALMOST_PERCENT,
+  goalCounts,
+  goalTemplates,
+  isOpen,
+  monthLabel,
+  shownGoals,
+  whatIf,
+  type GoalFilter,
+  type GoalSort,
+} from '../goalPlanning'
 import Meter from '../components/Meter'
 import PageSkeleton from '../components/PageSkeleton'
 import { PencilIcon, PlusIcon, SparkIcon, TrashIcon } from '../components/icons'
@@ -36,6 +54,16 @@ export default function Goals() {
   const [reloads, setReloads] = useState(0)
   // The goal just reached, for the celebration.
   const [reached, setReached] = useState<GoalView | null>(null)
+  const [filter, setFilter] = useState<GoalFilter>('ALL')
+  const [sort, setSort] = useState<GoalSort>('PLAN')
+  // The current pay cycle's last day: plans finish at the end of a cycle.
+  const [cycleEnd, setCycleEnd] = useState<string | null>(null)
+
+  useEffect(() => {
+    getCurrentCycle()
+      .then((c) => setCycleEnd(c.periodEnd))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -96,15 +124,27 @@ export default function Goals() {
       )}
       {reached && <GoalCelebration goal={reached} onClose={() => setReached(null)} />}
 
+      <LeftoverSweep key={`sweep-${reloads}`} goals={data.goals} onDone={reload} />
+
       {data.goals.length > 0 && (
-        <Overview data={data}>{data.goals.some((g) => g.status !== 'DONE') && <Coach key={reloads} />}</Overview>
+        <Overview data={data}>{data.goals.some(isOpen) && <Coach key={reloads} />}</Overview>
       )}
+
+      {cycleEnd && data.goals.some(isOpen) && (
+        <>
+          <GoalTimeline goals={data.goals} today={todayIst()} cycleEnd={cycleEnd} />
+          <GoalPlanner key={`plan-${reloads}`} data={data} cycleEnd={cycleEnd} onSaved={reload} />
+        </>
+      )}
+
+      {data.goals.length > 0 && <GoalFilters goals={data.goals} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />}
 
       {adding && (
         <article className="card goal-form">
           <h2>New goal</h2>
           <GoalForm
             submitLabel="Save goal"
+            overview={data}
             onCancel={data.goals.length > 0 ? () => setAdding(false) : undefined}
             onSubmit={async (input) => {
               await createGoal(input)
@@ -115,8 +155,11 @@ export default function Goals() {
         </article>
       )}
 
+      {data.goals.length > 0 && shownGoals(data.goals, filter, sort).length === 0 && (
+        <p className="muted goals-none">No goals here. Try another filter.</p>
+      )}
       <div className="goal-grid">
-      {inPlanOrder(data.goals).map((goal) =>
+      {shownGoals(data.goals, filter, sort).map((goal) =>
         editing === goal.id ? (
           <article key={goal.id} className="card">
             <h2>Change {goal.name}</h2>
@@ -138,6 +181,7 @@ export default function Goals() {
             goal={goal}
             // Within reach on its own: other goals are what squeeze it.
             crowded={goal.perCyclePaise <= data.plannedSavingsPaise + data.wantsPlanPaise / 2}
+            cycleEnd={cycleEnd}
             onEdit={() => setEditing(goal.id)}
             onChanged={reload}
             onReached={setReached}
@@ -149,15 +193,60 @@ export default function Goals() {
   )
 }
 
-const RANK: Record<GoalPriority, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 }
+const FILTERS: { value: GoalFilter; label: string }[] = [
+  { value: 'ALL', label: 'All' },
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'HIGH', label: 'High priority' },
+  { value: 'LOW', label: 'Low priority' },
+  { value: 'ALMOST', label: 'Almost there' },
+  { value: 'COMPLETED', label: 'Completed' },
+  { value: 'DROPPED', label: 'Dropped' },
+]
 
-/** The order the savings plan goes to goals: high priority first, then the sooner date; reached ones last. */
-function inPlanOrder(goals: GoalView[]): GoalView[] {
-  return [...goals].sort(
-    (a, b) =>
-      Number(a.status === 'DONE') - Number(b.status === 'DONE') ||
-      RANK[a.priority] - RANK[b.priority] ||
-      a.targetDate.localeCompare(b.targetDate),
+const SORTS: { value: GoalSort; label: string }[] = [
+  { value: 'PLAN', label: 'Plan order' },
+  { value: 'LEFT', label: 'Smallest amount left' },
+  { value: 'DATE', label: 'Soonest date' },
+]
+
+function GoalFilters({
+  goals,
+  filter,
+  sort,
+  onFilter,
+  onSort,
+}: {
+  goals: GoalView[]
+  filter: GoalFilter
+  sort: GoalSort
+  onFilter: (f: GoalFilter) => void
+  onSort: (s: GoalSort) => void
+}) {
+  const counts = goalCounts(goals)
+  return (
+    <div className="goal-filters">
+      <div className="chip-row" role="group" aria-label="Show goals">
+        {FILTERS.filter((f) => f.value === 'ALL' || counts[f.value] > 0 || f.value === filter).map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            className="chip"
+            aria-pressed={filter === f.value}
+            title={f.value === 'ALMOST' ? `${ALMOST_PERCENT}% saved or more` : undefined}
+            onClick={() => onFilter(f.value)}
+          >
+            {f.label} <span className="count">{counts[f.value]}</span>
+          </button>
+        ))}
+      </div>
+      <select aria-label="Sort goals" value={sort} onChange={(e) => onSort(e.target.value as GoalSort)}>
+        {SORTS.map((s) => (
+          <option key={s.value} value={s.value}>
+            {s.label}
+          </option>
+        ))}
+      </select>
+    </div>
   )
 }
 
@@ -165,9 +254,11 @@ function Overview({ data, children }: { data: GoalsOverview; children?: ReactNod
   const base = data.averageSavedPaise ?? data.plannedSavingsPaise
   const gap = data.perCyclePaise - base
   const against = data.averageSavedPaise !== null ? 'what you\'ve saved lately' : 'your savings plan'
-  const saved = data.goals.reduce((t, g) => t + Math.min(g.savedPaise, g.targetPaise), 0)
-  const target = data.goals.reduce((t, g) => t + g.targetPaise, 0)
-  const reached = data.goals.filter((g) => g.status === 'DONE').length
+  // Dropped goals are out of the plan, so out of the totals too.
+  const kept = data.goals.filter((g) => g.status !== 'DROPPED')
+  const saved = kept.reduce((t, g) => t + Math.min(g.savedPaise, g.targetPaise), 0)
+  const target = kept.reduce((t, g) => t + g.targetPaise, 0)
+  const reached = kept.filter((g) => g.status === 'DONE').length
   // The bar is the larger of the two: what fits in the plan is green, the rest red.
   const scale = Math.max(data.perCyclePaise, base, 1)
   return (
@@ -195,7 +286,7 @@ function Overview({ data, children }: { data: GoalsOverview; children?: ReactNod
           </p>
           <Meter label="Saved across all goals" value={saved} max={target} color="var(--save)" track="var(--save-soft)" />
           <p className="muted small">
-            {data.goals.length} {data.goals.length === 1 ? 'goal' : 'goals'}
+            {kept.length} {kept.length === 1 ? 'goal' : 'goals'}
             {reached > 0 && `, ${reached} reached`}
           </p>
         </div>
@@ -308,32 +399,53 @@ function realisticLine(goal: GoalView): string {
 }
 
 
+/** "Halfway to Laptop!" when putting money in takes a goal past 25%, 50% or 75%. */
+function milestoneText(name: string, before: number, after: number): string {
+  for (const [step, words] of [
+    [75, 'Three quarters of the way to'],
+    [50, 'Halfway to'],
+    [25, 'A quarter of the way to'],
+  ] as const) {
+    if (before < step && after >= step) return ` ${words} ${name}!`
+  }
+  return ''
+}
+
 function GoalCard({
   goal,
   crowded,
+  cycleEnd,
   onEdit,
   onChanged,
   onReached,
 }: {
   goal: GoalView
   crowded: boolean
+  cycleEnd: string | null
   onEdit: () => void
   onChanged: (message?: string) => void
   onReached: (goal: GoalView) => void
 }) {
   const [amount, setAmount] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // "Take out", "Bought it" and "Drop", behind one button so the card stays calm.
+  const [more, setMore] = useState(false)
+  const [taking, setTaking] = useState('')
+  const open = isOpen(goal)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // An action may return its own message (with a milestone); otherwise `message` is shown.
   async function run(action: () => Promise<unknown>, message: string) {
     setBusy(true)
     setError(null)
     try {
-      await action()
+      const said = await action()
       setAmount('')
+      setTaking('')
+      setMore(false)
       setConfirmDelete(false)
-      onChanged(message)
+      onChanged(typeof said === 'string' ? said : message)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong')
     } finally {
@@ -344,10 +456,23 @@ function GoalCard({
   // Empty box: the per-cycle amount.
   const typed = amount.trim() ? parseRupeesToPaise(amount) : null
   const paise = amount.trim() ? typed : goal.perCyclePaise > 0 ? goal.perCyclePaise : null
-  const tone = goal.status === 'DONE' ? 'done' : goal.fit === 'FITS' ? 'fits' : goal.fit === 'STRETCH' ? 'stretch' : 'out'
+  const tone =
+    goal.status === 'DROPPED'
+      ? 'dropped'
+      : goal.status === 'DONE'
+        ? 'done'
+        : goal.fit === 'FITS'
+          ? 'fits'
+          : goal.fit === 'STRETCH'
+            ? 'stretch'
+            : 'out'
   const verdict =
-    goal.status === 'DONE'
-      ? 'Reached. Well done!'
+    goal.status === 'DROPPED'
+      ? `Dropped${goal.droppedAt ? ` on ${formatDate(goal.droppedAt.slice(0, 10))}` : ''}. Its money and history are kept.`
+      : goal.status === 'DONE'
+      ? goal.completedAt
+        ? `Bought on ${formatDate(goal.completedAt.slice(0, 10))}. Well done!`
+        : 'Reached. Well done!'
       : goal.fit === 'FITS'
         ? 'Fits in your savings plan'
         : goal.fit === 'STRETCH'
@@ -471,7 +596,7 @@ function GoalCard({
           </button>
         </div>
       ) : (
-        goal.status !== 'DONE' && (
+        open && (
           <form
             className="goal-add"
             onSubmit={(e) => {
@@ -480,6 +605,7 @@ function GoalCard({
               void run(async () => {
                 const after = await addToGoal(goal.id, paise)
                 if (after.status === 'DONE') onReached(after)
+                return `${formatPaise(paise)} put aside for ${goal.name}.${milestoneText(goal.name, goal.percent, after.percent)}`
               }, `${formatPaise(paise)} put aside for ${goal.name}.`)
             }}
           >
@@ -499,13 +625,130 @@ function GoalCard({
           </form>
         )
       )}
+      {open && cycleEnd && !confirmDelete && <WhatIf goal={goal} cycleEnd={cycleEnd} />}
+
+      {!confirmDelete && (
+        <div className="goal-more">
+          {open ? (
+            <button
+              type="button"
+              className="secondary small"
+              aria-expanded={more}
+              onClick={() => setMore((m) => !m)}
+              disabled={busy}
+            >
+              {more ? 'Fewer options' : 'Take out, bought it, drop'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="secondary small"
+              disabled={busy}
+              onClick={() => void run(() => setGoalState(goal.id, 'restore'), `${goal.name} is back in your plan.`)}
+            >
+              {goal.status === 'DROPPED' ? 'Restore' : 'Back into the plan'}
+            </button>
+          )}
+          {more && open && (
+            <div className="goal-more-panel">
+              {goal.savedPaise > 0 && (
+                <form
+                  className="goal-add"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const out = parseRupeesToPaise(taking)
+                    if (!out) return
+                    void run(() => withdrawFromGoal(goal.id, out), `${formatPaise(out)} taken out of ${goal.name}.`)
+                  }}
+                >
+                  <div className="amount-mini">
+                    <span aria-hidden="true">₹</span>
+                    <input
+                      aria-label={`Amount to take out of ${goal.name}`}
+                      inputMode="decimal"
+                      placeholder={paiseToInput(goal.savedPaise)}
+                      value={taking}
+                      onChange={(e) => setTaking(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="secondary" disabled={busy || !parseRupeesToPaise(taking)}>
+                    Take out
+                  </button>
+                </form>
+              )}
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void run(() => setGoalState(goal.id, 'bought'), `${goal.name} marked bought. Well done!`)}
+                >
+                  Bought it
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      () => setGoalState(goal.id, 'drop'),
+                      `${goal.name} dropped. It's under Dropped, with its money and history, to restore later.`,
+                    )
+                  }
+                >
+                  Drop for now
+                </button>
+              </div>
+              <p className="muted small">
+                Bought it moves the goal to Completed with today's date. Drop takes it out of the plan; Restore puts it
+                back.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <GoalHistory goalId={goal.id} savedPaise={goal.savedPaise} />
+      <GoalHistory goal={goal} />
     </article>
+  )
+}
+
+const EXTRAS = [50_000, 100_000, 200_000]
+
+/** "What if I put aside more?": a few amounts and how much sooner each gets there. */
+function WhatIf({ goal, cycleEnd }: { goal: GoalView; cycleEnd: string }) {
+  const [extra, setExtra] = useState<number | null>(null)
+  const result = extra === null ? null : whatIf(goal, extra, cycleEnd)
+  return (
+    <div className="what-if">
+      <div className="what-if-row" role="group" aria-label={`What if you put aside more for ${goal.name}`}>
+        <span className="muted small">What if, each cycle:</span>
+        {EXTRAS.map((x) => (
+          <button
+            key={x}
+            type="button"
+            className="chip small"
+            aria-pressed={extra === x}
+            onClick={() => setExtra(extra === x ? null : x)}
+          >
+            +{formatPaise(x)}
+          </button>
+        ))}
+      </div>
+      {result && (
+        <p className="what-if-answer" role="status">
+          {formatPaise(result.perCyclePaise)} a cycle reaches it in {monthLabel(result.finish)}
+          {result.monthsSooner > 0
+            ? `, ${result.monthsSooner} ${result.monthsSooner === 1 ? 'month' : 'months'} sooner.`
+            : '. About the same time.'}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -513,10 +756,13 @@ const KIND_WORDS: Record<GoalContribution['kind'], string> = {
   START: 'Already saved',
   ADD: 'Put aside',
   EDIT: 'Changed by hand',
+  WITHDRAW: 'Taken out',
 }
 
 /** What went into the goal and when; loaded the first time it's opened, again after each change. */
-function GoalHistory({ goalId, savedPaise }: { goalId: string; savedPaise: number }) {
+function GoalHistory({ goal }: { goal: GoalView }) {
+  const goalId = goal.id
+  const savedPaise = goal.savedPaise
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<GoalContribution[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -545,6 +791,8 @@ function GoalHistory({ goalId, savedPaise }: { goalId: string; savedPaise: numbe
       ) : items.length === 0 ? (
         <p className="muted">Nothing put aside yet.</p>
       ) : (
+        <>
+        <GoalProgressChart history={items} targetPaise={goal.targetPaise} targetDate={goal.targetDate} />
         <ul aria-label="What went into this goal">
           {items.map((c, i) => (
             <li key={`${c.createdAt}-${i}`}>
@@ -559,6 +807,7 @@ function GoalHistory({ goalId, savedPaise }: { goalId: string; savedPaise: numbe
             </li>
           ))}
         </ul>
+        </>
       )}
     </details>
   )
@@ -572,11 +821,14 @@ const PRIORITIES: { value: GoalPriority; label: string }[] = [
 
 function GoalForm({
   initial,
+  overview,
   submitLabel,
   onSubmit,
   onCancel,
 }: {
   initial?: GoalView
+  /** For a new goal: the starting templates are sized to this income. */
+  overview?: GoalsOverview
   submitLabel: string
   onSubmit: (input: GoalInput) => Promise<void>
   onCancel?: () => void
@@ -670,6 +922,31 @@ function GoalForm({
         void submit()
       }}
     >
+      {!initial && overview && overview.incomePaise > 0 && (
+        <div className="goal-templates">
+          <span className="label-text">Start from</span>
+          <div className="chip-row" role="group" aria-label="Start from a template">
+            {goalTemplates(overview, todayIst()).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setName(t.name)
+                  setTarget(paiseToInput(t.targetPaise))
+                  setDate(t.targetDate)
+                  setPriority(t.priority)
+                  setHorizon(t.horizon)
+                  setPlanned('')
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <p className="hint">Sized to your income; change anything before saving.</p>
+        </div>
+      )}
       <label className="field">
         <span>What for?</span>
         <input value={name} maxLength={60} placeholder="Goa trip" onChange={(e) => setName(e.target.value)} />
