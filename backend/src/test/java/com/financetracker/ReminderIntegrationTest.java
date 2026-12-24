@@ -27,9 +27,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
 import com.financetracker.cycle.BudgetSplit;
+import com.financetracker.goal.GoalService;
 import com.financetracker.notification.PushMessage;
 import com.financetracker.notification.PushSender;
 import com.financetracker.notification.Reminders;
+import com.financetracker.notification.Rupees;
 
 // Reminders at chosen moments (the real timer is off in tests), against a capturing push sender.
 class ReminderIntegrationTest extends AbstractIntegrationTest {
@@ -71,6 +73,9 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private Clock clock;
+
+    @Autowired
+    private GoalService goals;
 
     @BeforeEach
     void clear() {
@@ -191,6 +196,31 @@ class ReminderIntegrationTest extends AbstractIntegrationTest {
         assertEquals("A new pay cycle starts today", sent.getFirst().title());
         assertEquals("₹25,000 for needs, ₹15,000 for wants and ₹10,000 to save. Did your salary change?",
                 sent.getFirst().body());
+    }
+
+    @Test
+    void payDayAlsoSaysWhatToPutAsideForGoals() throws Exception {
+        LocalDate today = LocalDate.now(clock);
+        String token = registerUserAndGetToken();
+        onboardUser(token, 5_000_000L, today.getDayOfMonth());
+        String phone = subscribe(token);
+        BudgetSplit split = BudgetSplit.of(5_000_000L);
+        jdbcTemplate.update("""
+                INSERT INTO cycles (user_id, period_start, period_end, salary_paise, needs_paise, wants_paise, savings_paise)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, userId(token), today.minusMonths(1), today.minusDays(1), 5_000_000L,
+                split.needsPaise(), split.wantsPaise(), split.savingsPaise());
+        mockMvc.perform(post("/api/goals")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Goa trip\", \"targetPaise\": 4000000, \"targetDate\": \""
+                                + today.plusMonths(5) + "\"}"))
+                .andExpect(status().isCreated());
+        long perCycle = goals.overview(userId(token)).perCyclePaise();
+
+        reminders.runDue(at(today, 9, 30));
+        assertEquals("₹25,000 for needs, ₹15,000 for wants and ₹10,000 to save. Did your salary change? Put aside "
+                + Rupees.format(perCycle) + " for Goa trip.", to(phone).getFirst().body());
     }
 
     @Test

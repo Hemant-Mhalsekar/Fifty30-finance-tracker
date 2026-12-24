@@ -105,7 +105,7 @@ test('phone dashboard: today first, the three buckets as rows, the charts behind
   const today = page.getByRole('article', { name: 'You can spend today' })
   await expect(today).toContainText(/₹[\d,]+/)
   await expect(today).toContainText('left for needs and wants')
-  for (const name of ['Needs', 'Wants', 'Savings']) await expect(page.getByRole('listitem', { name })).toBeVisible()
+  for (const name of ['Needs', 'Wants', 'Savings']) await expect(page.getByRole('listitem', { name, exact: true })).toBeVisible()
 
   const trend = page.getByRole('heading', { name: 'Spending trend' })
   await expect(trend).toBeHidden()

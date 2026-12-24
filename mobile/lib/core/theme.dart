@@ -184,3 +184,7 @@ InputDecoration fieldDecoration(BuildContext context, String label, {String? hin
     focusedErrorBorder: border(p.danger, 1.5),
   );
 }
+
+/// True when the phone's font size is set well above normal (Android's 150% and up): rows that
+/// put text and a figure side by side stack them instead, so nothing is cut off.
+bool largeText(BuildContext context) => MediaQuery.textScalerOf(context).scale(10) >= 15;

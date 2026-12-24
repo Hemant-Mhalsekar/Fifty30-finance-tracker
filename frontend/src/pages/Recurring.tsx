@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { useEffect, useId, useState } from 'react'
 import {
   createRecurring,
@@ -102,6 +103,11 @@ export default function Recurring() {
           <p className="sub">
             Bills that repeat every week, month or year, like rent, SIPs, EMIs, subscriptions and insurance.
           </p>
+        </div>
+        <div className="actions">
+          <Link className="button secondary small" to="/subscriptions">
+            Subscriptions
+          </Link>
         </div>
       </div>
 

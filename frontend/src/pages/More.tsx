@@ -52,6 +52,14 @@ export default function More({ me, onLogout, loggingOut }: Props) {
             </Link>
           </li>
           <li>
+            <Link to="/subscriptions">
+              <span className="badge-icon">
+                <RepeatIcon />
+              </span>
+              Subscriptions
+            </Link>
+          </li>
+          <li>
             <Link to="/categories">
               <span className="badge-icon">
                 <TagIcon />

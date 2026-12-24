@@ -582,6 +582,14 @@ export function addToGoal(id: string, amountPaise: number): Promise<GoalView> {
   return sendJson<GoalView>(`/api/goals/${encodeURIComponent(id)}/add`, 'POST', { amountPaise })
 }
 
+/** One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT (changed by hand). */
+export type GoalContribution = { amountPaise: number; kind: 'START' | 'ADD' | 'EDIT'; createdAt: string }
+
+/** Newest first; the latest 100. */
+export function getGoalHistory(id: string): Promise<GoalContribution[]> {
+  return requestJson<GoalContribution[]>(`/api/goals/${encodeURIComponent(id)}/history`)
+}
+
 export async function deleteGoal(id: string): Promise<void> {
   await requestJson<null>(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

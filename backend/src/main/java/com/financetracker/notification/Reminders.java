@@ -19,6 +19,7 @@ import com.financetracker.cycle.CycleRepository;
 import com.financetracker.cycle.CycleService;
 import com.financetracker.cycle.CycleView;
 import com.financetracker.expense.ExpenseCreated;
+import com.financetracker.goal.GoalService;
 import com.financetracker.report.CycleReport;
 import com.financetracker.report.CycleReportService;
 
@@ -46,14 +47,16 @@ public class Reminders {
     private final CycleRepository cycleRepository;
     private final CycleService cycleService;
     private final CycleReportService reportService;
+    private final GoalService goals;
 
     public Reminders(ReminderQueries queries, NotificationService notifications, CycleRepository cycleRepository,
-            CycleService cycleService, CycleReportService reportService) {
+            CycleService cycleService, CycleReportService reportService, GoalService goals) {
         this.queries = queries;
         this.notifications = notifications;
         this.cycleRepository = cycleRepository;
         this.cycleService = cycleService;
         this.reportService = reportService;
+        this.goals = goals;
     }
 
     /** One pass over every reminder that is due at this moment (India time). Returns how many went out. */
@@ -108,10 +111,23 @@ public class Reminders {
             return false;
         }
         String body = Rupees.format(cycle.needsPaise()) + " for needs, " + Rupees.format(cycle.wantsPaise())
-                + " for wants and " + Rupees.format(cycle.savingsPaise()) + " to save. Did your salary change?";
+                + " for wants and " + Rupees.format(cycle.savingsPaise()) + " to save. Did your salary change?"
+                + goalsLine(userId);
         return send(userId, "new-cycle", today.toString(),
                 new PushMessage("A new pay cycle starts today", body, "/", "new-cycle", 12 * 3600,
                         PushMessage.Urgency.NORMAL));
+    }
+
+    // Pay day is when money goes into goals: " Put aside ₹5,334 for Goa trip." Empty without goals.
+    String goalsLine(UUID userId) {
+        List<GoalService.GoalView> open = goals.overview(userId).goals().stream()
+                .filter(g -> g.perCyclePaise() > 0).toList();
+        if (open.isEmpty()) {
+            return "";
+        }
+        long total = open.stream().mapToLong(GoalService.GoalView::perCyclePaise).sum();
+        String what = open.size() == 1 ? clip(open.getFirst().name(), 40) : open.size() + " goals";
+        return " Put aside " + Rupees.format(total) + " for " + what + ".";
     }
 
     // Sunday evening: the Monday-to-Sunday week that is ending.

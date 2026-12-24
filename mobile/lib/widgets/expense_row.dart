@@ -30,6 +30,8 @@ class ExpenseRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final style = typeStyle(context, expense.type);
+    final large = largeText(context);
+    final amount = Text(formatPaise(expense.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700));
     final subtitle = showDate ? '$categoryName · ${formatDate(expense.expenseDate)}' : categoryName;
     return InkWell(
       onTap: onTap,
@@ -47,15 +49,16 @@ class ExpenseRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(expense.description, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Text(expense.description, maxLines: large ? 2 : 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Text(subtitle, maxLines: large ? 2 : 1, overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: p.muted, fontSize: 13)),
+                  // Large text: the amount goes under the name instead of beside it.
+                  if (large) amount,
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Text(formatPaise(expense.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (!large) ...[const SizedBox(width: 8), amount],
           ],
         ),
       ),

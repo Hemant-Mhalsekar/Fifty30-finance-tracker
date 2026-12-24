@@ -11,6 +11,8 @@ import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/appear.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/goal_celebration.dart';
 import '../../widgets/meter.dart';
 
 /// Saving goals: "Goa trip, ₹40,000 by May". Fifty30 works out what to put aside each pay cycle and
@@ -19,18 +21,20 @@ class GoalsScreen extends ConsumerWidget {
   const GoalsScreen({super.key});
 
   Future<void> _open(BuildContext context, WidgetRef ref, [Goal? goal]) async {
-    final changed = await showModalBottomSheet<bool>(
+    // true when saved; the goal itself when this save reached it.
+    final changed = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => _GoalSheet(goal: goal),
     );
-    if (changed == true) ref.invalidate(goalsProvider);
+    if (changed == null) return;
+    ref.invalidate(goalsProvider);
+    if (changed is Goal && context.mounted) await showGoalReached(context, changed);
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final p = Palette.of(context);
     final goals = ref.watch(goalsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Saving goals')),
@@ -53,12 +57,13 @@ class GoalsScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
               children: [
                 if (data.goals.isEmpty)
-                  AppCard(
-                    child: Text(
-                      'Saving up for a trip, a phone or an emergency fund? Add a goal with the amount and the date, '
-                      'and Fifty30 works out how much to put aside each pay cycle.',
-                      style: TextStyle(color: p.muted),
-                    ),
+                  EmptyState(
+                    emoji: '🎯',
+                    title: 'No saving goals yet',
+                    body: 'Saving up for a trip, a phone or an emergency fund? Add a goal with the amount and the '
+                        'date, and Fifty30 works out how much to put aside each pay cycle.',
+                    action: 'Add a goal',
+                    onAction: () => _open(context, ref),
                   )
                 else ...[
                   _Overview(data: data),
@@ -281,10 +286,12 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
       _error = null;
     });
     try {
-      await ref.read(repositoryProvider).addToGoal(widget.goal.id, paise);
+      final after = await ref.read(repositoryProvider).addToGoal(widget.goal.id, paise);
       _amount.clear();
       ref.invalidate(goalsProvider);
-      if (mounted) {
+      if (mounted && after.status == GoalStatus.done) {
+        unawaited(showGoalReached(context, after));
+      } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('${formatPaiseShort(paise)} put aside for ${widget.goal.name}.')));
       }
@@ -504,7 +511,89 @@ class _GoalCardState extends ConsumerState<_GoalCard> {
             ),
           ],
           if (_error != null) ...[const SizedBox(height: 8), ErrorText(_error!)],
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                isScrollControlled: true,
+                builder: (context) => _HistorySheet(goal: g),
+              ),
+              icon: const Icon(Icons.history, size: 18),
+              label: const Text('History'),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// What went into the goal and when.
+class _HistorySheet extends ConsumerStatefulWidget {
+  const _HistorySheet({required this.goal});
+
+  final Goal goal;
+
+  @override
+  ConsumerState<_HistorySheet> createState() => _HistorySheetState();
+}
+
+class _HistorySheetState extends ConsumerState<_HistorySheet> {
+  late final Future<List<GoalContribution>> _history = ref.read(repositoryProvider).goalHistory(widget.goal.id);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+        child: FutureBuilder<List<GoalContribution>>(
+          future: _history,
+          builder: (context, snap) {
+            final items = snap.data;
+            final error = snap.error;
+            return ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              children: [
+                Text('${widget.goal.name}: history',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                if (error != null)
+                  ErrorText(error is ApiException ? error.message : 'Could not load the history')
+                else if (items == null)
+                  const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                else if (items.isEmpty)
+                  Text('Nothing put aside yet.', style: TextStyle(color: p.muted))
+                else
+                  for (final c in items)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text.rich(TextSpan(children: [
+                              TextSpan(text: c.label),
+                              TextSpan(
+                                  text: ' · ${formatDate(c.createdAt.substring(0, 10))}',
+                                  style: TextStyle(color: p.muted)),
+                            ])),
+                          ),
+                          Text(
+                            '${c.amountPaise < 0 ? '−' : '+'}${formatPaiseShort(c.amountPaise.abs())}',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700, color: c.amountPaise < 0 ? p.danger : p.saveText),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -686,10 +775,12 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
       final goal = widget.goal;
       if (goal == null) {
         await repository.createGoal(input);
+        if (mounted) Navigator.of(context).pop(true);
       } else {
-        await repository.updateGoal(goal.id, input);
+        final saved = await repository.updateGoal(goal.id, input);
+        final reached = saved.status == GoalStatus.done && goal.status != GoalStatus.done;
+        if (mounted) Navigator.of(context).pop(reached ? saved : true);
       }
-      if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {

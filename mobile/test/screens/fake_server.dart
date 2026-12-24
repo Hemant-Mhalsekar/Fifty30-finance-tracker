@@ -148,7 +148,8 @@ class SignedInAsAsha extends SessionController {
 }
 
 /// Shows [screen] on a phone-sized display (a Pixel's 411 x 914) with the app's light colours.
-Future<void> pumpScreen(WidgetTester tester, FakeServer server, Widget screen) async {
+/// [textScale] is the phone's font size setting: 2.0 is Android's largest (200%).
+Future<void> pumpScreen(WidgetTester tester, FakeServer server, Widget screen, {double textScale = 1}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
@@ -162,6 +163,12 @@ Future<void> pumpScreen(WidgetTester tester, FakeServer server, Widget screen) a
     child: MaterialApp(
       theme: ThemeData(useMaterial3: true, extensions: const [Palette.light]),
       home: Scaffold(body: screen),
+      builder: textScale == 1
+          ? null
+          : (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+                child: child!,
+              ),
     ),
   ));
   await tester.pumpAndSettle();

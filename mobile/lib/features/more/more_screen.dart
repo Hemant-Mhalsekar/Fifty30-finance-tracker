@@ -81,6 +81,13 @@ class MoreScreen extends ConsumerWidget {
                   onTap: () => context.push('/recurring'),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.subscriptions_outlined),
+                  title: const Text('Subscriptions'),
+                  subtitle: Text('What your recurring wants cost a year', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/subscriptions'),
+                ),
+                ListTile(
                   leading: const Icon(Icons.category_outlined),
                   title: const Text('Categories'),
                   subtitle: Text('Add, rename, archive', style: TextStyle(color: p.muted)),

@@ -13,6 +13,7 @@ import '../../state/data.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/appear.dart';
+import '../../widgets/card_header.dart';
 import '../../widgets/category_bars.dart';
 import '../../widgets/column_chart.dart';
 import '../../widgets/cycle_summary_card.dart';
@@ -364,7 +365,8 @@ class _Overview {
   final List<Expense> expenses;
 }
 
-TextStyle get _cardTitle => const TextStyle(fontWeight: FontWeight.w700, fontSize: 16);
+// The same title as CardHeader's.
+TextStyle get _cardTitle => CardHeader.titleStyle;
 
 Widget _smallLabel(Palette p, String text) => Text(text.toUpperCase(),
     style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5));
@@ -809,9 +811,7 @@ class _HowYouPaidCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('How you paid', style: _cardTitle),
-          Text('Needs and wants this cycle', style: TextStyle(color: p.muted, fontSize: 13)),
-          const SizedBox(height: 10),
+          const CardHeader(title: 'How you paid', subtitle: 'Needs and wants this cycle'),
           for (final r in rows)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),

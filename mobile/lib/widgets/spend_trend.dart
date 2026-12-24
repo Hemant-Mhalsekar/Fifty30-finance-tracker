@@ -65,11 +65,17 @@ class SpendTrendCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Expanded(child: Text('Spending trend', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-              if (last != null)
-                Text(
-                  '${formatPaiseShort(diff.abs())} ${diff > 0 ? 'over' : 'under'} pace',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: diff > 0 ? p.danger : p.saveText),
+              if (last != null) ...[
+                const SizedBox(width: 8),
+                // Flexible: with large text it wraps instead of pushing past the edge.
+                Flexible(
+                  child: Text(
+                    '${formatPaiseShort(diff.abs())} ${diff > 0 ? 'over' : 'under'} pace',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: diff > 0 ? p.danger : p.saveText),
+                  ),
                 ),
+              ],
             ],
           ),
           Text(

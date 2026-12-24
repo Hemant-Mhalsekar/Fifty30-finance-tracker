@@ -15,6 +15,8 @@ import Expenses from './pages/Expenses'
 import More from './pages/More'
 import Onboarding from './pages/Onboarding'
 import Recurring from './pages/Recurring'
+
+import Subscriptions from './pages/Subscriptions'
 import Reports from './pages/Reports'
 import ResetPassword from './pages/ResetPassword'
 import Settings from './pages/Settings'
@@ -240,6 +242,7 @@ export default function App() {
         <Route path="categories" element={<Categories />} />
         <Route path="reports" element={<Reports openingBalancePaise={me.openingBalancePaise} />} />
         <Route path="recurring" element={<Recurring />} />
+        <Route path="subscriptions" element={<Subscriptions />} />
         <Route
           path="settings"
           element={

@@ -109,6 +109,12 @@ class FinanceRepository {
   Future<Goal> addToGoal(String id, int amountPaise) async => Goal.fromJson(
       await _api.post('/api/goals/${Uri.encodeComponent(id)}/add', {'amountPaise': amountPaise}) as Map<String, dynamic>);
 
+  /// What went into a goal and when, newest first (the latest 100).
+  Future<List<GoalContribution>> goalHistory(String id) async => [
+        for (final c in await _api.get('/api/goals/${Uri.encodeComponent(id)}/history') as List<dynamic>)
+          GoalContribution.fromJson(c as Map<String, dynamic>),
+      ];
+
   Future<void> deleteGoal(String id) async {
     await _api.delete('/api/goals/${Uri.encodeComponent(id)}');
   }

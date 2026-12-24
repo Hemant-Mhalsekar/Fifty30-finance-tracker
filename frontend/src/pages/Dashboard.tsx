@@ -16,9 +16,11 @@ import {
 } from '../api'
 import CycleSpendChart from '../components/CycleSpendChart'
 import HideAmountsButton from '../components/HideAmountsButton'
+import NoSpendStreakCard from '../components/NoSpendStreakCard'
 import { setPrefs, usePrefs } from '../devicePrefs'
 import CycleSummaryCard from '../components/CycleSummaryCard'
 import Donut from '../components/Donut'
+import EmptyState from '../components/EmptyState'
 import ExpenseRow from '../components/ExpenseRow'
 import Meter from '../components/Meter'
 import SalaryCheck from '../components/SalaryCheck'
@@ -210,6 +212,7 @@ export default function Dashboard({ me }: { me: Me }) {
           <BucketRows report={report} isCurrent={isCurrent} />
           {/* Below the budget on a phone, so what can be spent stays on the first screen. */}
           {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
+          {isCurrent && <NoSpendStreakCard reloadKey={reloads} />}
           {isCurrent && recurring && (
             <UpcomingRecurring
               items={recurring}
@@ -264,6 +267,8 @@ export default function Dashboard({ me }: { me: Me }) {
             />
             <SavingsCard report={report} isCurrent={isCurrent} />
           </div>
+
+          {isCurrent && <NoSpendStreakCard reloadKey={reloads} />}
 
           <div className="dash-grid two">
             <div className="wide-only">
@@ -821,9 +826,18 @@ function RecentCard({ items, categories }: { items: Expense[] | null; categories
         <Link to="/expenses">View all</Link>
       </div>
       {items.length === 0 ? (
-        <p className="empty">
-          Nothing logged yet. <Link to="/add">Add your first expense</Link>
-        </p>
+        <EmptyState
+          plain
+          emoji="🧾"
+          title="Nothing logged yet"
+          action={
+            <Link className="button small" to="/add">
+              Add your first expense
+            </Link>
+          }
+        >
+          It takes a few seconds, and Home fills in as you go.
+        </EmptyState>
       ) : (
         <ul className="tx-list">
           {items.map((e) => (

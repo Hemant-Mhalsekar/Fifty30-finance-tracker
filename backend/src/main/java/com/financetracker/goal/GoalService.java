@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.financetracker.common.BudgetType;
@@ -89,6 +91,10 @@ public class GoalService {
     }
 
     public record Coach(List<String> lines, boolean usedAi) {
+    }
+
+    /** One line of a goal's history: START (saved when it was made), ADD ("Put aside") or EDIT. */
+    public record Contribution(long amountPaise, String kind, OffsetDateTime createdAt) {
     }
 
     record Goal(UUID id, String name, long targetPaise, long savedPaise, LocalDate targetDate, Priority priority,
@@ -252,6 +258,7 @@ public class GoalService {
 
     // ---- changing ----
 
+    @Transactional
     public GoalView create(UUID userId, Fields f) {
         cycleService.getCurrent(userId);
         Goal fields = validate(userId, null, f);
@@ -265,11 +272,14 @@ public class GoalService {
                 values (?, ?, ?, ?, ?, ?, ?, ?) returning id
                 """, UUID.class, userId, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(),
                 fields.priority().name(), fields.horizon() == null ? null : fields.horizon().name(), fields.plannedPaise());
+        record(id, fields.savedPaise(), "START");
         return assessedOne(userId, id);
     }
 
+    @Transactional
     public GoalView update(UUID userId, UUID id, Fields f) {
         Goal fields = validate(userId, id, f);
+        Long before = savedNow(userId, id);
         int changed = jdbc.update("""
                 update saving_goals set name = ?, target_paise = ?, saved_paise = ?, target_date = ?, priority = ?,
                        horizon = ?, planned_paise = ?
@@ -277,9 +287,10 @@ public class GoalService {
                 """, fields.name(), fields.targetPaise(), fields.savedPaise(), fields.targetDate(),
                 fields.priority().name(), fields.horizon() == null ? null : fields.horizon().name(), fields.plannedPaise(),
                 id, userId);
-        if (changed == 0) {
+        if (changed == 0 || before == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
+        record(id, fields.savedPaise() - before, "EDIT");
         return assessedOne(userId, id);
     }
 
@@ -304,17 +315,43 @@ public class GoalService {
     }
 
     /** "Put money aside": adds to what's saved (never past the limit). */
+    @Transactional
     public GoalView add(UUID userId, UUID id, Long amountPaise) {
         if (amountPaise == null || amountPaise < 1 || amountPaise > MAX_PAISE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, AMOUNT_RANGE);
         }
-        int changed = jdbc.update("""
-                update saving_goals set saved_paise = least(saved_paise + ?, ?) where id = ? and user_id = ?
-                """, amountPaise, MAX_PAISE, id, userId);
-        if (changed == 0) {
+        Long before = savedNow(userId, id);
+        if (before == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
+        long after = Math.min(before + amountPaise, MAX_PAISE);
+        jdbc.update("update saving_goals set saved_paise = ? where id = ? and user_id = ?", after, id, userId);
+        // What really went in: never past the limit.
+        record(id, after - before, "ADD");
         return assessedOne(userId, id);
+    }
+
+    /** Newest first; the latest 100. */
+    public List<Contribution> history(UUID userId, UUID id) {
+        find(userId, id);
+        return jdbc.query("""
+                select amount_paise, kind, created_at from goal_contributions where goal_id = ?
+                order by created_at desc, id limit 100
+                """, (rs, n) -> new Contribution(rs.getLong(1), rs.getString(2), rs.getObject(3, OffsetDateTime.class)),
+                id);
+    }
+
+    // Locked until the change is stored, so two quick "Put aside" taps are both recorded right.
+    private Long savedNow(UUID userId, UUID id) {
+        return jdbc.query("select saved_paise from saving_goals where id = ? and user_id = ? for update",
+                rs -> rs.next() ? rs.getLong(1) : null, id, userId);
+    }
+
+    private void record(UUID goalId, long amountPaise, String kind) {
+        if (amountPaise != 0) {
+            jdbc.update("insert into goal_contributions (goal_id, amount_paise, kind) values (?, ?, ?)",
+                    goalId, amountPaise, kind);
+        }
     }
 
     // One goal as overview() shows it: judged together with the person's other goals.

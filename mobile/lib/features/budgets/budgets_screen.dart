@@ -406,9 +406,14 @@ class _HistoryCard extends StatelessWidget {
                 child: Text(formatRange(item.cycle.periodStart, item.cycle.periodEnd),
                     style: TextStyle(fontWeight: strong ? FontWeight.w700 : FontWeight.w500)),
               ),
-              Text(
-                saved < 0 ? 'Deficit ${formatPaiseShort(-saved)}' : 'Saved ${formatPaiseShort(saved)}',
-                style: TextStyle(color: saved < 0 ? p.danger : p.saveText, fontWeight: FontWeight.w600, fontSize: 13),
+              const SizedBox(width: 8),
+              // Flexible: with large text it wraps instead of pushing past the edge.
+              Flexible(
+                child: Text(
+                  saved < 0 ? 'Deficit ${formatPaiseShort(-saved)}' : 'Saved ${formatPaiseShort(saved)}',
+                  textAlign: TextAlign.end,
+                  style: TextStyle(color: saved < 0 ? p.danger : p.saveText, fontWeight: FontWeight.w600, fontSize: 13),
+                ),
               ),
             ],
           ),

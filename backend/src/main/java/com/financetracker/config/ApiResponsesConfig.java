@@ -144,6 +144,8 @@ public class ApiResponsesConfig {
             doc("POST /api/goals/{id}/add", 200, "The goal with the money added.",
                     err(400, "Amount must be between ₹0.01 and ₹10,00,00,000"),
                     err(404, "Goal not found")),
+            doc("GET /api/goals/{id}/history", 200, "What went into the goal and when, newest first.",
+                    err(404, "Goal not found")),
             doc("DELETE /api/goals/{id}", 204, "Deleted.", err(404, "Goal not found")),
             doc("GET /api/goals/coach", 200, "Two or three lines on reaching the goals.",
                     err(409, SETUP_FIRST, "Add a goal first")),

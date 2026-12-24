@@ -1,6 +1,7 @@
 package com.financetracker.goal;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -88,6 +89,12 @@ public class GoalController {
     public GoalService.GoalView add(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
             @RequestBody AddRequest r) {
         return goals.add(userId(jwt), id, r.amountPaise());
+    }
+
+    @Operation(summary = "What went into a goal and when, newest first (the latest 100)")
+    @GetMapping("/{id}/history")
+    public List<GoalService.Contribution> history(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return goals.history(userId(jwt), id);
     }
 
     @Operation(summary = "Delete a saving goal")

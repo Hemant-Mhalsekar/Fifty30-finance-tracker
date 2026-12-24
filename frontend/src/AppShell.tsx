@@ -51,7 +51,7 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
   const { pathname } = useLocation()
   // Hiding amounts redraws the page, so every figure on it is hidden or shown at once.
   const { hideAmounts } = usePrefs()
-  const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/categories', '/settings'].some((path) =>
+  const inMoreSection = ['/more', '/budgets', '/goals', '/recurring', '/subscriptions', '/categories', '/settings'].some((path) =>
     pathname.startsWith(path),
   )
   // Pull to refresh: forget the cached answers and mount the page again, so it loads fresh.
