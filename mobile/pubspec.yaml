@@ -19,6 +19,7 @@ dependencies:
   http: ^1.7.0
   image_picker: ^1.1.2
   intl: ^0.20.3
+  local_auth: ^3.0.4
   material_ui: ^1.1.0
   share_plus: ^13.3.1
   speech_to_text: ^7.3.0

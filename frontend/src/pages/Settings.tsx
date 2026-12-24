@@ -1,3 +1,4 @@
+import { setPrefs, usePrefs } from '../devicePrefs'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   changeBonus,
@@ -94,6 +95,7 @@ export default function Settings({
         <PayDaySettings me={me} onUserChanged={onUserChanged} />
         <NotificationsCard />
         <AppearanceSettings />
+        <DeviceSettings />
         <ResetData onReset={onDataReset} />
         <DeleteAccount onDeleted={onAccountDeleted} />
       </div>
@@ -609,6 +611,47 @@ function AppearanceSettings() {
           ))}
         </div>
         <p className="hint">System follows your device. Saved on this device only.</p>
+      </fieldset>
+    </article>
+  )
+}
+
+// Choices kept on this device only: hiding amounts and vibrating on save.
+function DeviceSettings() {
+  const prefs = usePrefs()
+  const rows: { key: 'hideAmounts' | 'vibrate'; label: string; hint: string }[] = [
+    {
+      key: 'hideAmounts',
+      label: 'Hide amounts',
+      hint: 'Shows ₹•••• instead of every amount, for using Fifty30 in public. The eye button does the same.',
+    },
+    {
+      key: 'vibrate',
+      label: 'Vibrate when you add an expense',
+      hint: 'A short buzz on phones that support it.',
+    },
+  ]
+  return (
+    <article className="card" aria-labelledby="device-title">
+      <fieldset className="field">
+        <legend>
+          <h2 id="device-title">On this device</h2>
+        </legend>
+        {rows.map((row) => (
+          <label key={row.key} className="switch-row">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={prefs[row.key]}
+              onChange={(e) => setPrefs({ [row.key]: e.target.checked })}
+            />
+            <span className="track" aria-hidden="true" />
+            <span className="text">
+              {row.label}
+              <small className="hint">{row.hint}</small>
+            </span>
+          </label>
+        ))}
       </fieldset>
     </article>
   )

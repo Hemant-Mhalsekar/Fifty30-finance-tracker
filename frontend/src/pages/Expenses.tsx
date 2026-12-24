@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   deleteExpense,
@@ -24,6 +24,8 @@ import Sheet from '../components/Sheet'
 import { useIsPhone } from '../useIsPhone'
 
 const PAGE_SIZE = 20
+// How long "Deleted · Undo" stays before the expense is really deleted.
+const UNDO_MS = 5_000
 // Typing pauses this long before the list reloads, so each key press is not a request.
 const SEARCH_DELAY_MS = 300
 
@@ -69,8 +71,10 @@ export default function Expenses() {
   const [error, setError] = useState<string | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState(false)
+  // Deleted but still undoable for 5 seconds: hidden from the list, then really deleted.
+  const [pendingDelete, setPendingDelete] = useState<Expense | null>(null)
+  const pendingRef = useRef<Expense | null>(null)
+  const undoTimer = useRef<number | undefined>(undefined)
   const [downloading, setDownloading] = useState(false)
   const isPhone = useIsPhone()
   // The wide-screen popover's open state, so Done can close it.
@@ -130,7 +134,6 @@ export default function Expenses() {
 
   function closeRow() {
     setEditingId(null)
-    setDeletingId(null)
   }
 
   // Any filter change goes back to the first page.
@@ -166,12 +169,16 @@ export default function Expenses() {
     }
   }
 
-  async function handleDelete(expense: Expense) {
-    setDeleting(true)
-    setError(null)
+  // Deletes the expense that was waiting, now. Called when the 5 seconds are up, when another
+  // expense is deleted, and when the page closes.
+  async function finishDelete() {
+    window.clearTimeout(undoTimer.current)
+    const expense = pendingRef.current
+    pendingRef.current = null
+    setPendingDelete(null)
+    if (!expense) return
     try {
       await deleteExpense(expense.id)
-      closeRow()
       // Deleting the last row of a later page would leave an empty page.
       if (page && page.items.length === 1 && page.page > 0) {
         goToPage(page.page - 1)
@@ -180,10 +187,40 @@ export default function Expenses() {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong')
-    } finally {
-      setDeleting(false)
     }
   }
+
+  function handleDelete(expense: Expense) {
+    if (pendingRef.current) void finishDelete()
+    closeRow()
+    setError(null)
+    pendingRef.current = expense
+    setPendingDelete(expense)
+    undoTimer.current = window.setTimeout(() => void finishDelete(), UNDO_MS)
+  }
+
+  function undoDelete() {
+    window.clearTimeout(undoTimer.current)
+    pendingRef.current = null
+    setPendingDelete(null)
+  }
+
+  // Leaving the page (or closing the tab) doesn't keep a deleted expense: it is deleted then.
+  useEffect(() => {
+    const flush = () => {
+      const expense = pendingRef.current
+      if (expense) {
+        pendingRef.current = null
+        deleteExpense(expense.id).catch(() => {})
+      }
+    }
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      window.clearTimeout(undoTimer.current)
+      flush()
+    }
+  }, [])
 
   // Editing may keep an archived category in place, but never move into one.
   function editableCategories(expense: Expense): Category[] {
@@ -398,7 +435,7 @@ export default function Expenses() {
                 )}
               </div>
               <ul className="tx-list">
-                {items.map((expense) => {
+                {items.filter((expense) => expense.id !== pendingDelete?.id).map((expense) => {
                   const category = categoryById.get(expense.categoryId)
                   if (editingId === expense.id && !isPhone) {
                     return (
@@ -427,10 +464,7 @@ export default function Expenses() {
                         expense={expense}
                         category={category}
                         showDate={false}
-                        onOpen={() => {
-                          setEditingId(expense.id)
-                          setDeletingId(null)
-                        }}
+                        onOpen={() => setEditingId(expense.id)}
                         openLabel={`Edit ${expense.description}, ${formatPaiseShort(expense.amountPaise)}`}
                         actions={
                           <span className="tx-actions">
@@ -438,10 +472,7 @@ export default function Expenses() {
                               type="button"
                               className="icon-plain edit-action"
                               aria-label={`Edit ${expense.description}`}
-                              onClick={() => {
-                                setEditingId(expense.id)
-                                setDeletingId(null)
-                              }}
+                              onClick={() => setEditingId(expense.id)}
                             >
                               <PencilIcon size={18} />
                             </button>
@@ -449,34 +480,13 @@ export default function Expenses() {
                               type="button"
                               className="icon-plain"
                               aria-label={`Delete ${expense.description}`}
-                              onClick={() => {
-                                setDeletingId(expense.id)
-                                setEditingId(null)
-                              }}
+                              onClick={() => handleDelete(expense)}
                             >
                               <TrashIcon size={18} />
                             </button>
                           </span>
                         }
                       />
-                      {deletingId === expense.id && (
-                        <div className="delete-zone" role="group" aria-label="Confirm delete">
-                          <span>Delete “{expense.description}” for good?</span>
-                          <div className="row-actions">
-                            <button
-                              type="button"
-                              className="danger"
-                              disabled={deleting}
-                              onClick={() => handleDelete(expense)}
-                            >
-                              {deleting ? 'Deleting…' : 'Confirm delete'}
-                            </button>
-                            <button type="button" className="secondary" disabled={deleting} onClick={closeRow}>
-                              Keep
-                            </button>
-                          </div>
-                        </div>
-                      )}
                     </li>
                   )
                 })}
@@ -484,6 +494,16 @@ export default function Expenses() {
             </section>
           ))
         ))}
+
+      {pendingDelete && (
+        <div className="undo-bar" role="status">
+          <span>Deleted “{pendingDelete.description}”</span>
+          <button type="button" className="small" onClick={undoDelete}>
+            Undo
+          </button>
+          <span className="undo-timer" aria-hidden="true" key={pendingDelete.id} />
+        </div>
+      )}
 
       {isPhone && (
         <Sheet open={editingExpense !== null} title="Edit expense" onClose={closeRow}>

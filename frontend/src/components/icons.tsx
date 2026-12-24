@@ -141,6 +141,28 @@ export const SparkIcon = (p: IconProps) => (
   </Icon>
 )
 
+export const EyeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </Icon>
+)
+
+export const EyeOffIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9.9 5.7A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4" />
+    <path d="M6.3 7.3C3.8 9 2.5 12 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4.6-1.2" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    <path d="M3 3l18 18" />
+  </Icon>
+)
+
+export const CloseIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Icon>
+)
+
 export const PencilIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z" />
@@ -297,7 +319,20 @@ const TYPE_FALLBACK: Record<BudgetType, (p: IconProps) => ReactNode> = {
 }
 
 /** Picks an icon from the category's name, falling back to one for its type. */
-export function CategoryIcon({ name, type, ...p }: IconProps & { name: string; type: BudgetType | null }) {
+/** The category's own emoji when it has one, otherwise an icon picked from its name or type. */
+export function CategoryIcon({
+  name,
+  type,
+  emoji,
+  ...p
+}: IconProps & { name: string; type: BudgetType | null; emoji?: string | null }) {
+  if (emoji) {
+    return (
+      <span className="emoji-glyph" style={{ fontSize: (p.size ?? 20) * 0.95 }} aria-hidden="true">
+        {emoji}
+      </span>
+    )
+  }
   const key = name.toLowerCase()
   const Match = ICON_RULES.find(([pattern]) => pattern.test(key))?.[1] ?? (type ? TYPE_FALLBACK[type] : MoreIcon)
   return <Match {...p} />

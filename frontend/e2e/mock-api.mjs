@@ -312,6 +312,7 @@ function addExpense(res, body) {
     amountPaise: body.amountPaise,
     expenseDate: body.expenseDate ?? today(),
     description: body.description,
+    paymentMethod: body.paymentMethod ?? null,
     createdOrder: 1000 + state.expenses.length,
     clientId: body.clientId,
     createdAt: new Date().toISOString(),
@@ -585,7 +586,7 @@ function handle(req, res, body) {
     if (state.categories.some((c) => c.name.toLowerCase() === body.name.toLowerCase())) {
       return fail(res, 409, 'A category with this name already exists')
     }
-    const category = { id: state.id('c'), name: body.name, type: body.type, archived: false }
+    const category = { id: state.id('c'), name: body.name, type: body.type, archived: false, emoji: body.emoji || null }
     state.categories.push(category)
     return send(res, 201, category)
   }
@@ -593,7 +594,10 @@ function handle(req, res, body) {
   if (match) {
     const category = state.categories.find((c) => c.id === match[1])
     if (!category) return fail(res, 404, 'Category not found')
-    if (category.type === null) return fail(res, 409, 'This category cannot be changed')
+    // Other can only get an emoji.
+    const onlyEmoji = method === 'PATCH' && Object.keys(body).every((k) => k === 'emoji')
+    if (category.type === null && !onlyEmoji) return fail(res, 409, 'This category cannot be changed')
+    if (body.emoji !== undefined) category.emoji = body.emoji || null
     if (method === 'DELETE') {
       if (state.expenses.some((e) => e.categoryId === category.id)) {
         return fail(res, 409, 'This category has expenses.')
@@ -867,6 +871,7 @@ function handle(req, res, body) {
         categoryId: name ? state.categories.find((c) => c.name === name).id : null,
         type: null,
         usedAi: false,
+        paymentMethod: /\b(upi|gpay|phonepe|paytm)\b/i.test(text) ? 'UPI' : /\bcard\b/i.test(text) ? 'CARD' : null,
         // Like the server: spoken "254 groceries" may have been "250 for groceries".
         alternativeAmountPaise:
           body.spoken === true && /\d+[42]\s+[a-z]/i.test(piece) && !/\d\s+(for|to)\b/i.test(piece)
@@ -899,6 +904,8 @@ function handle(req, res, body) {
       amountPaise: body.amountPaise,
       expenseDate: body.expenseDate,
       description: body.description,
+      // PUT replaces it: left out clears it.
+      paymentMethod: body.paymentMethod ?? null,
     })
     return send(res, 200, publicExpense(expense))
   }

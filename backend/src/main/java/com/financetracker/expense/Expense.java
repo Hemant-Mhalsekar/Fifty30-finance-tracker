@@ -44,6 +44,11 @@ public class Expense {
     @Column(nullable = false)
     private String description;
 
+    // UPI, card, cash or bank transfer (V21); null when not given.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method")
+    private PaymentMethod paymentMethod;
+
     // Set by the phone for expenses queued offline (V8); null otherwise. Never changes.
     @Column(name = "client_id", updatable = false)
     private UUID clientId;
@@ -131,6 +136,14 @@ public class Expense {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public PaymentMethod getPaymentMethod() {
+        return paymentMethod;
+    }
+
+    public void setPaymentMethod(PaymentMethod paymentMethod) {
+        this.paymentMethod = paymentMethod;
     }
 }
 

@@ -8,6 +8,7 @@ import {
   firstLogged,
   highlightLines,
   mondayOf,
+  paymentBreakdown,
   projection,
   savingChances,
   topExpenses,
@@ -169,5 +170,29 @@ describe('the Cycles view', () => {
   })
   it('shades heatmap cells against the row’s biggest month', () => {
     expect([0, 1, 25, 26, 50, 100].map((v) => heatLevel(v, 100))).toEqual([0, 1, 1, 2, 2, 4])
+  })
+})
+
+describe('payment breakdown', () => {
+  const e = (amountPaise: number, paymentMethod: 'UPI' | 'CARD' | null, type: 'NEED' | 'WANT' | 'INVESTMENT' = 'WANT') => ({
+    id: String(amountPaise),
+    categoryId: 'c',
+    type,
+    amountPaise,
+    expenseDate: '2026-12-01',
+    description: 'x',
+    createdAt: null,
+    paymentMethod,
+  })
+  it('groups needs and wants by how they were paid, with "not set" last', () => {
+    const rows = paymentBreakdown([e(60_000, 'UPI'), e(20_000, null), e(10_000, 'CARD'), e(10_000, 'UPI'), e(99_000, 'CARD', 'INVESTMENT')])
+    expect(rows.map((r) => [r.method, r.totalPaise, r.count, r.sharePct])).toEqual([
+      ['UPI', 70_000, 2, 70],
+      ['CARD', 10_000, 1, 10],
+      [null, 20_000, 1, 20],
+    ])
+  })
+  it('is empty until some expense says how it was paid', () => {
+    expect(paymentBreakdown([e(100, null)])).toEqual([])
   })
 })

@@ -55,7 +55,7 @@ export default function QuickRepeats({
                 })
               }
             >
-              <CategoryIcon name={r.category.name} type={r.type ?? r.category.type} size={16} />
+              <CategoryIcon name={r.category.name} type={r.type ?? r.category.type} emoji={r.category.emoji} size={16} />
               <span>{r.description}</span>
               <strong className="num">{formatPaiseShort(r.amountPaise)}</strong>
             </button>

@@ -21,6 +21,7 @@ import com.financetracker.category.Category;
 import com.financetracker.category.CategoryRepository;
 import com.financetracker.common.BudgetType;
 import com.financetracker.expense.ExpenseRepository;
+import com.financetracker.expense.PaymentMethod;
 import com.financetracker.ratelimit.RateLimitExceededException;
 import com.financetracker.ratelimit.RateLimiter;
 import com.financetracker.smartadd.PaymentTextParser.Item;
@@ -54,7 +55,12 @@ public class SmartAddService {
      * ("254 groceries" for "250 for groceries"): the user picks one.
      */
     public record Draft(long amountPaise, String description, LocalDate expenseDate, UUID categoryId,
-            BudgetType type, boolean usedAi, Long alternativeAmountPaise) {
+            BudgetType type, boolean usedAi, Long alternativeAmountPaise, PaymentMethod paymentMethod) {
+
+        Draft withPaymentMethod(PaymentMethod method) {
+            return new Draft(amountPaise, description, expenseDate, categoryId, type, usedAi, alternativeAmountPaise,
+                    method);
+        }
     }
 
     /** The drafts, or why there are none. */
@@ -151,12 +157,17 @@ public class SmartAddService {
                         }
                         drafts.set(i, new Draft(d.amountPaise(), name, d.expenseDate(),
                                 c != null ? c.getId() : d.categoryId(), c != null ? c.getType() : d.type(), true,
-                                d.alternativeAmountPaise()));
+                                d.alternativeAmountPaise(), null));
                         unused.remove(item);
                         break;
                     }
                 }
             }
+        }
+        // How it was paid, when the message says: "via UPI", "Card XX1234", "NEFT".
+        PaymentMethod method = PaymentTextParser.paymentMethod(text);
+        if (method != null) {
+            drafts.replaceAll(d -> d.withPaymentMethod(method));
         }
         return new Result(List.copyOf(drafts), drafts.isEmpty() ? UNREADABLE : null);
     }
@@ -232,7 +243,7 @@ public class SmartAddService {
     private static Draft draft(Item item, Category category, boolean usedAi) {
         return new Draft(item.amountPaise(), item.description(), item.date(),
                 category == null ? null : category.getId(), category == null ? null : category.getType(), usedAi,
-                item.alternativePaise());
+                item.alternativePaise(), null);
     }
 
     private boolean allowAi(UUID userId) {

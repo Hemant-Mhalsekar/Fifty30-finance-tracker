@@ -55,7 +55,13 @@ public class CategoryService {
 
     @Transactional
     public CategoryView create(UUID userId, String name, BudgetType type) {
+        return create(userId, name, type, null);
+    }
+
+    @Transactional
+    public CategoryView create(UUID userId, String name, BudgetType type, String emoji) {
         String trimmedName = validateAndTrimName(name);
+        String cleanEmoji = validateEmoji(emoji);
         if (type == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type is required");
         }
@@ -68,7 +74,9 @@ public class CategoryService {
 
         Category category;
         try {
-            category = categoryRepository.saveAndFlush(new Category(userId, trimmedName, type));
+            Category created = new Category(userId, trimmedName, type);
+            created.setEmoji(cleanEmoji);
+            category = categoryRepository.saveAndFlush(created);
         } catch (DataIntegrityViolationException e) {
             throw duplicateName();
         }
@@ -77,14 +85,23 @@ public class CategoryService {
 
     @Transactional
     public CategoryView update(UUID userId, UUID id, String name, BudgetType type, Boolean archived) {
-        if (name == null && type == null && archived == null) {
+        return update(userId, id, name, type, archived, null);
+    }
+
+    @Transactional
+    public CategoryView update(UUID userId, UUID id, String name, BudgetType type, Boolean archived, String emoji) {
+        if (name == null && type == null && archived == null && emoji == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing to update");
         }
 
         Category category = categoryRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(CategoryService::notFound);
-        if (category.getType() == null) {
+        // Other can't be renamed, retyped or archived, but it can get an emoji like any category.
+        if (category.getType() == null && (name != null || type != null || archived != null)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, PROTECTED_CATEGORY_MESSAGE);
+        }
+        if (emoji != null) {
+            category.setEmoji(validateEmoji(emoji));
         }
 
         if (name != null) {
@@ -129,6 +146,20 @@ public class CategoryService {
         } catch (DataIntegrityViolationException e) {
             throw categoryHasExpenses();
         }
+    }
+
+    static final String EMOJI_TOO_LONG = "Choose one emoji";
+
+    /** Blank means none; otherwise one emoji (up to 16 characters, for skin tones and joined emoji). */
+    static String validateEmoji(String emoji) {
+        if (emoji == null || emoji.isBlank()) {
+            return null;
+        }
+        String trimmed = emoji.strip();
+        if (trimmed.length() > 16 || trimmed.codePoints().anyMatch(Character::isLetterOrDigit)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, EMOJI_TOO_LONG);
+        }
+        return trimmed;
     }
 
     private static String validateAndTrimName(String name) {

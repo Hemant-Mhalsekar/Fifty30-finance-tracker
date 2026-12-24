@@ -38,7 +38,10 @@ public class CategoryController {
             String name,
 
             @NotNull(message = "Type is required")
-            BudgetType type) {
+            BudgetType type,
+
+            // Optional; blank means none.
+            String emoji) {
 
         public CreateCategoryRequest {
             if (name != null) {
@@ -47,7 +50,8 @@ public class CategoryController {
         }
     }
 
-    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived) {
+    // Left-out fields stay as they are. emoji "" removes it.
+    public record UpdateCategoryRequest(String name, BudgetType type, Boolean archived, String emoji) {
     }
 
     private final CategoryService categoryService;
@@ -71,12 +75,12 @@ public class CategoryController {
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody CreateCategoryRequest request) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        CategoryView created = categoryService.create(userId, request.name(), request.type());
+        CategoryView created = categoryService.create(userId, request.name(), request.type(), request.emoji());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    @Operation(summary = "Rename, retype, archive or restore a category",
-            description = "The Other category cannot be changed.")
+    @Operation(summary = "Rename, retype, archive or restore a category, or give it an emoji",
+            description = "The Other category can only get an emoji. emoji \"\" removes it.")
     @PatchMapping("/{id}")
     public CategoryView update(
             @AuthenticationPrincipal Jwt jwt,
@@ -88,7 +92,8 @@ public class CategoryController {
                 id,
                 request.name(),
                 request.type(),
-                request.archived());
+                request.archived(),
+                request.emoji());
     }
 
     @Operation(summary = "Delete a category",

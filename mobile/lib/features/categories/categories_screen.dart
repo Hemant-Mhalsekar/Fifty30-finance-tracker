@@ -6,6 +6,7 @@ import '../../data/api_exception.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/emoji_picker.dart';
 import '../../widgets/meter.dart';
 import '../../widgets/type_style.dart';
 
@@ -56,7 +57,7 @@ class CategoriesScreen extends ConsumerWidget {
                         child: Column(
                           children: [
                             for (final c in items)
-                              _CategoryRow(category: c, onTap: c.type == null ? null : () => _open(context, ref, c)),
+                              _CategoryRow(category: c, onTap: () => _open(context, ref, c)),
                           ],
                         ),
                       ),
@@ -93,12 +94,14 @@ class _CategoryRow extends StatelessWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       onTap: onTap,
-      leading: style == null
-          ? TypeBadge(background: p.surface2, foreground: p.muted, icon: Icons.category_outlined)
-          : TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
+      leading: category.emoji != null
+          ? EmojiBadge(emoji: category.emoji!, background: style?.soft ?? p.surface2)
+          : style == null
+              ? TypeBadge(background: p.surface2, foreground: p.muted, icon: Icons.category_outlined)
+              : TypeBadge(background: style.soft, foreground: style.text, icon: style.icon),
       title: Text(category.name, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: category.type == null
-          ? Text('Cannot be changed', style: TextStyle(color: p.muted, fontSize: 13))
+          ? Text('Built in: you can give it an emoji', style: TextStyle(color: p.muted, fontSize: 13))
           : category.archived
               ? Text('Archived: not offered for new expenses', style: TextStyle(color: p.muted, fontSize: 13))
               : null,
@@ -119,6 +122,7 @@ class _CategorySheet extends ConsumerStatefulWidget {
 class _CategorySheetState extends ConsumerState<_CategorySheet> {
   late final TextEditingController _name;
   BudgetType? _type;
+  String? _emoji;
   bool _busy = false;
   bool _confirmDelete = false;
   String? _error;
@@ -131,7 +135,11 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
     super.initState();
     _name = TextEditingController(text: widget.category?.name ?? '');
     _type = widget.category?.type;
+    _emoji = widget.category?.emoji;
   }
+
+  /// "Other" can only get an emoji.
+  bool get _builtIn => widget.category != null && widget.category!.type == null;
 
   @override
   void dispose() {
@@ -160,6 +168,12 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
   }
 
   Future<void> _save() async {
+    final repository = ref.read(repositoryProvider);
+    final current = widget.category;
+    if (_builtIn) {
+      await _run(() => repository.updateCategory(current!.id, emoji: _emoji ?? ''));
+      return;
+    }
     final name = _name.text.trim();
     if (name.isEmpty || name.length > 50) {
       setState(() => _error = 'Enter a name of up to 50 characters');
@@ -169,16 +183,15 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
       setState(() => _error = 'Choose a type');
       return;
     }
-    final repository = ref.read(repositoryProvider);
-    final current = widget.category;
     await _run(() async {
       if (current == null) {
-        await repository.createCategory(name, _type!);
+        await repository.createCategory(name, _type!, emoji: _emoji);
       } else {
         await repository.updateCategory(
           current.id,
           name: name == current.name ? null : name,
           type: _type == current.type ? null : _type,
+          emoji: _emoji == current.emoji ? null : (_emoji ?? ''),
         );
       }
     });
@@ -188,7 +201,8 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final current = widget.category;
-    final unchanged = current != null && _name.text.trim() == current.name && _type == current.type;
+    final unchanged =
+        current != null && _name.text.trim() == current.name && _type == current.type && _emoji == current.emoji;
     final repository = ref.read(repositoryProvider);
 
     return Padding(
@@ -198,28 +212,34 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_editing ? 'Edit category' : 'New category',
+            Text(_builtIn ? 'Emoji for ${current!.name}' : (_editing ? 'Edit category' : 'New category'),
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 16),
-            TextField(
-              controller: _name,
-              decoration: fieldDecoration(context, 'Name'),
-              textCapitalization: TextCapitalization.words,
-              maxLength: 50,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 4),
-            SegmentedButton<BudgetType>(
-              segments: [for (final t in BudgetType.values) ButtonSegment(value: t, label: Text(t.label))],
-              selected: {?_type},
-              emptySelectionAllowed: true,
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => setState(() => _type = s.isEmpty ? null : s.first),
-            ),
-            if (_editing && _type != current!.type) ...[
-              const SizedBox(height: 6),
-              Text('Expenses already logged keep the type they had.', style: TextStyle(color: p.muted, fontSize: 13)),
+            if (!_builtIn) ...[
+              TextField(
+                controller: _name,
+                decoration: fieldDecoration(context, 'Name'),
+                textCapitalization: TextCapitalization.words,
+                maxLength: 50,
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<BudgetType>(
+                segments: [for (final t in BudgetType.values) ButtonSegment(value: t, label: Text(t.label))],
+                selected: {?_type},
+                emptySelectionAllowed: true,
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => setState(() => _type = s.isEmpty ? null : s.first),
+              ),
+              if (_editing && _type != current!.type) ...[
+                const SizedBox(height: 6),
+                Text('Expenses already logged keep the type they had.', style: TextStyle(color: p.muted, fontSize: 13)),
+              ],
+              const SizedBox(height: 16),
             ],
+            Text('Emoji (optional)', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            EmojiPicker(value: _emoji, onChanged: (e) => setState(() => _emoji = e)),
             if (_error != null) ...[const SizedBox(height: 10), ErrorText(_error!)],
             if (_hint != null) ...[const SizedBox(height: 4), Text(_hint!, style: TextStyle(color: p.muted))],
             const SizedBox(height: 16),
@@ -227,7 +247,7 @@ class _CategorySheetState extends ConsumerState<_CategorySheet> {
               onPressed: _busy || unchanged ? null : _save,
               child: Text(_busy ? 'Saving…' : (_editing ? 'Save changes' : 'Add category')),
             ),
-            if (current != null) ...[
+            if (current != null && !_builtIn) ...[
               const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: _busy

@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { createExpense, readSmartAdd, readSmartAddImage, type BudgetType, type Category, type SmartAddDraft } from '../api'
+import {
+  createExpense,
+  PAYMENT_METHODS,
+  readSmartAdd,
+  readSmartAddImage,
+  type BudgetType,
+  type Category,
+  type PaymentMethod,
+  type SmartAddDraft,
+} from '../api'
+import { buzz } from '../devicePrefs'
 import { todayIst } from '../dates'
 import { formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
 import { shrinkImage } from '../images'
@@ -18,6 +28,8 @@ type Row = {
   usedAi: boolean
   // Spoken "254 groceries" may have been "250 for groceries": both are offered.
   amounts: number[]
+  // Read from the text when it says ("via UPI"); the person can change it.
+  paymentMethod: PaymentMethod | ''
   saved: boolean
   error: string | null
 }
@@ -35,6 +47,7 @@ function toRow(d: SmartAddDraft): Row {
     type: '',
     usedAi: d.usedAi,
     amounts: d.alternativeAmountPaise ? [d.alternativeAmountPaise, d.amountPaise] : [],
+    paymentMethod: d.paymentMethod ?? '',
     saved: false,
     error: null,
   }
@@ -165,6 +178,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
           description: row.description.trim(),
           expenseDate: row.date,
           ...(category.type === null && row.type ? { type: row.type } : {}),
+          ...(row.paymentMethod ? { paymentMethod: row.paymentMethod } : {}),
           clientId: row.clientId,
         })
         next[i] = { ...row, saved: true, error: null }
@@ -174,6 +188,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
     }
     setSaving(false)
     if (next.every((r) => r.saved)) {
+      buzz()
       setRows([])
       changeText('')
       // Counts the ones saved on an earlier try too.
@@ -329,6 +344,19 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
                       disabled={row.saved}
                       onChange={(e) => update(row.key, { date: e.target.value })}
                     />
+                    <select
+                      aria-label={`Paid by ${n}`}
+                      value={row.paymentMethod}
+                      disabled={row.saved}
+                      onChange={(e) => update(row.key, { paymentMethod: e.target.value as PaymentMethod | '' })}
+                    >
+                      <option value="">Paid by (optional)</option>
+                      {PAYMENT_METHODS.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   {row.usedAi && !row.saved && <p className="hint">Read with AI: check it before saving.</p>}
                   {row.saved && <p className="hint">Saved.</p>}

@@ -8,7 +8,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.Settings
 import java.io.File
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -18,8 +18,10 @@ import io.flutter.plugin.common.MethodChannel
  * - a screenshot or photo shared to Fifty30 (a GPay receipt, a bill), shrunk to a JPEG file;
  * - the "Add by voice" shortcut on the app icon (res/xml/shortcuts.xml), and the home screen
  *   widget's Speak and Add buttons (SpendWidget.kt).
+ *
+ * A FlutterFragmentActivity, because App lock's fingerprint prompt (local_auth) needs one.
  */
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
 
     private var channel: MethodChannel? = null
     private var initial: Map<String, String>? = null

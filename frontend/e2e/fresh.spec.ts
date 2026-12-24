@@ -46,7 +46,7 @@ test('a change clears the memory, so totals are never out of date', async ({ pag
   await page.goto('/expenses')
   await expect(page.getByText(/Showing 1–/)).toBeVisible()
   await page.getByRole('link', { name: 'Add expense' }).click()
-  await page.getByLabel('Amount').fill('777')
+  await page.getByLabel('Amount (INR)').fill('777')
   await page.getByRole('button', { name: 'Groceries', exact: true }).click()
   await page.getByLabel('Description').fill('Fresh test')
   await page.getByRole('button', { name: 'Save expense' }).click()
@@ -127,7 +127,7 @@ test('budget alerts: a note when an expense crosses 80%, then amber and red card
   expect(start.spentPaise * 100).toBeLessThan(start.allocatedPaise * 80)
 
   await page.goto('/add')
-  await page.getByLabel('Amount').fill(String(rupees))
+  await page.getByLabel('Amount (INR)').fill(String(rupees))
   await page.getByRole('button', { name: 'Dining', exact: true }).click()
   await page.getByLabel('Description').fill('Team dinner')
   await page.getByRole('button', { name: 'Save expense' }).click()

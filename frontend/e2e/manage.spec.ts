@@ -56,23 +56,29 @@ test('expenses: edit keeps the chosen type for Other and saves the new amount', 
 
   // On a phone the form opens in a bottom sheet over the list.
   const form = page.getByRole('dialog', { name: 'Edit expense' })
-  await expect(form.getByLabel('Amount')).toHaveValue('555')
+  await expect(form.getByLabel('Amount (INR)')).toHaveValue('555')
   await expect(form.getByLabel('Want')).toBeChecked()
-  await form.getByLabel('Amount').fill('600.25')
+  await form.getByLabel('Amount (INR)').fill('600.25')
   await form.getByRole('button', { name: 'Save changes' }).click()
 
   await expect(form).toBeHidden()
   await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toContainText('₹600.25')
 })
 
-test('expenses: delete asks for confirmation first', async ({ page }) => {
+test('expenses: a delete can be undone for 5 seconds, then it is gone', async ({ page }) => {
+  await page.clock.install()
   await page.goto('/expenses')
   await page.getByRole('button', { name: 'Delete Gift for Asha' }).click()
-  await page.getByRole('button', { name: 'Keep' }).click()
+  // Gone from the list at once, with Undo.
+  await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toHaveCount(0)
+  await page.getByRole('status').filter({ hasText: 'Deleted “Gift for Asha”' }).getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toHaveCount(1)
   await expect(page.getByText(/across 24 expenses/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Delete Gift for Asha' }).click()
-  await page.getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await page.clock.runFor(5_100)
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
   await expect(page.getByText(/across 23 expenses/)).toBeVisible()
   await expect(page.locator('.tx-row', { hasText: 'Gift for Asha' })).toHaveCount(0)
 })

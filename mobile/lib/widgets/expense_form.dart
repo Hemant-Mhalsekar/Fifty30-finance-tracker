@@ -48,6 +48,8 @@ class _ExpenseFormState extends State<ExpenseForm> {
   late String _date;
   String? _categoryId;
   BudgetType? _type;
+  // Optional; kept after saving in add mode, since people mostly pay the same way.
+  PaymentMethod? _method;
   bool _busy = false;
   String? _error;
   String? _status;
@@ -61,6 +63,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
     _date = e?.expenseDate ?? todayIst();
     _categoryId = e?.categoryId;
     _type = e?.type;
+    _method = e?.paymentMethod;
   }
 
   @override
@@ -129,6 +132,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
       description: description,
       expenseDate: _date,
       type: category.type == null ? _type : null,
+      paymentMethod: _method,
     );
     try {
       final status = await widget.onSubmit(expense, category);
@@ -174,7 +178,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
           children: [
             for (final c in widget.categories)
               ChoiceChip(
-                label: Text(c.name),
+                label: Text(c.emoji == null ? c.name : '${c.emoji} ${c.name}'),
                 selected: c.id == _categoryId,
                 showCheckmark: false,
                 onSelected: (_) => setState(() {
@@ -215,10 +219,45 @@ class _ExpenseFormState extends State<ExpenseForm> {
           icon: const Icon(Icons.event_outlined),
           label: Text(isToday ? 'Today, ${formatDate(_date)}' : formatDate(_date)),
         ),
+        const SizedBox(height: 12),
+        Text('Paid by (optional)', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final m in PaymentMethod.values)
+              ChoiceChip(
+                label: Text(m.label),
+                selected: _method == m,
+                showCheckmark: false,
+                // Tapping the chosen one again clears it.
+                onSelected: (_) => setState(() => _method = _method == m ? null : m),
+              ),
+          ],
+        ),
         if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
         if (_status != null) ...[
           const SizedBox(height: 12),
-          Semantics(liveRegion: true, child: Text(_status!, style: TextStyle(color: p.success, fontWeight: FontWeight.w600))),
+          Semantics(
+            liveRegion: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // A small tick that pops in when the expense is saved.
+                TweenAnimationBuilder<double>(
+                  key: ValueKey(_status),
+                  tween: Tween<double>(begin: 0.3, end: 1.0),
+                  duration: const Duration(milliseconds: 380),
+                  curve: Curves.elasticOut,
+                  builder: (context, t, child) => Transform.scale(scale: t, child: child),
+                  child: Icon(Icons.check_circle, color: p.success, size: 20),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(_status!, style: TextStyle(color: p.success, fontWeight: FontWeight.w600))),
+              ],
+            ),
+          ),
         ],
         const SizedBox(height: 16),
         if (widget.sideAction == null)

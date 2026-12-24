@@ -76,3 +76,23 @@ class TypeBadge extends StatelessWidget {
     );
   }
 }
+
+/// A category's emoji on the same round badge as [TypeBadge].
+class EmojiBadge extends StatelessWidget {
+  const EmojiBadge({super.key, required this.emoji, required this.background, this.size = 40});
+
+  final String emoji;
+  final Color background;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+      child: Text(emoji, style: TextStyle(fontSize: size * 0.48)),
+    );
+  }
+}

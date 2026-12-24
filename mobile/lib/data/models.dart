@@ -348,16 +348,18 @@ class CycleTotals {
 }
 
 class Category {
-  const Category({required this.id, required this.name, required this.type, required this.archived});
+  const Category({required this.id, required this.name, required this.type, required this.archived, this.emoji});
 
   factory Category.fromJson(Map<String, dynamic> json) => Category(
         id: json['id'] as String,
         name: json['name'] as String,
         type: BudgetType.tryParse(json['type']),
         archived: json['archived'] as bool? ?? false,
+        emoji: json['emoji'] as String?,
       );
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived};
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'type': type?.apiName, 'archived': archived, 'emoji': emoji};
 
   final String id;
   final String name;
@@ -365,6 +367,24 @@ class Category {
   /// Null for "Other": the type is picked per expense.
   final BudgetType? type;
   final bool archived;
+
+  /// The person's own emoji for it, shown in place of the type icon; null until they pick one.
+  final String? emoji;
+}
+
+/// How an expense was paid; optional on every expense.
+enum PaymentMethod {
+  upi('UPI', 'UPI'),
+  card('CARD', 'Card'),
+  cash('CASH', 'Cash'),
+  bank('BANK', 'Bank transfer');
+
+  const PaymentMethod(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  static PaymentMethod? tryParse(Object? value) => values.where((m) => m.apiName == value).firstOrNull;
 }
 
 class Expense {
@@ -375,6 +395,7 @@ class Expense {
     required this.amountPaise,
     required this.expenseDate,
     required this.description,
+    this.paymentMethod,
   });
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
@@ -384,6 +405,7 @@ class Expense {
         amountPaise: _int(json['amountPaise']),
         expenseDate: json['expenseDate'] as String,
         description: json['description'] as String,
+        paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
       );
 
   final String id;
@@ -392,6 +414,7 @@ class Expense {
   final int amountPaise;
   final String expenseDate;
   final String description;
+  final PaymentMethod? paymentMethod;
 }
 
 /// What Add expense sends. type only for a category without one (Other); clientId makes a retry
@@ -403,6 +426,7 @@ class NewExpense {
     required this.description,
     required this.expenseDate,
     this.type,
+    this.paymentMethod,
   });
 
   factory NewExpense.fromJson(Map<String, dynamic> json) => NewExpense(
@@ -411,6 +435,7 @@ class NewExpense {
         description: json['description'] as String,
         expenseDate: json['expenseDate'] as String,
         type: BudgetType.tryParse(json['type']),
+        paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
       );
 
   final int amountPaise;
@@ -419,12 +444,16 @@ class NewExpense {
   final String expenseDate;
   final BudgetType? type;
 
+  /// Optional. Editing replaces it, so leaving it out clears it.
+  final PaymentMethod? paymentMethod;
+
   Map<String, dynamic> toJson({String? clientId}) => {
         'amountPaise': amountPaise,
         'categoryId': categoryId,
         'description': description,
         'expenseDate': expenseDate,
         'type': ?type?.apiName,
+        'paymentMethod': ?paymentMethod?.apiName,
         'clientId': ?clientId,
       };
 }
@@ -621,9 +650,11 @@ class SmartAddDraft {
     required this.categoryId,
     required this.usedAi,
     this.alternativeAmountPaise,
+    this.paymentMethod,
   });
 
   factory SmartAddDraft.fromJson(Map<String, dynamic> json) => SmartAddDraft(
+        paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
         amountPaise: _int(json['amountPaise']),
         description: json['description'] as String,
         expenseDate: json['expenseDate'] as String,
@@ -640,6 +671,9 @@ class SmartAddDraft {
 
   /// Set for spoken text when "for" or "to" may have been heard as a digit ("254 groceries").
   final int? alternativeAmountPaise;
+
+  /// When the text says how it was paid ("via UPI", "Card XX1234").
+  final PaymentMethod? paymentMethod;
 }
 
 /// The drafts, or why there are none.

@@ -14,7 +14,8 @@ public record ExpenseView(
         long amountPaise,
         LocalDate expenseDate,
         String description,
-        OffsetDateTime createdAt) {
+        OffsetDateTime createdAt,
+        PaymentMethod paymentMethod) {
 
     public static ExpenseView from(Expense expense) {
         return new ExpenseView(
@@ -24,6 +25,7 @@ public record ExpenseView(
                 expense.getAmountPaise(),
                 expense.getExpenseDate(),
                 expense.getDescription(),
-                expense.getCreatedAt());
+                expense.getCreatedAt(),
+                expense.getPaymentMethod());
     }
 }

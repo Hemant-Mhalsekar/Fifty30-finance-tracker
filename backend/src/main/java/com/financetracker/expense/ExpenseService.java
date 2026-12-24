@@ -59,7 +59,7 @@ public class ExpenseService {
             String description,
             LocalDate expenseDate,
             BudgetType type) {
-        return create(userId, amountPaise, categoryId, description, expenseDate, type, null);
+        return create(userId, amountPaise, categoryId, description, expenseDate, type, null, null);
     }
 
     // clientId makes the request safe to repeat: the phone sends the same id when it retries an
@@ -73,7 +73,8 @@ public class ExpenseService {
             String description,
             LocalDate expenseDate,
             BudgetType type,
-            UUID clientId) {
+            UUID clientId,
+            PaymentMethod paymentMethod) {
         if (clientId != null) {
             Optional<Expense> existing = expenseRepository.findByUserIdAndClientId(userId, clientId);
             if (existing.isPresent()) {
@@ -102,6 +103,7 @@ public class ExpenseService {
                 validated.expenseDate(),
                 validated.description());
         expense.setClientId(clientId);
+        expense.setPaymentMethod(paymentMethod);
         ExpenseView saved = ExpenseView.from(expenseRepository.saveAndFlush(expense));
         // Heard only after the transaction commits (budget alerts); a rollback sends nothing.
         events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate()));
@@ -117,6 +119,19 @@ public class ExpenseService {
             String description,
             LocalDate expenseDate,
             BudgetType type) {
+        return update(userId, id, amountPaise, categoryId, description, expenseDate, type, null);
+    }
+
+    @Transactional
+    public ExpenseView update(
+            UUID userId,
+            UUID id,
+            Long amountPaise,
+            UUID categoryId,
+            String description,
+            LocalDate expenseDate,
+            BudgetType type,
+            PaymentMethod paymentMethod) {
         ValidatedFields validated = validateFields(amountPaise, categoryId, description, expenseDate);
 
         Expense expense = expenseRepository.findByIdAndUserId(id, userId)
@@ -147,6 +162,7 @@ public class ExpenseService {
         expense.setAmountPaise(validated.amountPaise());
         expense.setExpenseDate(validated.expenseDate());
         expense.setDescription(validated.description());
+        expense.setPaymentMethod(paymentMethod);
 
         Expense saved = expenseRepository.saveAndFlush(expense);
         return ExpenseView.from(saved);

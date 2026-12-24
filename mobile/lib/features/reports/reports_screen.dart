@@ -18,6 +18,7 @@ import '../../widgets/column_chart.dart';
 import '../../widgets/cycle_summary_card.dart';
 import '../../widgets/ask_sheet.dart';
 import '../../widgets/donut.dart';
+import '../../widgets/meter.dart';
 import '../../widgets/month_line_chart.dart';
 import '../../widgets/spend_trend.dart';
 
@@ -235,6 +236,7 @@ class _ThisCycle extends ConsumerWidget {
       SpendTrendCard(report: current, today: todayIst(), upFrontPaise: oneOffs(current, data.expenses)),
       _SavingChancesCard(chances: savingChances(current, data.recurring, data.expenses)),
       _TopExpensesCard(data: data),
+      if (paymentBreakdown(data.expenses).isNotEmpty) _HowYouPaidCard(rows: paymentBreakdown(data.expenses)),
       if (weekly != null) _WeekdaysCard(weekly: weekly),
       ...statement,
     ]);
@@ -502,7 +504,7 @@ class _HighlightsState extends ConsumerState<_Highlights> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('•  '),
-                  Expanded(child: Text(line)),
+                  Expanded(child: Text(maskAmounts(line))),
                 ],
               ),
             ),
@@ -787,6 +789,49 @@ class _TopExpensesCard extends StatelessWidget {
                   ],
                 ),
               ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Needs and wants this cycle by how they were paid; only once some expense says.
+class _HowYouPaidCard extends StatelessWidget {
+  const _HowYouPaidCard({required this.rows});
+
+  final List<PaymentShare> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final max = rows.fold<int>(1, (m, r) => r.totalPaise > m ? r.totalPaise : m);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('How you paid', style: _cardTitle),
+          Text('Needs and wants this cycle', style: TextStyle(color: p.muted, fontSize: 13)),
+          const SizedBox(height: 10),
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text(r.method?.label ?? 'Not set', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                    Text('${formatPaiseShort(r.totalPaise)}  ${r.sharePct}%',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ]),
+                  const SizedBox(height: 4),
+                  Meter(parts: [(share: r.totalPaise / max, color: r.method == null ? p.muted : p.need)]),
+                  const SizedBox(height: 2),
+                  Text('${r.count} ${r.count == 1 ? 'expense' : 'expenses'}', style: TextStyle(color: p.muted, fontSize: 12)),
+                ],
+              ),
+            ),
         ],
       ),
     );

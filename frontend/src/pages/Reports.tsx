@@ -11,6 +11,7 @@ import {
   getYearReport,
   listExpenses,
   listGoals,
+  PAYMENT_METHODS,
   listRecurring,
   type GoalsOverview,
   type Expense,
@@ -30,9 +31,9 @@ import LineChart from '../components/LineChart'
 import CycleSpendChart from '../components/CycleSpendChart'
 import Donut from '../components/Donut'
 import { SLICE_COLORS } from '../display'
-import { byWeekday, categoryChanges, daysCovered, heatLevel, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
+import { byWeekday, categoryChanges, daysCovered, heatLevel, paymentBreakdown, firstLogged, highlightLines, oneOffs, projection, savingChances, topExpenses, weekComparison, type SavingChance } from '../reportFacts'
 import { addDays, formatDate, formatRange, todayIst } from '../dates'
-import { formatPaiseCompact, formatPaiseShort } from '../money'
+import { formatPaiseCompact, formatPaiseShort, maskAmounts } from '../money'
 import {
   categoryExpensesLink,
   categoryInsights,
@@ -213,7 +214,7 @@ function Insights({ lines }: { lines: string[] }) {
     <section className="card insights" aria-label="Highlights">
       <ul>
         {lines.map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line}>{maskAmounts(line)}</li>
         ))}
       </ul>
     </section>
@@ -823,7 +824,7 @@ function YearReviewBody({ year, items, today }: { year: number; items: CycleHist
       </div>
       <ul className="review-lines">
         {yearReviewLines(review).map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line}>{maskAmounts(line)}</li>
         ))}
       </ul>
       {top.length > 0 && (
@@ -1424,6 +1425,44 @@ function SavingChances({ data }: { data: Overview }) {
   )
 }
 
+const METHOD_LABELS: Record<string, string> = Object.fromEntries(PAYMENT_METHODS.map((m) => [m.value, m.label]))
+
+// Needs and wants this cycle by how they were paid; only once some expense says.
+function HowYouPaid({ expenses }: { expenses: Expense[] }) {
+  const rows = paymentBreakdown(expenses)
+  if (rows.length === 0) return null
+  const max = Math.max(...rows.map((r) => r.totalPaise), 1)
+  return (
+    <article className="card" aria-labelledby="paid-title">
+      <div className="card-head">
+        <div>
+          <h2 id="paid-title">How you paid</h2>
+          <p className="muted">Needs and wants this cycle</p>
+        </div>
+      </div>
+      <ul className="paid-list" aria-label="Spending by payment method">
+        {rows.map((r) => (
+          <li key={r.method ?? 'none'}>
+            <span className="name">{r.method ? METHOD_LABELS[r.method] : 'Not set'}</span>
+            <span className="num">
+              {formatPaiseShort(r.totalPaise)} <span className="muted small">{r.sharePct}%</span>
+            </span>
+            <span className="bar" aria-hidden="true">
+              <span
+                className={r.method ? 'fill' : 'fill none'}
+                style={{ width: `${(r.totalPaise / max) * 100}%` }}
+              />
+            </span>
+            <span className="muted small">
+              {r.count} {r.count === 1 ? 'expense' : 'expenses'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </article>
+  )
+}
+
 function TopExpenses({ data }: { data: Overview }) {
   const top = topExpenses(data.expenses)
   const names = new Map(data.current.categories.map((c) => [c.categoryId, c.name]))
@@ -1518,7 +1557,7 @@ function SmartInsights({ lines, chances }: { lines: string[]; chances: SavingCha
       )}
       <ul>
         {(worded ?? lines).map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line}>{maskAmounts(line)}</li>
         ))}
       </ul>
     </section>
@@ -1569,6 +1608,9 @@ function ThisCycle() {
           </div>
           <div className="o-top">
             <TopExpenses data={data} />
+          </div>
+          <div className="o-paid">
+            <HowYouPaid expenses={data.expenses} />
           </div>
           {previous && previousMonth && shares.length > 0 && previous.needs.spentPaise + previous.wants.spentPaise > 0 && (
             <div className="o-compare">
