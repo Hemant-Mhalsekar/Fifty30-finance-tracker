@@ -108,24 +108,38 @@ class _AppShellState extends ConsumerState<AppShell> {
     final index = _tabs.indexWhere((t) => t == '/' ? widget.location == '/' : widget.location.startsWith(t));
     final session = ref.watch(sessionProvider);
     final demo = session is SignedIn && session.me.demo;
+    final p = Palette.of(context);
+    // The bar's slots: Home, Expenses, Add (opens the sheet, never selected), Reports, More.
+    final selected = index < 0 ? 0 : (index < 2 ? index : index + 1);
     return Scaffold(
       body: demo ? _DemoFrame(child: widget.child) : widget.child,
-      floatingActionButton: FloatingActionButton.extended(
-        // A sheet over the screen you're on, so adding feels instant.
-        onPressed: () => showAddExpenseSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add expense'),
-      ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: index < 0 ? 0 : index,
-        onDestinationSelected: (i) => context.go(_tabs[i]),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(
+        selectedIndex: selected,
+        onDestinationSelected: (i) {
+          if (i == 2) {
+            // A sheet over the screen you're on, so adding feels instant.
+            showAddExpenseSheet(context);
+          } else {
+            context.go(_tabs[i < 2 ? i : i - 1]);
+          }
+        },
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+          const NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Expenses'),
           NavigationDestination(
+            icon: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(color: p.hero, shape: BoxShape.circle),
+              child: Icon(Icons.add, color: p.heroText, size: 28),
+            ),
+            label: 'Add',
+            tooltip: 'Add expense',
+          ),
+          const NavigationDestination(
               icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Reports'),
-          NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
+          const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'More'),
         ],
       ),
     );
