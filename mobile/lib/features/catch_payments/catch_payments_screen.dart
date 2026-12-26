@@ -17,6 +17,8 @@ class CatchPaymentsScreen extends ConsumerStatefulWidget {
 
 class _CatchPaymentsScreenState extends ConsumerState<CatchPaymentsScreen> with WidgetsBindingObserver {
   bool? _on;
+  ({bool on, bool allowed})? _sms;
+  bool? _running;
 
   @override
   void initState() {
@@ -39,7 +41,28 @@ class _CatchPaymentsScreenState extends ConsumerState<CatchPaymentsScreen> with 
 
   Future<void> _check() async {
     final on = await IncomingIntents.instance.listenerEnabled();
-    if (mounted) setState(() => _on = on);
+    final sms = await IncomingIntents.instance.smsState();
+    final running = await IncomingIntents.instance.keepsRunning();
+    if (mounted) {
+      setState(() {
+        _on = on;
+        _sms = sms;
+        _running = running;
+      });
+    }
+  }
+
+  Future<void> _setSms(bool on) async {
+    // "Paid ₹450? Add it" is a notification: Android 13+ asks for those first.
+    if (on) await ref.read(pushServiceProvider).allowNotifications();
+    final now = await IncomingIntents.instance.setSms(on);
+    if (!mounted) return;
+    setState(() => _sms = (on: now, allowed: now || (_sms?.allowed ?? false)));
+    if (on && !now) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Fifty30 wasn\'t allowed to read SMS. If Android blocked it, open Settings → Apps → Fifty30 → ⋮ → '
+              'Allow restricted settings, then try again.')));
+    }
   }
 
   Future<void> _turnOn() async {
@@ -150,9 +173,42 @@ class _CatchPaymentsScreenState extends ConsumerState<CatchPaymentsScreen> with 
               ),
             ),
             const SizedBox(height: 12),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _sms?.on ?? false,
+                    onChanged: _sms == null ? null : _setSms,
+                    title: const Text('Read bank SMS directly', style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: const Text(
+                        'Catches bank messages even when your SMS app\'s notifications are muted or grouped. Only '
+                        'messages from bank senders (like VM-HDFCBK) are read, never a person\'s, and nothing leaves '
+                        'the phone until you tap Add. Android asks to allow SMS.'),
+                  ),
+                  const Divider(height: 20),
+                  Text(_running == true ? 'Keeps running: on' : 'Keep running in the background',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(
+                    _running == true
+                        ? 'Battery saving won\'t stop Fifty30 from catching payments.'
+                        : 'Battery saving can stop Fifty30 and payments get missed. Allow it to run in the background.',
+                    style: TextStyle(color: p.text2),
+                  ),
+                  if (_running == false) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton(onPressed: IncomingIntents.instance.keepRunning, child: const Text('Keep running')),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
-              'Works with SMS from any bank, and with Google Pay, PhonePe, Paytm, BHIM, Amazon Pay, CRED, MobiKwik and '
-              'super.money. If a payment is missed, Smart add still takes a pasted message. On some phones '
+              'Works with SMS from any bank (grouped conversations too), with Google Pay, PhonePe, Paytm, BHIM, '
+              'Amazon Pay, CRED, MobiKwik, super.money, Navi, slice, Jupiter and Fi, and with the HDFC, ICICI, SBI '
+              'YONO, Axis and Kotak apps. A payment you miss or swipe away waits on Home for 7 days. On some phones '
               '(Xiaomi, Oppo, Vivo), also allow Fifty30 to run in the background in battery settings.',
               style: TextStyle(color: p.muted, fontSize: 13),
             ),

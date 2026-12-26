@@ -1,11 +1,15 @@
 package com.hemant.fifty30
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import java.io.File
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -28,6 +32,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     // CSV import: the answer waiting for the system file picker to come back.
     private var pendingCsv: MethodChannel.Result? = null
+
+    // "Read bank SMS directly": the answer waiting for Android's permission prompt.
+    private var pendingSms: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -53,6 +60,25 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     // CSV import: Android's own file picker; the file's text comes back (null if none picked).
                     "pickCsv" -> pickCsv(result)
+                    // Payments caught from notifications and not added or ignored yet (newest first).
+                    "caughtPayments" -> result.success(CaughtPayments.all(this))
+                    "dismissCaught" -> {
+                        call.argument<Int>("id")?.let { id ->
+                            CaughtPayments.remove(this, id)
+                            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                                .cancel(PaymentNotificationListener.TAG, id)
+                        }
+                        result.success(null)
+                    }
+                    // "Read bank SMS directly": whether it's on, and whether Android allows it.
+                    "smsState" -> result.success(mapOf("on" to SmsPaymentReceiver.enabled(this), "allowed" to smsAllowed()))
+                    "setSms" -> setSms(call.argument<Boolean>("on") ?: false, result)
+                    // "Keep running": whether battery saving can stop Fifty30, and the prompt to stop that.
+                    "keepsRunning" -> result.success(keepsRunning())
+                    "keepRunning" -> {
+                        keepRunning()
+                        result.success(null)
+                    }
                     "openListenerSettings" -> {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         result.success(null)
@@ -119,6 +145,51 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun smsAllowed(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+        checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+
+    // Turning it on asks for the SMS permission first; it stays off if that's refused.
+    private fun setSms(on: Boolean, result: MethodChannel.Result) {
+        if (!on || smsAllowed()) {
+            SmsPaymentReceiver.setEnabled(this, on && smsAllowed())
+            result.success(SmsPaymentReceiver.enabled(this))
+            return
+        }
+        pendingSms?.success(false)
+        pendingSms = result
+        requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), REQUEST_SMS)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_SMS) return
+        val result = pendingSms ?: return
+        pendingSms = null
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        SmsPaymentReceiver.setEnabled(this, granted)
+        result.success(granted)
+    }
+
+    private fun keepsRunning(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+    }
+
+    // Android's own "Let Fifty30 always run in the background?" prompt; the battery list if a phone has none.
+    private fun keepRunning() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            @Suppress("BatteryLife")
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (ignored: Exception) {
+                // Nothing to open on this phone.
+            }
+        }
+    }
+
     private fun listenerEnabled(): Boolean {
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
         return enabled.split(":").any { it.substringBefore('/') == packageName }
@@ -131,6 +202,8 @@ class MainActivity : FlutterFragmentActivity() {
             val id = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .cancel(PaymentNotificationListener.TAG, id)
+            // Opened: it no longer waits on Home.
+            CaughtPayments.remove(this, id)
             val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
             return mapOf("kind" to "share", "text" to text)
         }
@@ -183,6 +256,7 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val MAX_SIDE = 1600
         private const val PICK_CSV = 4101
+        private const val REQUEST_SMS = 4102
         private const val MAX_CSV_BYTES = 2 * 1024 * 1024
         private const val CHANNEL = "fifty30/incoming"
         const val VOICE_LINK = "fifty30://smart-add/voice"

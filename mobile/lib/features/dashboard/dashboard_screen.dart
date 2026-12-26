@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/budget.dart';
 import '../../core/dates.dart';
 import '../../core/goal_planning.dart';
+import '../../core/incoming.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
@@ -76,6 +77,7 @@ class DashboardScreen extends ConsumerWidget {
                 // The redesign: what can be spent today, bills due this week, the plan, then the rest.
                 _TodayCard(report: r),
                 _CategoryLimitAlerts(report: r),
+                const _CaughtPayments(),
                 const SizedBox(height: 12),
                 const _DueRecurring(),
                 _BucketRows(report: r),
@@ -863,5 +865,104 @@ class _CardTitle extends StatelessWidget {
         TextButton(onPressed: onTap, child: Text(action)),
       ],
     );
+  }
+}
+
+/// Payments caught from notifications and not added yet: a missed or swiped-away "Paid ₹450?" waits
+/// here (for 7 days) instead of being lost. Hidden when there are none.
+class _CaughtPayments extends StatefulWidget {
+  const _CaughtPayments();
+
+  @override
+  State<_CaughtPayments> createState() => _CaughtPaymentsState();
+}
+
+class _CaughtPaymentsState extends State<_CaughtPayments> with WidgetsBindingObserver {
+  List<CaughtPayment> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back to the app (perhaps after paying): new ones may be waiting.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    final items = await IncomingIntents.instance.caughtPayments();
+    if (mounted) setState(() => _items = items);
+  }
+
+  Future<void> _dismiss(CaughtPayment item) async {
+    setState(() => _items = [for (final i in _items) if (i.id != item.id) i]);
+    await IncomingIntents.instance.dismissCaught(item.id);
+  }
+
+  Future<void> _add(CaughtPayment item) async {
+    await _dismiss(item);
+    if (mounted) context.push('/smart-add', extra: Incoming.shared(item.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_items.isEmpty) return const SizedBox.shrink();
+    final p = Palette.of(context);
+    final shown = _items.take(5).toList();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Caught from notifications',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            Text('Payments spotted in bank messages and UPI apps. Add them, or ignore ones that aren\'t yours to track.',
+                style: TextStyle(color: p.muted, fontSize: 13)),
+            for (final item in shown) ...[
+              const Divider(height: 20),
+              Text(
+                '${formatPaise(item.amountPaise)}${item.payee == null ? '' : ' to ${item.payee}'}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Text(_when(item.at), style: TextStyle(color: p.muted, fontSize: 13)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton(onPressed: () => _add(item), child: const Text('Add')),
+                  OutlinedButton(onPressed: () => _dismiss(item), child: const Text('Ignore')),
+                ],
+              ),
+            ],
+            if (_items.length > shown.length)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('${_items.length - shown.length} more after these', style: TextStyle(color: p.muted)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _when(DateTime at) {
+    final local = at.toLocal();
+    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final time = '$hour:${local.minute.toString().padLeft(2, '0')} ${local.hour < 12 ? 'am' : 'pm'}';
+    final day = isoDate(local);
+    final today = todayIst();
+    return day == today ? 'Today, $time' : '${formatDate(day)}, $time';
   }
 }
