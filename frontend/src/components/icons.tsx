@@ -27,6 +27,15 @@ function Icon({ className, size = 20, children }: IconProps & { children: ReactN
 
 // ---- navigation ----
 
+export const UsersIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" />
+    <circle cx="17" cy="9" r="2.5" />
+    <path d="M16 14.2c2.4.1 4 1.7 4.5 4.3" />
+  </Icon>
+)
+
 export const OverviewIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />

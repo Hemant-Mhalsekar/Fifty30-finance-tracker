@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import {
   createExpense,
   deleteExpense,
@@ -28,6 +28,10 @@ export default function AddExpense() {
   const [categories, setCategories] = useState<Category[] | null>(null)
   const [repeats, setRepeats] = useState<QuickRepeat[]>([])
   const navigate = useNavigate()
+  // From Home's black card: "Say it" or "Scan bill" go straight to Smart add.
+  const [params] = useSearchParams()
+  const smart = params.get('smart')
+  const start = smart === 'voice' || smart === 'photo' ? smart : undefined
   // Back to where the user came from; opened directly (a shortcut or bookmark), back to the dashboard.
   const goBack = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/'))
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -110,7 +114,7 @@ export default function AddExpense() {
               categories={categories}
               submitLabel="Save Expense"
               resetAfterSubmit
-              autoFocus
+              autoFocus={!start}
               stickyActions
               onSubmit={save}
               onCancel={goBack}
@@ -118,7 +122,7 @@ export default function AddExpense() {
           </div>
           <div className="add-side">
             <QuickRepeats repeats={repeats} onLog={logAgain} />
-            <SmartAdd categories={categories} />
+            <SmartAdd categories={categories} start={start} />
           </div>
         </div>
       )}

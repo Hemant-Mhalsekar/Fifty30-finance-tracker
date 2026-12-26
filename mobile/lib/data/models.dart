@@ -414,6 +414,8 @@ class Expense {
     required this.expenseDate,
     required this.description,
     this.paymentMethod,
+    this.sharedPaise = 0,
+    this.accountId,
   });
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
@@ -424,15 +426,23 @@ class Expense {
         expenseDate: json['expenseDate'] as String,
         description: json['description'] as String,
         paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
+        sharedPaise: json['sharedPaise'] == null ? 0 : _int(json['sharedPaise']),
+        accountId: json['accountId'] as String?,
       );
 
   final String id;
   final String categoryId;
   final BudgetType type;
+
+  /// Your share when the expense is split ([sharedPaise] is what friends owe).
   final int amountPaise;
   final String expenseDate;
   final String description;
   final PaymentMethod? paymentMethod;
+  final int sharedPaise;
+
+  /// The account it came out of (net worth), if given.
+  final String? accountId;
 }
 
 /// What Add expense sends. type only for a category without one (Other); clientId makes a retry
@@ -445,6 +455,7 @@ class NewExpense {
     required this.expenseDate,
     this.type,
     this.paymentMethod,
+    this.accountId,
   });
 
   factory NewExpense.fromJson(Map<String, dynamic> json) => NewExpense(
@@ -454,6 +465,7 @@ class NewExpense {
         expenseDate: json['expenseDate'] as String,
         type: BudgetType.tryParse(json['type']),
         paymentMethod: PaymentMethod.tryParse(json['paymentMethod']),
+        accountId: json['accountId'] as String?,
       );
 
   final int amountPaise;
@@ -461,6 +473,9 @@ class NewExpense {
   final String description;
   final String expenseDate;
   final BudgetType? type;
+
+  /// The account it came out of (net worth). Optional; editing replaces it too.
+  final String? accountId;
 
   /// Optional. Editing replaces it, so leaving it out clears it.
   final PaymentMethod? paymentMethod;
@@ -472,6 +487,7 @@ class NewExpense {
         'expenseDate': expenseDate,
         'type': ?type?.apiName,
         'paymentMethod': ?paymentMethod?.apiName,
+        'accountId': ?accountId,
         'clientId': ?clientId,
       };
 }
@@ -1022,4 +1038,170 @@ class GoalsOverview {
   final int? averageSavedPaise;
   final int incomePaise;
   final int wantsPlanPaise;
+}
+
+/// A statement line from a CSV, with the category the server guessed and whether it's already logged.
+class ImportGuess {
+  const ImportGuess({
+    required this.date,
+    required this.description,
+    required this.amountPaise,
+    required this.categoryId,
+    required this.type,
+    required this.duplicate,
+  });
+
+  final String date;
+  final String description;
+  final int amountPaise;
+  final String? categoryId;
+  final BudgetType? type;
+  final bool duplicate;
+
+  factory ImportGuess.fromJson(Map<String, dynamic> json) => ImportGuess(
+        date: json['date'] as String,
+        description: json['description'] as String,
+        amountPaise: (json['amountPaise'] as num).toInt(),
+        categoryId: json['categoryId'] as String?,
+        type: BudgetType.tryParse(json['type']),
+        duplicate: json['duplicate'] as bool? ?? false,
+      );
+}
+
+/// A friend (just a name) and what they owe you from split expenses.
+class Friend {
+  const Friend({required this.id, required this.name, required this.owedPaise});
+
+  factory Friend.fromJson(Map<String, dynamic> json) => Friend(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        owedPaise: (json['owedPaise'] as num).toInt(),
+      );
+
+  final String id;
+  final String name;
+  final int owedPaise;
+}
+
+/// A line of a friend's history: their share of an expense, or money they paid back.
+class FriendEntry {
+  const FriendEntry({required this.paidBack, required this.date, required this.description, required this.amountPaise});
+
+  factory FriendEntry.fromJson(Map<String, dynamic> json) => FriendEntry(
+        paidBack: json['kind'] == 'PAID',
+        date: json['date'] as String,
+        description: json['description'] as String?,
+        amountPaise: (json['amountPaise'] as num).toInt(),
+      );
+
+  final bool paidBack;
+  final String date;
+  final String? description;
+  final int amountPaise;
+}
+
+/// An expense's split: the whole amount, your share and each friend's.
+class ExpenseSplit {
+  const ExpenseSplit({required this.totalPaise, required this.yourPaise, required this.shares});
+
+  factory ExpenseSplit.fromJson(Map<String, dynamic> json) => ExpenseSplit(
+        totalPaise: (json['totalPaise'] as num).toInt(),
+        yourPaise: (json['yourPaise'] as num).toInt(),
+        shares: {
+          for (final s in json['shares'] as List<dynamic>)
+            (s as Map<String, dynamic>)['friendId'] as String: (s['amountPaise'] as num).toInt(),
+        },
+      );
+
+  final int totalPaise;
+  final int yourPaise;
+
+  /// Friend id to their share.
+  final Map<String, int> shares;
+}
+
+/// What kind of account: something you have, or a card or loan you owe on.
+enum AccountKind {
+  bank('BANK', 'Bank account'),
+  cash('CASH', 'Cash'),
+  wallet('WALLET', 'UPI wallet'),
+  investment('INVESTMENT', 'Investments'),
+  gold('GOLD', 'Gold'),
+  property('PROPERTY', 'Property or vehicle'),
+  otherAsset('OTHER_ASSET', 'Something else you have'),
+  creditCard('CREDIT_CARD', 'Credit card'),
+  loan('LOAN', 'Loan'),
+  otherLoan('OTHER_LOAN', 'Something else you owe');
+
+  const AccountKind(this.apiName, this.label);
+
+  final String apiName;
+  final String label;
+
+  bool get owed => this == creditCard || this == loan || this == otherLoan;
+
+  static AccountKind parse(String value) => values.firstWhere((k) => k.apiName == value, orElse: () => otherAsset);
+}
+
+/// An account with today's balance: the last typed one, moved by expenses paid from it since.
+class Account {
+  const Account({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.balancePaise,
+    required this.typedPaise,
+    required this.typedOn,
+    required this.spentSincePaise,
+  });
+
+  factory Account.fromJson(Map<String, dynamic> json) => Account(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        kind: AccountKind.parse(json['kind'] as String),
+        balancePaise: (json['balancePaise'] as num).toInt(),
+        typedPaise: (json['typedPaise'] as num).toInt(),
+        typedOn: json['typedOn'] as String,
+        spentSincePaise: (json['spentSincePaise'] as num).toInt(),
+      );
+
+  final String id;
+  final String name;
+  final AccountKind kind;
+  final int balancePaise;
+  final int typedPaise;
+  final String typedOn;
+  final int spentSincePaise;
+}
+
+class NetWorth {
+  const NetWorth({
+    required this.netWorthPaise,
+    required this.assetsPaise,
+    required this.liabilitiesPaise,
+    required this.friendsOwePaise,
+    required this.accounts,
+    required this.history,
+  });
+
+  factory NetWorth.fromJson(Map<String, dynamic> json) => NetWorth(
+        netWorthPaise: (json['netWorthPaise'] as num).toInt(),
+        assetsPaise: (json['assetsPaise'] as num).toInt(),
+        liabilitiesPaise: (json['liabilitiesPaise'] as num).toInt(),
+        friendsOwePaise: (json['friendsOwePaise'] as num).toInt(),
+        accounts: [for (final a in json['accounts'] as List<dynamic>) Account.fromJson(a as Map<String, dynamic>)],
+        history: [
+          for (final h in json['history'] as List<dynamic>)
+            (month: (h as Map<String, dynamic>)['month'] as String, netWorthPaise: (h['netWorthPaise'] as num).toInt()),
+        ],
+      );
+
+  final int netWorthPaise;
+  final int assetsPaise;
+  final int liabilitiesPaise;
+  final int friendsOwePaise;
+  final List<Account> accounts;
+
+  /// Month ("2026-07") by month, each account as it stood at the month's end.
+  final List<({String month, int netWorthPaise})> history;
 }

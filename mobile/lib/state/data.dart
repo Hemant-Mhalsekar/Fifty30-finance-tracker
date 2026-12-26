@@ -57,6 +57,17 @@ final categoriesProvider = FutureProvider<List<Category>>((ref) async {
   }
 });
 
+/// Accounts and net worth (balances moved by expenses paid from them).
+final netWorthProvider = FutureProvider<NetWorth>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).netWorth();
+});
+
+final friendsProvider = FutureProvider<List<Friend>>((ref) {
+  ref.watch(userIdProvider);
+  return ref.watch(repositoryProvider).friends();
+});
+
 /// Saving goals with their plans.
 final goalsProvider = FutureProvider<GoalsOverview>((ref) {
   ref.watch(userIdProvider);
@@ -88,6 +99,8 @@ void refreshAll(WidgetRef ref) {
   ref.invalidate(cycleSummaryProvider);
   ref.invalidate(recurringProvider);
   ref.invalidate(recentExpensesProvider);
+  ref.invalidate(friendsProvider);
+  ref.invalidate(netWorthProvider);
 }
 
 final pendingProvider = NotifierProvider<PendingController, List<PendingExpense>>(PendingController.new);

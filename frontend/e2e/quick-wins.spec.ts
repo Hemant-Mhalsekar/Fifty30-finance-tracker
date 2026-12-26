@@ -10,12 +10,13 @@ test("the eye on Home's black card hides that card's amounts and nothing else", 
   await page.goto('/')
   // One eye in the whole app: on the black card.
   await expect(page.getByRole('button', { name: 'Hide amounts' })).toHaveCount(1)
-  const hero = page.getByRole('article', { name: /Pay cycle budget/ })
+  const hero = page.getByRole('article', { name: /Safe to spend today/ })
   await hero.getByRole('button', { name: 'Hide amounts' }).click()
   await expect(hero).not.toContainText(/₹\d/)
   await expect(hero.getByText('₹••••').first()).toBeVisible()
   // The rest of Home, and other pages, keep their amounts.
-  await expect(page.getByRole('article', { name: 'Needs' })).toContainText(/₹\d/)
+  await expect(page.getByRole('listitem', { name: 'Needs' })).toContainText(/₹\d/)
+  await expect(page.getByRole('article', { name: 'Pay cycle budget' })).toContainText(/₹\d/)
   await page.goto('/expenses')
   await expect(page.locator('main')).toContainText(/₹\d/)
   await expect(page.locator('main')).not.toContainText('₹••••')

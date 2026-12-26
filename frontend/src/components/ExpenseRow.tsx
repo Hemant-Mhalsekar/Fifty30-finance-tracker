@@ -25,7 +25,13 @@ export default function ExpenseRow({ expense, category, showDate = true, actions
   const when = [showDate ? dayLabel(expense.expenseDate).replace(/^(Today|Yesterday), .*/, '$1') : null, time]
     .filter(Boolean)
     .join(', ')
-  const meta = [when || null, showDate ? TYPE_LABELS[expense.type] + 's' : (category?.name ?? 'Archived category')]
+  const shared = expense.sharedPaise ?? 0
+  const meta = [
+    when || null,
+    showDate ? TYPE_LABELS[expense.type] + 's' : (category?.name ?? 'Archived category'),
+    // Split: the amount shown is your share.
+    shared > 0 ? `Your share of ${formatPaiseShort(expense.amountPaise + shared)}` : null,
+  ]
     .filter(Boolean)
     .join(' • ')
 

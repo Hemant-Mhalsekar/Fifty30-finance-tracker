@@ -102,7 +102,7 @@ test('log again: an expense logged twice becomes a one-tap chip, and Undo takes 
 
 test('phone dashboard: today first, the three buckets as rows, the charts behind More details', async ({ page }) => {
   await page.goto('/')
-  const today = page.getByRole('article', { name: 'You can spend today' })
+  const today = page.getByRole('article', { name: 'Safe to spend today' })
   await expect(today).toContainText(/₹[\d,]+/)
   await expect(today).toContainText('left for needs and wants')
   for (const name of ['Needs', 'Wants', 'Savings']) await expect(page.getByRole('listitem', { name, exact: true })).toBeVisible()

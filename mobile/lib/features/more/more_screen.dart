@@ -88,6 +88,27 @@ class MoreScreen extends ConsumerWidget {
                   onTap: () => context.push('/subscriptions'),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.account_balance_outlined),
+                  title: const Text('Net worth'),
+                  subtitle: Text('What you have minus what you owe', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/net-worth'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.group_outlined),
+                  title: const Text('Friends and splits'),
+                  subtitle: Text('Who owes you, and settling up', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/friends'),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.upload_file),
+                  title: const Text('Import a statement'),
+                  subtitle: Text('Add expenses from a bank or UPI CSV', style: TextStyle(color: p.muted)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/import'),
+                ),
+                ListTile(
                   leading: const Icon(Icons.category_outlined),
                   title: const Text('Categories'),
                   subtitle: Text('Add, rename, archive', style: TextStyle(color: p.muted)),

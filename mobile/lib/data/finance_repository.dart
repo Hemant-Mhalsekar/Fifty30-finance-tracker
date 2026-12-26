@@ -35,6 +35,79 @@ class FinanceRepository {
   Future<Expense> updateExpense(String id, NewExpense expense) async =>
       Expense.fromJson(await _api.put('/api/expenses/${Uri.encodeComponent(id)}', expense.toJson()) as Map<String, dynamic>);
 
+  /// CSV import: a guessed category for each statement line (null when none), and whether it's
+  /// already logged. Nothing is saved.
+  Future<List<ImportGuess>> previewImport(List<({String date, String description, int amountPaise})> lines) async {
+    final body = await _api.post('/api/expenses/import/preview', {
+      'rows': [
+        for (final l in lines) {'date': l.date, 'description': l.description, 'amountPaise': l.amountPaise},
+      ],
+    }) as Map<String, dynamic>;
+    return [for (final r in body['rows'] as List<dynamic>) ImportGuess.fromJson(r as Map<String, dynamic>)];
+  }
+
+  /// CSV import: saves the rows, all or nothing. Rows already logged are skipped.
+  Future<({int added, int skipped})> importExpenses(List<Map<String, dynamic>> rows) async {
+    final body = await _api.post('/api/expenses/import', {'rows': rows}) as Map<String, dynamic>;
+    return (added: (body['added'] as num).toInt(), skipped: (body['skipped'] as num).toInt());
+  }
+
+  /// The pay cycle containing [date] (default: the current one) as a one-page PDF.
+  Future<Uint8List> reportPdf({String? date}) =>
+      _api.getBytes('/api/cycles/report/pdf${date == null ? '' : '?date=${Uri.encodeComponent(date)}'}');
+
+  // ---- net worth ----
+
+  Future<NetWorth> netWorth() async =>
+      NetWorth.fromJson(await _api.get('/api/net-worth') as Map<String, dynamic>);
+
+  Future<void> saveAccount({String? id, required String name, required AccountKind kind, required int balancePaise}) async {
+    final body = {'name': name, 'kind': kind.apiName, 'balancePaise': balancePaise};
+    if (id == null) {
+      await _api.post('/api/accounts', body);
+    } else {
+      await _api.put('/api/accounts/${Uri.encodeComponent(id)}', body);
+    }
+  }
+
+  Future<void> deleteAccount(String id) async {
+    await _api.delete('/api/accounts/${Uri.encodeComponent(id)}');
+  }
+
+  // ---- friends and splits ----
+
+  Future<List<Friend>> friends() async => [
+        for (final f in await _api.get('/api/friends') as List<dynamic>) Friend.fromJson(f as Map<String, dynamic>),
+      ];
+
+  Future<Friend> addFriend(String name) async =>
+      Friend.fromJson(await _api.post('/api/friends', {'name': name}) as Map<String, dynamic>);
+
+  Future<void> deleteFriend(String id) async {
+    await _api.delete('/api/friends/${Uri.encodeComponent(id)}');
+  }
+
+  Future<List<FriendEntry>> friendHistory(String id) async {
+    final body = await _api.get('/api/friends/${Uri.encodeComponent(id)}/history') as Map<String, dynamic>;
+    return [for (final e in body['entries'] as List<dynamic>) FriendEntry.fromJson(e as Map<String, dynamic>)];
+  }
+
+  /// They paid you back: everything they owe when [amountPaise] is null.
+  Future<Friend> settleFriend(String id, {int? amountPaise}) async => Friend.fromJson(await _api.post(
+      '/api/friends/${Uri.encodeComponent(id)}/settle',
+      amountPaise == null ? <String, dynamic>{} : {'amountPaise': amountPaise}) as Map<String, dynamic>);
+
+  Future<ExpenseSplit> split(String expenseId) async =>
+      ExpenseSplit.fromJson(await _api.get('/api/expenses/${Uri.encodeComponent(expenseId)}/split') as Map<String, dynamic>);
+
+  /// The whole amount stays; your share becomes what the friends' shares leave. Empty un-splits it.
+  Future<Expense> setSplit(String expenseId, Map<String, int> shares) async => Expense.fromJson(await _api.put(
+      '/api/expenses/${Uri.encodeComponent(expenseId)}/split', {
+    'shares': [
+      for (final e in shares.entries) {'friendId': e.key, 'amountPaise': e.value},
+    ],
+  }) as Map<String, dynamic>);
+
   Future<void> deleteExpense(String id) async {
     await _api.delete('/api/expenses/${Uri.encodeComponent(id)}');
   }

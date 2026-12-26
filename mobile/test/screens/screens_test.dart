@@ -15,7 +15,9 @@ void main() {
     await pumpScreen(tester, server, const DashboardScreen());
 
     expect(find.textContaining('Asha'), findsWidgets);
-    expect(find.text('You can spend today'), findsOneWidget);
+    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('Say it'), findsOneWidget);
+    expect(find.text('Scan bill'), findsOneWidget);
     expect(find.text('Needs'), findsWidgets);
     await tester.scrollUntilVisible(find.text('Swiggy dinner'), 300);
     expect(find.text('Swiggy dinner'), findsOneWidget);

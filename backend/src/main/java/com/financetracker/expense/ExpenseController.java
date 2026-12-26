@@ -56,7 +56,10 @@ public class ExpenseController {
             UUID clientId,
 
             // Optional: UPI, CARD, CASH or BANK. PUT replaces it, so leaving it out clears it.
-            PaymentMethod paymentMethod) {
+            PaymentMethod paymentMethod,
+
+            // Optional: the account it came out of (net worth). PUT replaces it too.
+            UUID accountId) {
 
         public ExpenseRequest {
             if (description != null) {
@@ -89,7 +92,8 @@ public class ExpenseController {
                 request.expenseDate(),
                 request.type(),
                 request.clientId(),
-                request.paymentMethod());
+                request.paymentMethod(),
+                request.accountId());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -108,7 +112,8 @@ public class ExpenseController {
                 request.description(),
                 request.expenseDate(),
                 request.type(),
-                request.paymentMethod());
+                request.paymentMethod(),
+                request.accountId());
     }
 
     @Operation(summary = "Delete an expense")

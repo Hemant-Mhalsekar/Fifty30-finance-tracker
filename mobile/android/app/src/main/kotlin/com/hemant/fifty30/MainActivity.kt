@@ -26,6 +26,9 @@ class MainActivity : FlutterFragmentActivity() {
     private var channel: MethodChannel? = null
     private var initial: Map<String, String>? = null
 
+    // CSV import: the answer waiting for the system file picker to come back.
+    private var pendingCsv: MethodChannel.Result? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         initial = read(intent)
@@ -48,6 +51,8 @@ class MainActivity : FlutterFragmentActivity() {
                         )
                         result.success(null)
                     }
+                    // CSV import: Android's own file picker; the file's text comes back (null if none picked).
+                    "pickCsv" -> pickCsv(result)
                     "openListenerSettings" -> {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         result.success(null)
@@ -63,6 +68,55 @@ class MainActivity : FlutterFragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         read(intent)?.let { channel?.invokeMethod("incoming", it) }
+    }
+
+    private fun pickCsv(result: MethodChannel.Result) {
+        pendingCsv?.success(null)
+        pendingCsv = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv",
+                    "application/vnd.ms-excel", "application/octet-stream"),
+            )
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, PICK_CSV)
+        } catch (e: Exception) {
+            pendingCsv = null
+            result.error("unavailable", "No file picker on this phone", null)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_CSV) return
+        val result = pendingCsv ?: return
+        pendingCsv = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        try {
+            // A statement is small; anything bigger is refused rather than read into memory.
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = input.readBytes()
+                if (buffer.size > MAX_CSV_BYTES) null else buffer
+            }
+            if (bytes == null) {
+                result.error("too_big", "That file is too big for a statement", null)
+            } else {
+                result.success(String(bytes, Charsets.UTF_8))
+            }
+        } catch (e: Exception) {
+            result.error("unreadable", "Couldn't read that file", null)
+        }
     }
 
     private fun listenerEnabled(): Boolean {
@@ -128,6 +182,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val MAX_SIDE = 1600
+        private const val PICK_CSV = 4101
+        private const val MAX_CSV_BYTES = 2 * 1024 * 1024
         private const val CHANNEL = "fifty30/incoming"
         const val VOICE_LINK = "fifty30://smart-add/voice"
         const val ADD_PAYMENT = "com.hemant.fifty30.ADD_PAYMENT"

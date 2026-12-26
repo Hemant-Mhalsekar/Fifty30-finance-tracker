@@ -33,7 +33,8 @@ public class AccountService {
     // The account itself, the name, sessions, devices and notification settings stay.
     private static final String[] RESET_TABLES = {
         "expenses", "recurring_expenses", "categories", "cycles", "notification_log", "cycle_summaries",
-        "recurring_suggestion_dismissals", "saving_goals",
+        "recurring_suggestion_dismissals", "saving_goals", "friend_payments", "friends", "account_balances",
+        "accounts",
     };
 
     private final UserRepository users;

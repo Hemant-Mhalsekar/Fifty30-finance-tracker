@@ -32,6 +32,7 @@ class SmartAddPanel extends ConsumerStatefulWidget {
     super.key,
     this.text,
     this.voice = false,
+    this.scan = false,
     this.imagePath,
     required this.onFinished,
     this.onClose,
@@ -39,6 +40,9 @@ class SmartAddPanel extends ConsumerStatefulWidget {
 
   final String? text;
   final bool voice;
+
+  /// Home's "Scan bill": asks for a photo (camera or gallery) as soon as the panel opens.
+  final bool scan;
 
   /// A shared screenshot or photo (a JPEG file), read as soon as the panel opens.
   final String? imagePath;
@@ -116,6 +120,8 @@ class _SmartAddPanelState extends ConsumerState<SmartAddPanel> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _read());
     } else if (widget.voice) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _startListening());
+    } else if (widget.scan) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _readPhoto());
     } else if (widget.imagePath case final path?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _readImage(() => File(path).readAsBytes()));
     }

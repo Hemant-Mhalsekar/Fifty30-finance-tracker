@@ -171,6 +171,7 @@ class _AddExpenseBodyState extends ConsumerState<AddExpenseBody> {
                             categories: orderByRecentUse(all, recent),
                             submitLabel: 'Save expense',
                             resetAfterSubmit: true,
+                            accounts: ref.watch(netWorthProvider).value?.accounts ?? const [],
                             onSubmit: _save,
                             // Paste a bank/UPI message, or type or say a quick line.
                             sideAction: OutlinedButton.icon(

@@ -7,7 +7,7 @@ test.beforeEach(async ({ request }) => {
 
 test('a new page opens at the top, with its entry animation', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('You can spend today')).toBeVisible()
+  await expect(page.getByText('Safe to spend today')).toBeVisible()
   await page.evaluate(() => window.scrollTo(0, 600))
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
 

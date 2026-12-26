@@ -35,6 +35,9 @@ public interface ExpenseRepository extends Repository<Expense, UUID> {
 
     boolean existsByUserIdAndExpenseDateBetween(UUID userId, LocalDate from, LocalDate to);
 
+    // CSV import: what is already logged in the file's dates, to skip rows imported before.
+    List<Expense> findByUserIdAndExpenseDateBetween(UUID userId, LocalDate from, LocalDate to);
+
     // Smart add: the category last used for the same description.
     Optional<Expense> findFirstByUserIdAndDescriptionIgnoreCaseOrderByExpenseDateDescCreatedAtDesc(UUID userId,
             String description);

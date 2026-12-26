@@ -15,7 +15,8 @@ import {
 import AskFifty30 from '../components/AskFifty30'
 import ExpenseForm from '../components/ExpenseForm'
 import ExpenseRow from '../components/ExpenseRow'
-import { CalendarIcon, DownloadIcon, PencilIcon, ReceiptIcon, SearchIcon, TrashIcon } from '../components/icons'
+import SplitEditor from '../components/SplitEditor'
+import { CalendarIcon, DownloadIcon, PencilIcon, ReceiptIcon, SearchIcon, TrashIcon, UsersIcon } from '../components/icons'
 import { formatRange, todayIst } from '../dates'
 import { dayLabel } from '../display'
 import { formatPaiseShort } from '../money'
@@ -72,6 +73,9 @@ export default function Expenses() {
   const [error, setError] = useState<string | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
+  // The expense whose split is open, and what saving it said.
+  const [splitting, setSplitting] = useState<Expense | null>(null)
+  const [splitNote, setSplitNote] = useState<string | null>(null)
   // Deleted but still undoable for 5 seconds: hidden from the list, then really deleted.
   const [pendingDelete, setPendingDelete] = useState<Expense | null>(null)
   const pendingRef = useRef<Expense | null>(null)
@@ -340,6 +344,9 @@ export default function Expenses() {
           </p>
         </div>
         <div className="actions">
+          <Link to="/import" className="button outline">
+            Import CSV
+          </Link>
           <button
             type="button"
             className="outline"
@@ -518,6 +525,14 @@ export default function Expenses() {
                             <button
                               type="button"
                               className="icon-plain"
+                              aria-label={`Split ${expense.description}`}
+                              onClick={() => setSplitting(expense)}
+                            >
+                              <UsersIcon size={18} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-plain"
                               aria-label={`Delete ${expense.description}`}
                               onClick={() => handleDelete(expense)}
                             >
@@ -533,6 +548,25 @@ export default function Expenses() {
             </section>
           ))
         ))}
+
+      <Sheet open={splitting !== null} title="Split with friends" onClose={() => setSplitting(null)}>
+        {splitting && (
+          <SplitEditor
+            key={splitting.id}
+            expense={splitting}
+            onSaved={(message) => {
+              setSplitting(null)
+              setSplitNote(message)
+              setReloadCount((n) => n + 1)
+            }}
+          />
+        )}
+      </Sheet>
+      {splitNote && (
+        <p className="notice" role="status">
+          {splitNote} <Link to="/friends">Friends</Link>
+        </p>
+      )}
 
       {pendingDelete && (
         <div className="undo-bar" role="status">

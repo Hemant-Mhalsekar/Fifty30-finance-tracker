@@ -724,6 +724,140 @@ export type Expense = {
   createdAt: string | null
   // UPI, card, cash or bank transfer; absent when not given.
   paymentMethod?: PaymentMethod | null
+  // Friends' part of a split expense (0 or absent when not split); amountPaise is your share.
+  sharedPaise?: number
+  // The account it came out of (net worth); absent when not given.
+  accountId?: string | null
+}
+
+// ---- net worth ----
+
+export type AccountKind =
+  | 'BANK'
+  | 'CASH'
+  | 'WALLET'
+  | 'INVESTMENT'
+  | 'GOLD'
+  | 'PROPERTY'
+  | 'OTHER_ASSET'
+  | 'CREDIT_CARD'
+  | 'LOAN'
+  | 'OTHER_LOAN'
+
+export type Account = {
+  id: string
+  name: string
+  kind: AccountKind
+  // A card or a loan: money you owe.
+  liability: boolean
+  // Today's: the last typed balance moved by expenses paid from it since.
+  balancePaise: number
+  typedPaise: number
+  typedOn: string
+  spentSincePaise: number
+}
+
+export type NetWorth = {
+  netWorthPaise: number
+  assetsPaise: number
+  liabilitiesPaise: number
+  friendsOwePaise: number
+  accounts: Account[]
+  history: { month: string; netWorthPaise: number }[]
+}
+
+export type AccountInput = { name: string; kind: AccountKind; balancePaise: number }
+
+export function getNetWorth(): Promise<NetWorth> {
+  return requestJson<NetWorth>('/api/net-worth')
+}
+
+export function createAccount(input: AccountInput): Promise<Account> {
+  return sendJson<Account>('/api/accounts', 'POST', input)
+}
+
+/** A balance different from today's is saved as a new one. */
+export function updateAccount(id: string, input: AccountInput): Promise<Account> {
+  return sendJson<Account>(`/api/accounts/${encodeURIComponent(id)}`, 'PUT', input)
+}
+
+export function deleteAccount(id: string): Promise<void> {
+  return requestJson<void>(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+// ---- friends and splits ----
+
+export type Friend = { id: string; name: string; owedPaise: number }
+export type FriendEntry = {
+  kind: 'SHARE' | 'PAID'
+  date: string
+  description: string | null
+  amountPaise: number
+  expenseId: string | null
+}
+export type ExpenseSplit = {
+  expenseId: string
+  totalPaise: number
+  yourPaise: number
+  shares: { friendId: string; name: string; amountPaise: number }[]
+}
+
+export function listFriends(): Promise<Friend[]> {
+  return requestJson<Friend[]>('/api/friends')
+}
+
+export function addFriend(name: string): Promise<Friend> {
+  return sendJson<Friend>('/api/friends', 'POST', { name })
+}
+
+export function deleteFriend(id: string): Promise<void> {
+  return requestJson<void>(`/api/friends/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function friendHistory(id: string): Promise<{ friend: Friend; entries: FriendEntry[] }> {
+  return requestJson(`/api/friends/${encodeURIComponent(id)}/history`)
+}
+
+/** They paid you back: everything they owe when no amount is given. */
+export function settleFriend(id: string, amountPaise?: number): Promise<Friend> {
+  return sendJson<Friend>(`/api/friends/${encodeURIComponent(id)}/settle`, 'POST', amountPaise ? { amountPaise } : {})
+}
+
+export function getSplit(expenseId: string): Promise<ExpenseSplit> {
+  return requestJson<ExpenseSplit>(`/api/expenses/${encodeURIComponent(expenseId)}/split`)
+}
+
+/** The whole amount stays; your share becomes what the friends' shares leave. No shares un-splits it. */
+export function setSplit(expenseId: string, shares: { friendId: string; amountPaise: number }[]): Promise<Expense> {
+  return sendJson<Expense>(`/api/expenses/${encodeURIComponent(expenseId)}/split`, 'PUT', { shares })
+}
+
+export type ImportGuess = {
+  date: string
+  description: string
+  amountPaise: number
+  categoryId: string | null
+  type: BudgetType | null
+  duplicate: boolean
+}
+
+export type ImportRow = {
+  date: string
+  description: string
+  amountPaise: number
+  categoryId: string
+  // Only for categories without a type (Other).
+  type?: BudgetType
+}
+
+/** CSV import: a guessed category for each statement line, and which are already logged. Nothing is saved. */
+export function previewImport(rows: { date: string; description: string; amountPaise: number }[]): Promise<ImportGuess[]> {
+  return sendJson<{ rows: ImportGuess[] }>('/api/expenses/import/preview', 'POST', { rows }).then((r) => r.rows)
+}
+
+/** CSV import: saves the rows (all or nothing); rows already logged are skipped. */
+export function importExpenses(rows: ImportRow[]): Promise<{ added: number; skipped: number }> {
+  return sendJson<{ added: number; skipped: number }>('/api/expenses/import', 'POST', { rows })
 }
 
 export type NewExpense = {
@@ -737,6 +871,8 @@ export type NewExpense = {
   clientId?: string
   // How it was paid; optional. Editing replaces it, so leaving it out clears it.
   paymentMethod?: PaymentMethod | null
+  // The account it came out of (net worth); optional, and editing replaces it too.
+  accountId?: string | null
 }
 
 export type PaymentMethod = 'UPI' | 'CARD' | 'CASH' | 'BANK'
@@ -839,6 +975,22 @@ export async function exportExpensesCsv(
   }
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'fifty30-expenses.csv'
+  return { filename, blob: await response.blob() }
+}
+
+/** The pay cycle containing date (default: the current one) as a one-page PDF. */
+export async function downloadReportPdf(date?: string): Promise<{ filename: string; blob: Blob }> {
+  let response: Response
+  try {
+    response = await apiFetch(`/api/cycles/report/pdf${date ? `?date=${encodeURIComponent(date)}` : ''}`)
+  } catch {
+    throw new ApiError(0, 'Could not reach the server')
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, errorMessage(response.status, await response.json().catch(() => null)))
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'fifty30-report.pdf'
   return { filename, blob: await response.blob() }
 }
 

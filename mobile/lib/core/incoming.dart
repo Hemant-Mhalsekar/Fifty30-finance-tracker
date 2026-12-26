@@ -96,6 +96,16 @@ class IncomingIntents {
     }
   }
 
+  /// CSV import: Android's file picker. The file's text, or null when nothing was picked.
+  /// Throws a [PlatformException] with a message when the file can't be read.
+  Future<String?> pickCsv() async {
+    try {
+      return await _channel.invokeMethod<String>('pickCsv');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// Opens Android's Notification access page, where Fifty30 is turned on.
   Future<void> openListenerSettings() async {
     try {
