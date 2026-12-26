@@ -2,14 +2,15 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { confirmRecurring, skipRecurring, type Category, type RecurringExpense } from '../api'
 import { shortDate, typeClass } from '../display'
-import { todayIst } from '../dates'
+import { addDays, todayIst } from '../dates'
 import { TYPE_LABELS } from '../labels'
 import { formatPaiseShort } from '../money'
 import { CategoryIcon } from './icons'
 import { periodWord } from '../recurring'
 
-// Due ones first, then the next few coming up.
+// Due ones first, then the rest of the coming week.
 const SHOWN = 4
+const WEEK_DAYS = 7
 
 type Props = {
   items: RecurringExpense[]
@@ -23,21 +24,29 @@ type Props = {
  * Recurring page lets you change the amount first); upcoming ones are listed for information.
  */
 export default function UpcomingRecurring({ items, categories, onUpdated, onExpenseAdded }: Props) {
-  const active = items
+  const weekEnd = addDays(todayIst(), WEEK_DAYS - 1)
+  const running = items
     .filter((r) => !r.paused)
     .sort((a, b) => Number(b.due) - Number(a.due) || a.nextDueDate.localeCompare(b.nextDueDate))
-    .slice(0, SHOWN)
+  const active = running.filter((r) => r.due || r.nextDueDate <= weekEnd).slice(0, SHOWN)
+  // Nothing this week: name the next one, so the card still says something useful.
+  const next = active.length === 0 ? running[0] : undefined
 
   return (
     <article className="card" aria-labelledby="upcoming-title">
       <div className="card-head">
         <div>
-          <h2 id="upcoming-title">Upcoming recurring payments</h2>
-          <p>Confirm or skip each due payment</p>
+          <h2 id="upcoming-title">Due this week</h2>
+          <p>Bills and payments that repeat. Add or skip each one when it's due</p>
         </div>
-        <Link to="/recurring">Manage</Link>
+        <Link to="/recurring">All bills</Link>
       </div>
-      {active.length === 0 ? (
+      {next ? (
+        <p className="empty">
+          Nothing due this week. Next: {next.description}, {shortDate(next.nextDueDate)} ·{' '}
+          {formatPaiseShort(next.amountPaise)}
+        </p>
+      ) : active.length === 0 ? (
         <p className="empty">
           Rent, SIPs and subscriptions can remind you when they are due. <Link to="/recurring">Set one up</Link>
         </p>
@@ -106,7 +115,7 @@ function UpcomingRow({
           <button
             type="button"
             disabled={busy}
-            aria-label={`Confirm ${item.description}`}
+            aria-label={`Add ${item.description}`}
             onClick={() =>
               run(async () => {
                 const { recurring } = await confirmRecurring(item.id, item.nextDueDate, item.amountPaise)
@@ -115,7 +124,7 @@ function UpcomingRow({
               })
             }
           >
-            Confirm
+            Add
           </button>
           <button
             type="button"

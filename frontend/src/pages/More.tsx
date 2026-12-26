@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import type { Me } from '../api'
-import { GearIcon, LogoutIcon, PiggyIcon, RepeatIcon, TagIcon, WalletIcon } from '../components/icons'
+import { GearIcon, LogoutIcon, PiggyIcon, ReceiptIcon, RepeatIcon, TagIcon, UsersIcon, WalletIcon } from '../components/icons'
 import { initial } from '../display'
 
 type Props = {
@@ -57,6 +57,30 @@ export default function More({ me, onLogout, loggingOut }: Props) {
                 <RepeatIcon />
               </span>
               Subscriptions
+            </Link>
+          </li>
+          <li>
+            <Link to="/net-worth">
+              <span className="badge-icon">
+                <WalletIcon />
+              </span>
+              Net worth
+            </Link>
+          </li>
+          <li>
+            <Link to="/friends">
+              <span className="badge-icon">
+                <UsersIcon />
+              </span>
+              Friends and splits
+            </Link>
+          </li>
+          <li>
+            <Link to="/import">
+              <span className="badge-icon">
+                <ReceiptIcon />
+              </span>
+              Import a statement
             </Link>
           </li>
           <li>

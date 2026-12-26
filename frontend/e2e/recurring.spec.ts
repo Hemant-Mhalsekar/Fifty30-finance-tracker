@@ -37,13 +37,13 @@ test('recurring: due today shows on the dashboard and Confirm logs the expense o
   await expect(page.getByRole('status')).toContainText('SIP added. It is due today')
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' }).click()
-  const upcoming = page.getByRole('article', { name: 'Upcoming recurring payments' })
+  const upcoming = page.getByRole('article', { name: 'Due this week' })
   await expect(upcoming).toContainText('SIP')
   await expect(upcoming).toContainText('Due today')
 
-  await upcoming.getByRole('button', { name: 'Confirm SIP' }).click()
+  await upcoming.getByRole('button', { name: 'Add SIP' }).click()
   // Next month is not due yet, so it stays listed without the buttons.
-  await expect(upcoming.getByRole('button', { name: 'Confirm SIP' })).toBeHidden()
+  await expect(upcoming.getByRole('button', { name: 'Add SIP' })).toBeHidden()
   await expect(upcoming).toContainText('SIP')
   await expect(upcoming).not.toContainText('Due today')
 

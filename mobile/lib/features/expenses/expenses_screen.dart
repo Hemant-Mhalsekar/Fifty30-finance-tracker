@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/dates.dart';
@@ -18,6 +19,7 @@ import '../../widgets/ask_sheet.dart';
 import '../../widgets/expense_form.dart';
 import '../../widgets/expense_row.dart';
 import '../add/add_expense_screen.dart';
+import '../friends/split_sheet.dart';
 
 /// Expenses, newest first, 20 at a time, grouped by day with each day's total. Search by
 /// description, filter by type, dates and category; it opens on this pay cycle, like the website.
@@ -153,6 +155,13 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
     );
     if (result == _EditSheet.deleted) {
       _deleteWithUndo(expense);
+    } else if (result == _EditSheet.split) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      final note = await showSplitSheet(context, expense);
+      if (note == null) return;
+      messenger.showSnackBar(SnackBar(content: Text(note)));
+      await _load(reset: true);
     } else if (result == true) {
       refreshAll(ref);
       await _load(reset: true);
@@ -256,6 +265,11 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             onPressed: _openAsk,
             icon: const Icon(Icons.auto_awesome, size: 18),
             label: const Text('Ask'),
+          ),
+          IconButton(
+            tooltip: 'Import a statement (CSV)',
+            onPressed: () => context.push('/import'),
+            icon: const Icon(Icons.upload_file),
           ),
           IconButton(
             tooltip: 'Export as CSV',
@@ -549,6 +563,9 @@ class _EditSheet extends ConsumerStatefulWidget {
   /// Popped when "Delete" is tapped: the list deletes it, with Undo.
   static const deleted = 'deleted';
 
+  /// Popped when "Split with friends" is tapped: the list opens the split.
+  static const split = 'split';
+
   final Expense expense;
   final List<Category> categories;
 
@@ -574,6 +591,7 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
             ExpenseForm(
               initial: widget.expense,
               categories: usable,
+              accounts: ref.watch(netWorthProvider).value?.accounts ?? const [],
               submitLabel: 'Save changes',
               onSubmit: (expense, category) async {
                 await ref.read(repositoryProvider).updateExpense(widget.expense.id, expense);
@@ -582,6 +600,11 @@ class _EditSheetState extends ConsumerState<_EditSheet> {
               },
             ),
             const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).pop(_EditSheet.split),
+              icon: const Icon(Icons.group_outlined),
+              label: Text(widget.expense.sharedPaise > 0 ? 'Change the split' : 'Split with friends'),
+            ),
             // No "are you sure": the list shows Undo for 5 seconds instead.
             TextButton.icon(
               onPressed: () => Navigator.of(context).pop(_EditSheet.deleted),

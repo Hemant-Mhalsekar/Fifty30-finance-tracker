@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -39,17 +40,31 @@ public class ExpenseService {
     private final CategoryRepository categoryRepository;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final AccountCheck accounts;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
             CategoryRepository categoryRepository,
             Clock clock,
             ApplicationEventPublisher events) {
+        this(expenseRepository, categoryRepository, clock, events, (userId, accountId) -> false);
+    }
+
+    @Autowired
+    public ExpenseService(
+            ExpenseRepository expenseRepository,
+            CategoryRepository categoryRepository,
+            Clock clock,
+            ApplicationEventPublisher events,
+            AccountCheck accounts) {
         this.expenseRepository = expenseRepository;
         this.categoryRepository = categoryRepository;
         this.clock = clock;
         this.events = events;
+        this.accounts = accounts;
     }
+
+    public static final String ACCOUNT_NOT_FOUND = "Account not found";
 
     @Transactional
     public ExpenseView create(
@@ -75,6 +90,21 @@ public class ExpenseService {
             BudgetType type,
             UUID clientId,
             PaymentMethod paymentMethod) {
+        return create(userId, amountPaise, categoryId, description, expenseDate, type, clientId, paymentMethod, null);
+    }
+
+    /** accountId: the account it came out of (net worth), or null. */
+    @Transactional
+    public ExpenseView create(
+            UUID userId,
+            Long amountPaise,
+            UUID categoryId,
+            String description,
+            LocalDate expenseDate,
+            BudgetType type,
+            UUID clientId,
+            PaymentMethod paymentMethod,
+            UUID accountId) {
         if (clientId != null) {
             Optional<Expense> existing = expenseRepository.findByUserIdAndClientId(userId, clientId);
             if (existing.isPresent()) {
@@ -104,6 +134,7 @@ public class ExpenseService {
                 validated.description());
         expense.setClientId(clientId);
         expense.setPaymentMethod(paymentMethod);
+        expense.setAccountId(checkAccount(userId, accountId));
         ExpenseView saved = ExpenseView.from(expenseRepository.saveAndFlush(expense));
         // Heard only after the transaction commits (budget alerts); a rollback sends nothing.
         events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate(),
@@ -133,6 +164,21 @@ public class ExpenseService {
             LocalDate expenseDate,
             BudgetType type,
             PaymentMethod paymentMethod) {
+        return update(userId, id, amountPaise, categoryId, description, expenseDate, type, paymentMethod, null);
+    }
+
+    /** A full replace: leaving accountId out clears it, like paymentMethod. */
+    @Transactional
+    public ExpenseView update(
+            UUID userId,
+            UUID id,
+            Long amountPaise,
+            UUID categoryId,
+            String description,
+            LocalDate expenseDate,
+            BudgetType type,
+            PaymentMethod paymentMethod,
+            UUID accountId) {
         ValidatedFields validated = validateFields(amountPaise, categoryId, description, expenseDate);
 
         Expense expense = expenseRepository.findByIdAndUserId(id, userId)
@@ -164,6 +210,7 @@ public class ExpenseService {
         expense.setExpenseDate(validated.expenseDate());
         expense.setDescription(validated.description());
         expense.setPaymentMethod(paymentMethod);
+        expense.setAccountId(checkAccount(userId, accountId));
 
         Expense saved = expenseRepository.saveAndFlush(expense);
         return ExpenseView.from(saved);
@@ -281,6 +328,13 @@ public class ExpenseService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Type is required for this category");
         }
         return requestedType;
+    }
+
+    private UUID checkAccount(UUID userId, UUID accountId) {
+        if (accountId != null && !accounts.owns(userId, accountId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ACCOUNT_NOT_FOUND);
+        }
+        return accountId;
     }
 
     private static ResponseStatusException categoryNotFound() {

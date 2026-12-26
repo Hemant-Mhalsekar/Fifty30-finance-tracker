@@ -193,6 +193,8 @@ test('phones and tablets get the floating tab bar with More; wide screens get th
     'Budgets',
     'Goals',
     'Recurring',
+    'Friends',
+    'Net worth',
     'Reports',
     'Categories',
     'Settings',
@@ -274,13 +276,14 @@ test('appearance: a Light or Dark choice overrides the device and survives a rel
 test('wide screens use columns instead of one narrow column', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
-  await expect(page.getByRole('article', { name: 'Savings' })).toBeVisible()
+  const safe = page.getByRole('article', { name: 'Safe to spend today' })
+  await expect(safe).toBeVisible()
   await settled(page)
-  // Needs, wants and savings side by side.
-  const needs = (await page.getByRole('article', { name: 'Needs' }).boundingBox())!
-  const savings = (await page.getByRole('article', { name: 'Savings' }).boundingBox())!
-  expect(savings.y).toBeCloseTo(needs.y, 0)
-  expect(savings.x).toBeGreaterThan(needs.x + needs.width)
+  // Home: the black card on the left, the plan in a column beside it, both at the top.
+  const left = (await safe.boundingBox())!
+  const plan = (await page.getByRole('article', { name: /plan$/ }).boundingBox())!
+  expect(plan.y).toBeCloseTo(left.y, 0)
+  expect(plan.x).toBeGreaterThan(left.x + left.width)
 
   await page.goto('/categories')
   await expect(page.locator('.category-grid > .card').nth(1)).toBeVisible()

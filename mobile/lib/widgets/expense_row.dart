@@ -32,7 +32,8 @@ class ExpenseRow extends StatelessWidget {
     final style = typeStyle(context, expense.type);
     final large = largeText(context);
     final amount = Text(formatPaise(expense.amountPaise), style: const TextStyle(fontWeight: FontWeight.w700));
-    final subtitle = showDate ? '$categoryName · ${formatDate(expense.expenseDate)}' : categoryName;
+    final split = expense.sharedPaise > 0 ? ' · your share of ${formatPaiseShort(expense.amountPaise + expense.sharedPaise)}' : '';
+    final subtitle = '${showDate ? '$categoryName · ${formatDate(expense.expenseDate)}' : categoryName}$split';
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),

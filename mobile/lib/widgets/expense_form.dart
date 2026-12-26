@@ -23,6 +23,7 @@ class ExpenseForm extends StatefulWidget {
     this.initial,
     this.resetAfterSubmit = false,
     this.sideAction,
+    this.accounts = const [],
   });
 
   final List<Category> categories;
@@ -38,6 +39,9 @@ class ExpenseForm extends StatefulWidget {
   /// A second button beside Save (Add expense puts Smart add there).
   final Widget? sideAction;
 
+  /// Net worth accounts it can be paid from ("Paid from"); hidden when there are none.
+  final List<Account> accounts;
+
   @override
   State<ExpenseForm> createState() => _ExpenseFormState();
 }
@@ -50,6 +54,8 @@ class _ExpenseFormState extends State<ExpenseForm> {
   BudgetType? _type;
   // Optional; kept after saving in add mode, since people mostly pay the same way.
   PaymentMethod? _method;
+  // Net worth: the account it came out of; kept after saving, like the payment method.
+  String? _accountId;
   bool _busy = false;
   String? _error;
   String? _status;
@@ -64,6 +70,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
     _categoryId = e?.categoryId;
     _type = e?.type;
     _method = e?.paymentMethod;
+    _accountId = e?.accountId;
   }
 
   @override
@@ -133,6 +140,7 @@ class _ExpenseFormState extends State<ExpenseForm> {
       expenseDate: _date,
       type: category.type == null ? _type : null,
       paymentMethod: _method,
+      accountId: widget.accounts.any((a) => a.id == _accountId) ? _accountId : null,
     );
     try {
       final status = await widget.onSubmit(expense, category);
@@ -236,6 +244,26 @@ class _ExpenseFormState extends State<ExpenseForm> {
               ),
           ],
         ),
+        if (widget.accounts.any((a) => !a.kind.owed || a.kind == AccountKind.creditCard)) ...[
+          const SizedBox(height: 12),
+          Text('Paid from (optional)', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              // Loans aren't paid from; cards and everything you have are.
+              for (final a in widget.accounts)
+                if (!a.kind.owed || a.kind == AccountKind.creditCard)
+                  ChoiceChip(
+                    label: Text(a.name),
+                    selected: _accountId == a.id,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _accountId = _accountId == a.id ? null : a.id),
+                  ),
+            ],
+          ),
+        ],
         if (_error != null) ...[const SizedBox(height: 12), ErrorText(_error!)],
         if (_status != null) ...[
           const SizedBox(height: 12),

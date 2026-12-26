@@ -16,6 +16,9 @@ import 'features/settings/settings_screen.dart';
 import 'features/add/add_expense_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/expenses/expenses_screen.dart';
+import 'features/expenses/import_screen.dart';
+import 'features/friends/friends_screen.dart';
+import 'features/networth/net_worth_screen.dart';
 import 'features/goals/goals_screen.dart';
 import 'features/more/more_screen.dart';
 import 'features/shell/app_shell.dart';
@@ -98,6 +101,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/add', builder: (context, state) => const AddExpenseScreen()),
       GoRoute(path: '/recurring', builder: (context, state) => const RecurringScreen()),
       GoRoute(path: '/subscriptions', builder: (context, state) => const SubscriptionsScreen()),
+      GoRoute(path: '/import', builder: (context, state) => const ImportScreen()),
+      GoRoute(path: '/friends', builder: (context, state) => const FriendsScreen()),
+      GoRoute(path: '/net-worth', builder: (context, state) => const NetWorthScreen()),
       GoRoute(path: '/categories', builder: (context, state) => const CategoriesScreen()),
       GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
       GoRoute(path: '/budgets', builder: (context, state) => const BudgetsScreen()),
@@ -110,6 +116,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return SmartAddScreen(
             text: incoming?.text,
             voice: incoming?.voice ?? state.uri.queryParameters['voice'] == '1',
+            scan: state.uri.queryParameters['scan'] == '1',
             imagePath: incoming?.imagePath,
           );
         },

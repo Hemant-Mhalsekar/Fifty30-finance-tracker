@@ -15,7 +15,7 @@ import {
   type RecurringExpense,
 } from '../api'
 import CycleSpendChart from '../components/CycleSpendChart'
-import HideAmountsButton from '../components/HideAmountsButton'
+import { PlanCard, ReportsLink, SafeToSpendCard, TopGoalCard } from '../components/HomeCards'
 import NoSpendStreakCard from '../components/NoSpendStreakCard'
 import { setPrefs, usePrefs } from '../devicePrefs'
 import CycleSummaryCard from '../components/CycleSummaryCard'
@@ -29,7 +29,7 @@ import { AlertIcon, BagIcon, ChevronLeftIcon, ChevronRightIcon, HomeIcon, PiggyI
 import { alertText, budgetAlerts, categoryAlertText, categoryAlerts } from '../budgetAlerts'
 import { addDays, formatRange, todayIst } from '../dates'
 import { donutSlices, firstName, greeting, initial, paceStatus, percentOf } from '../display'
-import { formatPaise, formatPaiseCompact, formatPaiseShort, HIDDEN_AMOUNT } from '../money'
+import { formatPaise, formatPaiseCompact, formatPaiseShort } from '../money'
 import { incomeOf } from '../splits'
 import PageSkeleton from '../components/PageSkeleton'
 import { useIsPhone } from '../useIsPhone'
@@ -205,25 +205,68 @@ export default function Dashboard({ me }: { me: Me }) {
       {/* The first week of a new cycle: how the last one went. */}
       {isCurrent && report.days.elapsed <= SUMMARY_DAYS && <CycleSummaryCard />}
 
-      {isPhone ? (
-        <>
-          {isCurrent ? <TodayCard report={report} /> : <LeftToSpend report={report} isCurrent={false} />}
-          <BucketRows report={report} isCurrent={isCurrent} />
-          {/* Below the budget on a phone, so what can be spent stays on the first screen. */}
-          {isCurrent && <FirstTips recentCount={recent?.length ?? null} />}
-          {isCurrent && <NoSpendStreakCard reloadKey={reloads} />}
-          {isCurrent && recurring && (
-            <UpcomingRecurring
-              items={recurring}
-              categories={categories ?? []}
-              onUpdated={(updated) =>
-                setRecurring((all) => all?.map((r) => (r.id === updated.id ? updated : r)) ?? null)
-              }
-              onExpenseAdded={() => setReloads((n) => n + 1)}
-            />
+      {isCurrent ? (
+        // The redesign: what can be spent today first, then bills due, the plan, recent and the rest.
+        <div className="home-grid">
+          <div className="home-main">
+            <SafeToSpendCard report={report} />
+            {isPhone && <PlanCard report={report} isCurrent />}
+            {/* Below the budget on a phone, so what can be spent stays on the first screen. */}
+            {isPhone && <FirstTips recentCount={recent?.length ?? null} />}
+            {recurring && (
+              <UpcomingRecurring
+                items={recurring}
+                categories={categories ?? []}
+                onUpdated={(updated) =>
+                  setRecurring((all) => all?.map((r) => (r.id === updated.id ? updated : r)) ?? null)
+                }
+                onExpenseAdded={() => setReloads((n) => n + 1)}
+              />
+            )}
+            {isPhone && (
+              <div className="home-pair">
+                <NoSpendStreakCard reloadKey={reloads} />
+                <TopGoalCard reloadKey={reloads} />
+              </div>
+            )}
+            <RecentCard items={recent} categories={categories} />
+            {!isPhone && <CycleSpendChart report={report} isCurrent />}
+          </div>
+          {!isPhone && (
+            <aside className="home-side" aria-label="Plan and goals">
+              <PlanCard report={report} isCurrent />
+              <NoSpendStreakCard reloadKey={reloads} />
+              <TopGoalCard reloadKey={reloads} />
+              <BudgetHero report={report} isCurrent />
+              <CategoryCard report={report} isCurrent />
+            </aside>
           )}
+          {isPhone && (
+            <>
+              <ReportsLink report={report} />
+              {/* The rest is one tap away, so the first screen answers "how am I doing today?". */}
+              <details className="more-details">
+                <summary className="card">
+                  <span className="more-text">
+                    <span>More details</span>
+                    <small>Income, spending by category and the trend</small>
+                  </span>
+                  <span className="more-toggle" aria-hidden="true" />
+                </summary>
+                <div className="more-details-body">
+                  <BudgetHero report={report} isCurrent />
+                  <CategoryCard report={report} isCurrent />
+                  <CycleSpendChart report={report} isCurrent />
+                </div>
+              </details>
+            </>
+          )}
+        </div>
+      ) : isPhone ? (
+        <>
+          <LeftToSpend report={report} isCurrent={false} />
+          <BucketRows report={report} isCurrent={false} />
           <RecentCard items={recent} categories={categories} />
-          {/* The rest is one tap away, so the first screen answers "how am I doing today?". */}
           <details className="more-details">
             <summary className="card">
               <span className="more-text">
@@ -233,22 +276,18 @@ export default function Dashboard({ me }: { me: Me }) {
               <span className="more-toggle" aria-hidden="true" />
             </summary>
             <div className="more-details-body">
-              <BudgetHero report={report} isCurrent={isCurrent} />
-              <CategoryCard report={report} isCurrent={isCurrent} />
-              <CycleSpendChart report={report} isCurrent={isCurrent} />
+              <BudgetHero report={report} isCurrent={false} />
+              <CategoryCard report={report} isCurrent={false} />
+              <CycleSpendChart report={report} isCurrent={false} />
             </div>
           </details>
         </>
       ) : (
         <>
           <div className="dash-grid hero-row">
-            <BudgetHero report={report} isCurrent={isCurrent} />
-            <LeftToSpend report={report} isCurrent={isCurrent} />
+            <BudgetHero report={report} isCurrent={false} />
+            <LeftToSpend report={report} isCurrent={false} />
           </div>
-
-          <h2 className="section-title phone-only">
-            {cycle.needsPct}/{cycle.wantsPct}/{cycle.savingsPct} breakdown
-          </h2>
           <div className="dash-grid three">
             <SpendCard
               name="Needs"
@@ -264,78 +303,19 @@ export default function Dashboard({ me }: { me: Me }) {
               kind="want"
               line={report.wants}
             />
-            <SavingsCard report={report} isCurrent={isCurrent} />
+            <SavingsCard report={report} isCurrent={false} />
           </div>
-
-          {isCurrent && <NoSpendStreakCard reloadKey={reloads} />}
-
           <div className="dash-grid two">
             <div className="wide-only">
               <SpentVsPlan report={report} />
             </div>
-            <CategoryCard report={report} isCurrent={isCurrent} />
+            <CategoryCard report={report} isCurrent={false} />
           </div>
-
-          <CycleSpendChart report={report} isCurrent={isCurrent} />
-
-          <div className="dash-grid two">
-            <RecentCard items={recent} categories={categories} />
-            {isCurrent && recurring && (
-              <UpcomingRecurring
-                items={recurring}
-                categories={categories ?? []}
-                onUpdated={(updated) =>
-                  setRecurring((all) => all?.map((r) => (r.id === updated.id ? updated : r)) ?? null)
-                }
-                onExpenseAdded={() => setReloads((n) => n + 1)}
-              />
-            )}
-          </div>
+          <CycleSpendChart report={report} isCurrent={false} />
+          <RecentCard items={recent} categories={categories} />
         </>
       )}
     </section>
-  )
-}
-
-// Phones, current cycle: the one number that matters today, first.
-function TodayCard({ report }: { report: CycleReport }) {
-  const { needs, wants, days } = report
-  const budget = needs.allocatedPaise + wants.allocatedPaise
-  const left = needs.remainingPaise + wants.remainingPaise
-  const status = paceStatus(report, true)
-  // Today included, the same as Left to spend on wide screens.
-  const daysLeft = days.remaining + 1
-  // Whole rupees per day, rounded down so following it never overspends.
-  const perDay = left > 0 ? Math.floor(left / daysLeft / 100) * 100 : 0
-  const needsShare = budget > 0 ? Math.min(100, (needs.spentPaise / budget) * 100) : 0
-  const wantsShare = budget > 0 ? Math.min(100 - needsShare, (wants.spentPaise / budget) * 100) : 0
-
-  return (
-    <article className="card today-card" aria-labelledby="today-title">
-      <div className="card-head">
-        <h2 id="today-title">You can spend today</h2>
-        <span className={`pill ${status.tone}`}>{status.label}</span>
-      </div>
-      <p className={`big ${left < 0 ? 'negative' : ''}`}>{formatPaiseShort(perDay)}</p>
-      {left < 0 ? (
-        <p className="negative">
-          <AlertIcon /> Over your needs and wants plan by {formatPaise(-left)}
-        </p>
-      ) : (
-        <p className="muted">
-          {formatPaiseShort(left)} of {formatPaiseShort(budget)} left for needs and wants, {daysLeft}{' '}
-          {daysLeft === 1 ? 'day' : 'days'} to go
-        </p>
-      )}
-      <div
-        className="meter split"
-        role="img"
-        aria-label={`Needs ${formatPaiseShort(needs.spentPaise)} and wants ${formatPaiseShort(wants.spentPaise)} spent of ${formatPaiseShort(budget)}`}
-      >
-        <div className="meter-fill" style={{ width: `${needsShare}%`, '--c': 'var(--need)' } as CSSProperties} />
-        <div className="meter-fill" style={{ width: `${wantsShare}%`, '--c': 'var(--want)' } as CSSProperties} />
-      </div>
-    </article>
   )
 }
 
@@ -476,9 +456,7 @@ function Warnings({ report, isCurrent }: { report: CycleReport; isCurrent: boole
 // The dark card: the salary for the cycle, how much of it needs and wants have used, and what is left.
 function BudgetHero({ report, isCurrent }: { report: CycleReport; isCurrent: boolean }) {
   const { cycle, needs, wants, savings } = report
-  // The eye on this card hides its own amounts, nothing else on the page.
-  const { hideCardAmounts } = usePrefs()
-  const money = (paise: number) => (hideCardAmounts ? HIDDEN_AMOUNT : formatPaiseShort(paise))
+  const money = formatPaiseShort
   const spent = needs.spentPaise + wants.spentPaise
   const income = incomeOf(cycle)
   const used = percentOf(spent, income)
@@ -487,16 +465,13 @@ function BudgetHero({ report, isCurrent }: { report: CycleReport; isCurrent: boo
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
   return (
-    <article className="hero-card" aria-labelledby="hero-title">
+    // A light card now: the black one is "Safe to spend today", and it carries the eye.
+    <article className="hero-card light" aria-labelledby="hero-title">
       <div className="top">
         <div>
-          <div className="hero-label-row">
-            <p className="label" id="hero-title">
-              Pay cycle budget
-            </p>
-            {/* Hide or show every amount, right where they are. */}
-            <HideAmountsButton className="hero-eye" />
-          </div>
+          <p className="label" id="hero-title">
+            Pay cycle budget
+          </p>
           <p className="amount">{money(income)}</p>
           <p className="range">
             {formatRange(cycle.periodStart, cycle.periodEnd)} • {cycle.needsPct}/{cycle.wantsPct}/{cycle.savingsPct}{' '}

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/budget.dart';
 import '../../core/dates.dart';
+import '../../core/goal_planning.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
@@ -55,7 +56,9 @@ class DashboardScreen extends ConsumerWidget {
             if (report.value case final r?)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('Pay cycle ${formatDate(r.cycle.periodStart)} – ${formatDate(r.cycle.periodEnd)}',
+                child: Text(
+                    'Pay cycle ${formatDate(r.cycle.periodStart)} – ${formatDate(r.cycle.periodEnd)} · '
+                    '${r.daysRemaining + 1} ${r.daysRemaining == 0 ? 'day' : 'days'} left',
                     style: TextStyle(color: Palette.of(context).muted)),
               ),
             const SizedBox(height: 16),
@@ -70,13 +73,16 @@ class DashboardScreen extends ConsumerWidget {
             ...report.when<List<Widget>>(
               data: (r) => [
                 if (!r.cycle.salaryConfirmed) ...[_SalaryCheck(cycle: r.cycle), const SizedBox(height: 12)],
+                // The redesign: what can be spent today, bills due this week, the plan, then the rest.
                 _TodayCard(report: r),
-                const SizedBox(height: 12),
-                _BucketRows(report: r),
                 _CategoryLimitAlerts(report: r),
+                const SizedBox(height: 12),
+                const _DueRecurring(),
+                _BucketRows(report: r),
                 // Below the budget, so the figures that matter stay on the first screen.
                 const _FirstTips(topGap: 12),
                 const NoSpendStreakCard(),
+                const _TopGoal(),
                 // The first week of a new cycle: how the last one went.
                 if (r.daysElapsed <= _summaryDays) const CycleSummaryCard(topGap: 12),
               ],
@@ -91,8 +97,8 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
-            const _DueRecurring(),
             const _RecentExpenses(),
+            if (report.value case final r?) _ReportsLink(report: r),
           ],
         ),
       ),
@@ -155,6 +161,7 @@ class _TodayCard extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final budget = report.needs.allocatedPaise + report.wants.allocatedPaise;
     final left = report.needs.remainingPaise + report.wants.remainingPaise;
+    final spent = report.needs.spentPaise + report.wants.spentPaise;
     final daysLeft = report.daysRemaining + 1;
     final status = paceStatus(report);
     final (pillBg, pillFg) = switch (status.tone) {
@@ -170,7 +177,7 @@ class _TodayCard extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Text('You can spend today',
+                child: Text('Safe to spend today',
                     style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: p.heroMuted)),
               ),
               Pill(status.label, background: pillBg, foreground: pillFg),
@@ -185,8 +192,8 @@ class _TodayCard extends ConsumerWidget {
           Text(
             left < 0
                 ? 'Over your needs and wants plan by ${money(-left)}'
-                : '${money(left)} of ${money(budget)} left for needs and wants, '
-                    '$daysLeft ${daysLeft == 1 ? 'day' : 'days'} to go',
+                : '${money(left)} left for needs and wants, for $daysLeft ${daysLeft == 1 ? 'day' : 'days'}. '
+                    'Spend less today and tomorrow gets more.',
             style: TextStyle(color: left < 0 ? const Color(0xFFFF8A80) : p.heroMuted),
           ),
           const SizedBox(height: 14),
@@ -200,8 +207,67 @@ class _TodayCard extends ConsumerWidget {
               (share: budget > 0 ? report.wants.spentPaise / budget : 0.0, color: p.want),
             ],
           ),
+          const SizedBox(height: 8),
+          DefaultTextStyle.merge(
+            style: TextStyle(color: p.heroMuted, fontSize: 13),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text('${money(spent)} spent of ${money(budget)}'),
+                Text('${percentOf(spent, budget)}% used · day ${report.daysElapsed} of ${report.daysTotal}'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // The three ways to add: the form, by voice, or a photo of the bill.
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: p.heroText, foregroundColor: p.hero),
+                  onPressed: () => showAddExpenseSheet(context),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Add', maxLines: 1)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _HeroAction(icon: Icons.mic_none, label: 'Say it', onTap: () => context.push('/smart-add?voice=1')),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _HeroAction(
+                    icon: Icons.photo_camera_outlined, label: 'Scan bill', onTap: () => context.push('/smart-add?scan=1')),
+              ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _HeroAction extends StatelessWidget {
+  const _HeroAction({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: p.heroText.withValues(alpha: 0.12),
+        foregroundColor: p.heroText,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      onPressed: onTap,
+      icon: Icon(icon, size: 18),
+      label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
     );
   }
 }
@@ -261,12 +327,14 @@ class _BucketRows extends StatelessWidget {
     Widget bucket(String name, BudgetLine line, Color color) {
       final level = alertLevel(line.spentPaise, line.allocatedPaise);
       final note = line.remainingPaise < 0
-          ? '${formatPaiseShort(-line.remainingPaise)} over'
-          : '${formatPaiseShort(line.remainingPaise)} left';
+          ? 'Over by ${formatPaiseShort(-line.remainingPaise)}, ${formatPaiseShort(line.spentPaise)} spent'
+          : '${formatPaiseShort(line.spentPaise)} spent';
       return _Row(
         name: name,
         color: color,
-        amount: '${formatPaiseShort(line.spentPaise)} of ${formatPaiseShort(line.allocatedPaise)}',
+        amount: line.remainingPaise < 0
+            ? '${formatPaiseShort(line.spentPaise)} of ${formatPaiseShort(line.allocatedPaise)}'
+            : '${formatPaiseShort(line.remainingPaise)} left of ${formatPaiseShort(line.allocatedPaise)}',
         note: note,
         noteColor: level == AlertLevel.reached
             ? p.danger
@@ -284,9 +352,16 @@ class _BucketRows extends StatelessWidget {
 
     final saved = report.savedPaise;
     final planned = report.plannedSavingsPaise;
+    final c = report.cycle;
     return AppCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _CardTitle(
+              title: 'Your ${c.needsPct}/${c.wantsPct}/${c.savingsPct} plan',
+              action: 'Budgets',
+              onTap: () => context.push('/budgets')),
+          const SizedBox(height: 8),
           bucket('Needs', report.needs, p.need),
           const Divider(height: 24),
           bucket('Wants', report.wants, p.want),
@@ -294,7 +369,7 @@ class _BucketRows extends StatelessWidget {
           _Row(
             name: 'Savings',
             color: p.save,
-            amount: '${formatPaiseShort(saved)} of ${formatPaiseShort(planned)}',
+            amount: '${formatPaiseShort(saved)} of ${formatPaiseShort(planned)} planned',
             note: saved < 0
                 ? 'Deficit of ${formatPaiseShort(-saved)}'
                 : report.investedPaise > 0
@@ -539,7 +614,11 @@ class _DueRecurringState extends ConsumerState<_DueRecurring> {
 
   @override
   Widget build(BuildContext context) {
-    final due = ref.watch(recurringProvider).value?.where((r) => r.due && !r.paused).toList() ?? const [];
+    final weekEnd = addDays(todayIst(), 6);
+    final due = [
+      for (final r in ref.watch(recurringProvider).value ?? const <RecurringExpense>[])
+        if (!r.paused && (r.due || r.nextDueDate.compareTo(weekEnd) <= 0)) r
+    ]..sort((a, b) => a.due != b.due ? (a.due ? -1 : 1) : a.nextDueDate.compareTo(b.nextDueDate));
     if (due.isEmpty && _error == null) return const SizedBox.shrink();
     final p = Palette.of(context);
     return Padding(
@@ -548,11 +627,15 @@ class _DueRecurringState extends ConsumerState<_DueRecurring> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Payments due', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            _CardTitle(title: 'Due this week', action: 'All bills', onTap: () => context.push('/recurring')),
             for (final item in due) ...[
               const SizedBox(height: 12),
               Text(item.description, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('${formatPaise(item.amountPaise)} · due ${formatDate(item.nextDueDate)}', style: TextStyle(color: p.muted)),
+              Text(
+                  '${formatPaise(item.amountPaise)} · '
+                  '${item.due ? (item.nextDueDate == todayIst() ? 'due today' : 'was due ${formatDate(item.nextDueDate)}') : 'due ${formatDate(item.nextDueDate)}'}',
+                  style: TextStyle(color: p.muted)),
+              if (item.due) ...[
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -571,6 +654,7 @@ class _DueRecurringState extends ConsumerState<_DueRecurring> {
                   ),
                 ],
               ),
+              ],
             ],
             if (_error != null) ...[const SizedBox(height: 10), ErrorText(_error!)],
           ],
@@ -594,7 +678,7 @@ class _RecentExpenses extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Recent', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          _CardTitle(title: 'Recent', action: 'All expenses', onTap: () => context.go('/expenses')),
           if (recent.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
@@ -686,6 +770,98 @@ class _FirstTips extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The goal first in the plan's order, and what to put aside for it this cycle. Opens Goals.
+class _TopGoal extends ConsumerWidget {
+  const _TopGoal();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final goals = ref.watch(goalsProvider).value?.goals ?? const <Goal>[];
+    final open = [for (final g in goals) if (g.open) g]..sort(planOrder);
+    if (open.isEmpty) return const SizedBox.shrink();
+    final g = open.first;
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          onTap: () => context.push('/goals'),
+          leading: SizedBox(
+            width: 40,
+            height: 40,
+            child: Stack(alignment: Alignment.center, children: [
+              CircularProgressIndicator(value: (g.percent / 100).clamp(0, 1).toDouble(), color: p.save, backgroundColor: p.track),
+              Icon(Icons.savings_outlined, size: 18, color: p.saveText),
+            ]),
+          ),
+          title: Text('${g.name} · ${g.percent}%', style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(g.perCyclePaise > 0
+              ? 'Put aside ${formatPaiseShort(g.perCyclePaise)} this cycle'
+              : '${formatPaiseShort(g.remainingPaise)} to go'),
+          trailing: const Icon(Icons.chevron_right),
+        ),
+      ),
+    );
+  }
+}
+
+/// A way into Reports, with the top three categories as a line.
+class _ReportsLink extends StatelessWidget {
+  const _ReportsLink({required this.report});
+
+  final CycleReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final spending = [
+      for (final c in report.categories)
+        if (c.type != BudgetType.investment && c.spentPaise > 0) c
+    ]..sort((a, b) => b.spentPaise - a.spentPaise);
+    final total = spending.fold<int>(0, (t, c) => t + c.spentPaise);
+    final line = spending.isEmpty || total == 0
+        ? 'Categories, the trend and last cycle, in Reports'
+        : '${spending.take(3).map((c) => '${c.name} ${percentOf(c.spentPaise, total)}%').join(' · ')}. See all in Reports';
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          onTap: () => context.go('/reports'),
+          leading: const Icon(Icons.bar_chart),
+          title: const Text('Where your money went', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(line),
+          trailing: const Icon(Icons.chevron_right),
+        ),
+      ),
+    );
+  }
+}
+
+/// A card's title with a link on the right; at large text sizes the link drops below the title.
+class _CardTitle extends StatelessWidget {
+  const _CardTitle({required this.title, required this.action, required this.onTap});
+
+  final String title;
+  final String action;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        TextButton(onPressed: onTap, child: Text(action)),
+      ],
     );
   }
 }

@@ -5,6 +5,10 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,9 +25,27 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class CycleReportController {
 
     private final CycleReportService reportService;
+    private final ReportPdfService pdfService;
 
-    public CycleReportController(CycleReportService reportService) {
+    public CycleReportController(CycleReportService reportService, ReportPdfService pdfService) {
         this.reportService = reportService;
+        this.pdfService = pdfService;
+    }
+
+    @Operation(summary = "A cycle's report as a PDF",
+            description = "The cycle containing the date (default: the current cycle) on one A4 page: the plan,"
+                    + " where the money went, the biggest expenses and saving goals.")
+    @GetMapping("/report/pdf")
+    public ResponseEntity<byte[]> pdf(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        byte[] body = pdfService.pdf(UUID.fromString(jwt.getSubject()), date);
+        String name = "fifty30-report" + (date == null ? "" : "-" + date) + ".pdf";
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(body);
     }
 
     @Operation(summary = "Spending against the plan, current cycle")

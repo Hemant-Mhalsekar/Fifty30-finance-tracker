@@ -1,5 +1,13 @@
-import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { PAYMENT_METHODS, type BudgetType, type Category, type NewExpense, type PaymentMethod } from '../api'
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import {
+  getNetWorth,
+  PAYMENT_METHODS,
+  type Account,
+  type BudgetType,
+  type Category,
+  type NewExpense,
+  type PaymentMethod,
+} from '../api'
 import { addDays, todayIst } from '../dates'
 import { TYPE_LABELS } from '../labels'
 import { CategoryIcon } from './icons'
@@ -15,6 +23,7 @@ export type ExpenseFormInitial = {
   description: string
   expenseDate: string
   paymentMethod?: PaymentMethod | null
+  accountId?: string | null
 }
 
 type Props = {
@@ -55,6 +64,20 @@ export default function ExpenseForm({
   const [date, setDate] = useState(initial?.expenseDate ?? todayIst())
   // Optional; kept after saving in add mode, since people mostly pay the same way.
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(initial?.paymentMethod ?? null)
+  // Net worth: the account it came out of. Only shown once there are accounts; kept after saving.
+  const [accountId, setAccountId] = useState<string | null>(initial?.accountId ?? null)
+  const [accounts, setAccounts] = useState<Account[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    getNetWorth()
+      // Loans aren't paid from; cards and everything you have are.
+      .then((n) => !cancelled && setAccounts(n.accounts.filter((a) => a.kind !== 'LOAN' && a.kind !== 'OTHER_LOAN')))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -100,6 +123,7 @@ export default function ExpenseForm({
           // The API rejects a type for categories that have their own.
           ...(needsType && type !== '' ? { type } : {}),
           ...(paymentMethod ? { paymentMethod } : {}),
+          ...(accountId ? { accountId } : {}),
         },
         category!,
       )
@@ -241,6 +265,27 @@ export default function ExpenseForm({
           ))}
         </div>
       </fieldset>
+
+      {accounts.length > 0 && (
+        <fieldset className="field">
+          <legend>
+            Paid from <span className="hint">optional, moves its balance in Net worth</span>
+          </legend>
+          <div className="chips pay-chips">
+            {accounts.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className="chip"
+                aria-pressed={accountId === a.id}
+                onClick={() => setAccountId(accountId === a.id ? null : a.id)}
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       {needsType && (
         <fieldset className="field">

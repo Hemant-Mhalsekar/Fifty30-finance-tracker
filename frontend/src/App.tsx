@@ -17,6 +17,9 @@ import Onboarding from './pages/Onboarding'
 import Recurring from './pages/Recurring'
 
 import Subscriptions from './pages/Subscriptions'
+import ImportCsv from './pages/ImportCsv'
+import Friends from './pages/Friends'
+import NetWorth from './pages/NetWorth'
 import Reports from './pages/Reports'
 import ResetPassword from './pages/ResetPassword'
 import Settings from './pages/Settings'
@@ -243,6 +246,9 @@ export default function App() {
         <Route path="reports" element={<Reports openingBalancePaise={me.openingBalancePaise} />} />
         <Route path="recurring" element={<Recurring />} />
         <Route path="subscriptions" element={<Subscriptions />} />
+        <Route path="import" element={<ImportCsv />} />
+        <Route path="friends" element={<Friends />} />
+        <Route path="net-worth" element={<NetWorth />} />
         <Route
           path="settings"
           element={

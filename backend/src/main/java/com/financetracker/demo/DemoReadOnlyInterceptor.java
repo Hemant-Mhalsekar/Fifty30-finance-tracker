@@ -30,7 +30,9 @@ public class DemoReadOnlyInterceptor implements HandlerInterceptor {
             "/api/auth/app/refresh", "/api/auth/app/logout", "/api/auth/app/demo", "/api/onboarding", "/api/ask", "/api/goals/preview",
             "/api/reports/insights",
             // Smart add only reads; saving its drafts is refused like any other change.
-            "/api/smart-add/read", "/api/smart-add/image");
+            "/api/smart-add/read", "/api/smart-add/image",
+            // CSV import's preview only guesses categories; importing is refused.
+            "/api/expenses/import/preview");
 
     private final DemoAccount demo;
 

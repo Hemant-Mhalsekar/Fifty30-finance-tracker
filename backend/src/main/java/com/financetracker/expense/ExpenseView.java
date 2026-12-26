@@ -15,7 +15,11 @@ public record ExpenseView(
         LocalDate expenseDate,
         String description,
         OffsetDateTime createdAt,
-        PaymentMethod paymentMethod) {
+        PaymentMethod paymentMethod,
+        // Friends' part of a split expense (0 when not split); amountPaise is your share.
+        long sharedPaise,
+        // The account it came out of (net worth); null when not given.
+        UUID accountId) {
 
     public static ExpenseView from(Expense expense) {
         return new ExpenseView(
@@ -26,6 +30,8 @@ public record ExpenseView(
                 expense.getExpenseDate(),
                 expense.getDescription(),
                 expense.getCreatedAt(),
-                expense.getPaymentMethod());
+                expense.getPaymentMethod(),
+                expense.getSharedPaise(),
+                expense.getAccountId());
     }
 }

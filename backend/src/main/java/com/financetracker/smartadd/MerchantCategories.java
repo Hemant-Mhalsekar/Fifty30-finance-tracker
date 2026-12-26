@@ -10,7 +10,7 @@ import java.util.Optional;
  * Common Indian merchants and words, mapped to the default category names. Used when the user has
  * never logged this description before; their own history always wins.
  */
-final class MerchantCategories {
+public final class MerchantCategories {
 
     private static final Map<String, List<String>> WORDS = new LinkedHashMap<>();
 
@@ -43,7 +43,7 @@ final class MerchantCategories {
     }
 
     /** The default category name for a description, if a known word is in it. */
-    static Optional<String> guess(String description) {
+    public static Optional<String> guess(String description) {
         String text = " " + description.toLowerCase(Locale.ROOT) + " ";
         for (Map.Entry<String, List<String>> entry : WORDS.entrySet()) {
             for (String word : entry.getValue()) {

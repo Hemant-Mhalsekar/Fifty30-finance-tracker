@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.Generated;
 
 import com.financetracker.common.BudgetType;
@@ -48,6 +49,15 @@ public class Expense {
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method")
     private PaymentMethod paymentMethod;
+
+    // The account it came out of (net worth, V26); null when not given.
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    // What friends owe for this expense (V25); the total paid is this plus amountPaise, which is
+    // only your share. Read from expense_shares, never written here.
+    @Formula("(select coalesce(sum(s.amount_paise), 0) from expense_shares s where s.expense_id = id)")
+    private long sharedPaise;
 
     // Set by the phone for expenses queued offline (V8); null otherwise. Never changes.
     @Column(name = "client_id", updatable = false)
@@ -145,5 +155,16 @@ public class Expense {
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
     }
-}
 
+    public long getSharedPaise() {
+        return sharedPaise;
+    }
+
+    public UUID getAccountId() {
+        return accountId;
+    }
+
+    public void setAccountId(UUID accountId) {
+        this.accountId = accountId;
+    }
+}

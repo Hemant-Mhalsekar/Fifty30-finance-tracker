@@ -16,6 +16,9 @@ import org.springframework.http.HttpStatus;
 import com.financetracker.category.CategoryService;
 import com.financetracker.demo.DemoReadOnlyInterceptor;
 import com.financetracker.demo.DemoService;
+import com.financetracker.expense.ExpenseImportService;
+import com.financetracker.friend.FriendService;
+import com.financetracker.networth.NetWorthService;
 
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.headers.Header;
@@ -192,6 +195,8 @@ public class ApiResponsesConfig {
                     err(400, "Required parameter 'date' is not present."),
                     err(404, NO_CYCLE),
                     err(409, SETUP_FIRST)),
+            doc("GET /api/cycles/report/pdf", 200, "The report as a one-page PDF.", "application/pdf",
+                    List.of(err(404, NO_CYCLE), err(409, SETUP_FIRST))),
             doc("GET /api/cycles/history", 200, "Cycles with their totals, oldest first.",
                     err(400, "Count must be between 1 and 12"),
                     err(404, NO_CYCLE),
@@ -206,18 +211,61 @@ public class ApiResponsesConfig {
                     err(400, "Amount is required", AMOUNT_RANGE, "Category is required", "Description is required",
                             "Description must be at most 200 characters", "Date cannot be in the future",
                             "Date is too far in the past", TYPE_REQUIRED, TYPE_NOT_ALLOWED),
-                    err(404, "Category not found"),
+                    err(404, "Category not found", NetWorthService.NOT_FOUND),
                     err(409, ARCHIVED, "Expense limit reached")),
             doc("PUT /api/expenses/{id}", 200, "The edited expense.",
                     err(400, "Amount is required", AMOUNT_RANGE, "Category is required", "Description is required",
                             "Description must be at most 200 characters", "Date cannot be in the future",
                             "Date is too far in the past", TYPE_REQUIRED, TYPE_NOT_ALLOWED),
-                    err(404, "Expense not found", "Category not found"),
+                    err(404, "Expense not found", "Category not found", NetWorthService.NOT_FOUND),
                     err(409, ARCHIVED)),
             doc("DELETE /api/expenses/{id}", 204, "Deleted.", err(404, "Expense not found")),
+            doc("POST /api/expenses/import/preview", 200,
+                    "Each row with a guessed category (or null) and whether it's already logged.",
+                    err(400, ExpenseImportService.NO_ROWS, ExpenseImportService.TOO_MANY)),
+            doc("POST /api/expenses/import", 200, "How many were added and how many were already logged.",
+                    err(400, ExpenseImportService.NO_ROWS, ExpenseImportService.TOO_MANY, AMOUNT_RANGE,
+                            "Category is required", "Description is required", "Date cannot be in the future",
+                            "Date is too far in the past", TYPE_REQUIRED, TYPE_NOT_ALLOWED),
+                    err(404, "Category not found"),
+                    err(409, ARCHIVED, "Expense limit reached")),
             doc("GET /api/expenses/export", 200, "The CSV file (UTF-8 with a byte order mark).", "text/csv",
                     List.of(err(400, "From date must not be after to date",
                             "Search must be at most 100 characters"))),
+
+            // Friends and splits
+            doc("GET /api/friends", 200, "Friends with what each owes you, most first."),
+            doc("POST /api/friends", 201, "Added.",
+                    err(400, FriendService.NAME_REQUIRED, FriendService.NAME_LENGTH),
+                    err(409, FriendService.DUPLICATE, FriendService.TOO_MANY)),
+            doc("DELETE /api/friends/{id}", 204, "Removed.",
+                    err(404, FriendService.NOT_FOUND),
+                    err(409, FriendService.OWES)),
+            doc("GET /api/friends/{id}/history", 200, "Their shares and payments, newest first.",
+                    err(404, FriendService.NOT_FOUND)),
+            doc("POST /api/friends/{id}/settle", 200, "The friend, with what they still owe.",
+                    err(400, FriendService.SETTLE_RANGE),
+                    err(404, FriendService.NOT_FOUND),
+                    err(409, FriendService.NOTHING_OWED)),
+            doc("GET /api/expenses/{id}/split", 200, "The whole amount, your share and each friend's.",
+                    err(404, FriendService.EXPENSE_NOT_FOUND)),
+            doc("PUT /api/expenses/{id}/split", 200, "The expense, its amount now your share.",
+                    err(400, FriendService.SHARE_RANGE, FriendService.SAME_FRIEND, FriendService.YOUR_SHARE,
+                            FriendService.TOO_MANY_SHARES),
+                    err(404, FriendService.EXPENSE_NOT_FOUND, FriendService.NOT_FOUND)),
+
+            // Net worth
+            doc("GET /api/net-worth", 200, "Net worth now, each account's balance and up to 12 months of history."),
+            doc("POST /api/accounts", 201, "Added, with its first balance.",
+                    err(400, NetWorthService.NAME_REQUIRED, NetWorthService.NAME_LENGTH, NetWorthService.KIND_REQUIRED,
+                            NetWorthService.BALANCE_REQUIRED, NetWorthService.BALANCE_RANGE),
+                    err(409, NetWorthService.DUPLICATE, NetWorthService.TOO_MANY)),
+            doc("PUT /api/accounts/{id}", 200, "The account with today's balance.",
+                    err(400, NetWorthService.NAME_REQUIRED, NetWorthService.NAME_LENGTH, NetWorthService.KIND_REQUIRED,
+                            NetWorthService.BALANCE_REQUIRED, NetWorthService.BALANCE_RANGE),
+                    err(404, NetWorthService.NOT_FOUND),
+                    err(409, NetWorthService.DUPLICATE)),
+            doc("DELETE /api/accounts/{id}", 204, "Removed; its expenses stay.", err(404, NetWorthService.NOT_FOUND)),
 
             // Categories
             doc("GET /api/categories", 200, "Categories, archived ones only when asked."),

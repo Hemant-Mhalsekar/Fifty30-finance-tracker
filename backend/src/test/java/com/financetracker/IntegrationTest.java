@@ -607,8 +607,9 @@ class IntegrationTest extends AbstractIntegrationTest {
                 Integer.class);
         // users, refresh_tokens, categories, cycles, expenses, app_meta, password_reset_tokens,
         // recurring_expenses, push_devices, notification_settings, notification_log, cycle_summaries,
-        // recurring_suggestion_dismissals, saving_goals, goal_contributions
-        assertEquals(15, rlsTableCount);
+        // recurring_suggestion_dismissals, saving_goals, goal_contributions, friends, expense_shares,
+        // friend_payments, accounts, account_balances
+        assertEquals(20, rlsTableCount);
     }
 
     // ---- helpers ----

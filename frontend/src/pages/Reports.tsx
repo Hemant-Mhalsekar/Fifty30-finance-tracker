@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
   ApiError,
+  downloadReportPdf,
   getAllCycles,
   getCategoryTrends,
   getCurrentReport,
@@ -23,7 +24,7 @@ import {
 } from '../api'
 import AskFifty30 from '../components/AskFifty30'
 import CycleSummaryCard from '../components/CycleSummaryCard'
-import { SparkIcon } from '../components/icons'
+import { DownloadIcon, SparkIcon } from '../components/icons'
 import CategoryBars from '../components/CategoryBars'
 import ChartTable from '../components/ChartTable'
 import ColumnChart from '../components/ColumnChart'
@@ -125,6 +126,9 @@ export default function Reports({ openingBalancePaise }: { openingBalancePaise: 
           <p className="sub">
             How this pay cycle is going, how your spending changes over time, and what you have saved
           </p>
+        </div>
+        <div className="actions">
+          <PdfButton />
         </div>
       </div>
       <fieldset className="field report-switch">
@@ -1702,5 +1706,44 @@ function Statement({ current, previous }: { current: CycleReport; previous: Cycl
         />
       </dl>
     </article>
+  )
+}
+
+/** This pay cycle on one A4 page, to keep or share. */
+function PdfButton() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function download() {
+    setBusy(true)
+    setError(null)
+    try {
+      const { filename, blob } = await downloadReportPdf()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.append(link)
+      link.click()
+      link.remove()
+      // Revoked later: some browsers start reading the file only after click() returns.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button type="button" className="outline" disabled={busy} onClick={() => void download()}>
+        <DownloadIcon size={18} />
+        {busy ? 'Preparing…' : 'Download PDF'}
+      </button>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   )
 }

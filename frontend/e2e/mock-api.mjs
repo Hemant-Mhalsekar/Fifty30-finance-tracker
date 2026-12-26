@@ -148,6 +148,8 @@ function reset({ onboarded = true, salaryConfirmed = true, year = false } = {}) 
 
   state = {
     id,
+    // Order of events, so an expense can be "after" an account balance was typed.
+    seq: () => ++next,
     resetTokenUsed: false,
     me: {
       id: 'u1',
@@ -183,6 +185,10 @@ function reset({ onboarded = true, salaryConfirmed = true, year = false } = {}) 
     recurring: [],
     dismissedSuggestions: [],
     goals: [],
+    friends: [],
+    accounts: [],
+    shares: [],
+    friendPayments: [],
     notificationSettings: {
       recurringDue: true,
       eveningReminder: true,
@@ -319,6 +325,8 @@ function addExpense(res, body) {
     expenseDate: body.expenseDate ?? today(),
     description: body.description,
     paymentMethod: body.paymentMethod ?? null,
+    accountId: body.accountId ?? null,
+    seq: state.seq(),
     createdOrder: 1000 + state.expenses.length,
     clientId: body.clientId,
     createdAt: new Date().toISOString(),
@@ -344,7 +352,10 @@ function filtered(params) {
   )
 }
 
-const publicExpense = ({ createdOrder: _order, clientId: _client, ...expense }) => expense
+const publicExpense = ({ createdOrder: _order, clientId: _client, ...expense }) => ({
+  ...expense,
+  sharedPaise: state.shares.filter((s) => s.expenseId === expense.id).reduce((t, s) => t + s.amountPaise, 0),
+})
 
 function send(res, status, body) {
   res.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' })
@@ -943,6 +954,212 @@ function handle(req, res, body) {
       message: null,
     })
   }
+  // The report as a PDF: a tiny valid file is enough for the browser test.
+  if (path === '/api/cycles/report/pdf' && method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="fifty30-report.pdf"' })
+    return res.end('%PDF-1.4\n%%EOF\n')
+  }
+  // Net worth, like NetWorthService: the typed balance moved by expenses paid from the account since.
+  const owes = (kind) => ['CREDIT_CARD', 'LOAN', 'OTHER_LOAN'].includes(kind)
+  const accountView = (a) => {
+    const spent = state.expenses
+      .filter((e) => e.accountId === a.id && e.seq > a.typedSeq)
+      .reduce((t, e) => t + e.amountPaise + state.shares.filter((s) => s.expenseId === e.id).reduce((u, s) => u + s.amountPaise, 0), 0)
+    return {
+      id: a.id,
+      name: a.name,
+      kind: a.kind,
+      liability: owes(a.kind),
+      balancePaise: owes(a.kind) ? a.typedPaise + spent : a.typedPaise - spent,
+      typedPaise: a.typedPaise,
+      typedOn: a.typedOn,
+      spentSincePaise: spent,
+    }
+  }
+  if (path === '/api/net-worth' && method === 'GET') {
+    const accounts = state.accounts.map(accountView)
+    const assets = accounts.filter((a) => !a.liability).reduce((t, a) => t + a.balancePaise, 0)
+    const liabilities = accounts.filter((a) => a.liability).reduce((t, a) => t + a.balancePaise, 0)
+    const friendsOwe = state.friends.reduce((t, f) => {
+      const o =
+        state.shares.filter((x) => x.friendId === f.id).reduce((u, x) => u + x.amountPaise, 0) -
+        state.friendPayments.filter((x) => x.friendId === f.id).reduce((u, x) => u + x.amountPaise, 0)
+      return t + Math.max(0, o)
+    }, 0)
+    const net = assets + friendsOwe - liabilities
+    return send(res, 200, {
+      netWorthPaise: net,
+      assetsPaise: assets,
+      liabilitiesPaise: liabilities,
+      friendsOwePaise: friendsOwe,
+      accounts,
+      history: accounts.length ? [{ month: today().slice(0, 7), netWorthPaise: net }] : [],
+    })
+  }
+  if (path === '/api/accounts' && method === 'POST') {
+    if (!String(body.name ?? '').trim()) return fail(res, 400, 'Name is required')
+    if (state.accounts.some((a) => a.name.toLowerCase() === body.name.trim().toLowerCase())) {
+      return fail(res, 409, 'You already have an account with that name')
+    }
+    const account = { id: state.id('a'), name: body.name.trim(), kind: body.kind, typedPaise: body.balancePaise, typedOn: today(), typedSeq: state.seq() }
+    state.accounts.push(account)
+    return send(res, 201, accountView(account))
+  }
+  match = path.match(/^\/api\/accounts\/([^/]+)$/)
+  if (match) {
+    const account = state.accounts.find((a) => a.id === match[1])
+    if (!account) return fail(res, 404, 'Account not found')
+    if (method === 'DELETE') {
+      state.accounts = state.accounts.filter((a) => a !== account)
+      for (const e of state.expenses) if (e.accountId === account.id) e.accountId = null
+      return send(res, 204)
+    }
+    const now = accountView(account)
+    account.name = body.name.trim()
+    if (body.balancePaise !== now.balancePaise || body.kind !== account.kind) {
+      Object.assign(account, { typedPaise: body.balancePaise, typedOn: today(), typedSeq: state.seq() })
+    }
+    account.kind = body.kind
+    return send(res, 200, accountView(account))
+  }
+
+  // Friends and splits, like FriendService.
+  const owed = (f) =>
+    state.shares.filter((s) => s.friendId === f.id).reduce((t, s) => t + s.amountPaise, 0) -
+    state.friendPayments.filter((p) => p.friendId === f.id).reduce((t, p) => t + p.amountPaise, 0)
+  const friendView = (f) => ({ id: f.id, name: f.name, owedPaise: owed(f) })
+  if (path === '/api/friends' && method === 'GET') {
+    return send(
+      res,
+      200,
+      state.friends.map(friendView).sort((a, b) => b.owedPaise - a.owedPaise || a.name.localeCompare(b.name)),
+    )
+  }
+  if (path === '/api/friends' && method === 'POST') {
+    const name = String(body.name ?? '').replace(/\s+/g, ' ').trim()
+    if (!name) return fail(res, 400, 'Name is required')
+    if (state.friends.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
+      return fail(res, 409, 'You already have a friend with that name')
+    }
+    const friend = { id: state.id('f'), name }
+    state.friends.push(friend)
+    return send(res, 201, friendView(friend))
+  }
+  match = path.match(/^\/api\/friends\/([^/]+)(\/history|\/settle)?$/)
+  if (match) {
+    const friend = state.friends.find((f) => f.id === match[1])
+    if (!friend) return fail(res, 404, 'Friend not found')
+    if (match[2] === '/history') {
+      const entries = [
+        ...state.shares
+          .filter((s) => s.friendId === friend.id)
+          .map((s) => {
+            const e = state.expenses.find((x) => x.id === s.expenseId)
+            return { kind: 'SHARE', date: e.expenseDate, description: e.description, amountPaise: s.amountPaise, expenseId: e.id }
+          }),
+        ...state.friendPayments
+          .filter((p) => p.friendId === friend.id)
+          .map((p) => ({ kind: 'PAID', date: p.paidOn, description: null, amountPaise: p.amountPaise, expenseId: null })),
+      ].sort((a, b) => b.date.localeCompare(a.date))
+      return send(res, 200, { friend: friendView(friend), entries })
+    }
+    if (match[2] === '/settle') {
+      const left = owed(friend)
+      if (left <= 0) return fail(res, 409, 'Nothing to settle')
+      const amount = body.amountPaise ?? left
+      if (amount < 1 || amount > left) return fail(res, 400, 'Amount must be between ₹0.01 and what they owe')
+      state.friendPayments.push({ friendId: friend.id, amountPaise: amount, paidOn: today() })
+      return send(res, 200, friendView(friend))
+    }
+    if (method === 'DELETE') {
+      if (owed(friend) !== 0) return fail(res, 409, 'Settle up first: they still owe you money')
+      state.friends = state.friends.filter((f) => f !== friend)
+      state.shares = state.shares.filter((s) => s.friendId !== friend.id)
+      return send(res, 204)
+    }
+  }
+  match = path.match(/^\/api\/expenses\/([^/]+)\/split$/)
+  if (match) {
+    const expense = state.expenses.find((e) => e.id === match[1])
+    if (!expense) return fail(res, 404, 'Expense not found')
+    const mine = () => state.shares.filter((s) => s.expenseId === expense.id)
+    const total = expense.amountPaise + mine().reduce((t, s) => t + s.amountPaise, 0)
+    if (method === 'GET') {
+      return send(res, 200, {
+        expenseId: expense.id,
+        totalPaise: total,
+        yourPaise: expense.amountPaise,
+        shares: mine().map((s) => ({
+          friendId: s.friendId,
+          name: state.friends.find((f) => f.id === s.friendId).name,
+          amountPaise: s.amountPaise,
+        })),
+      })
+    }
+    const wanted = Array.isArray(body.shares) ? body.shares : []
+    const shared = wanted.reduce((t, s) => t + s.amountPaise, 0)
+    if (wanted.some((s) => !(s.amountPaise >= 1))) return fail(res, 400, 'Each share must be at least ₹0.01')
+    if (total - shared < 1) return fail(res, 400, 'Leave some of it as your share: the shares add up to the whole amount')
+    state.shares = state.shares.filter((s) => s.expenseId !== expense.id)
+    for (const s of wanted) state.shares.push({ expenseId: expense.id, friendId: s.friendId, amountPaise: s.amountPaise })
+    expense.amountPaise = total - shared
+    return send(res, 200, publicExpense(expense))
+  }
+
+  // CSV import, like the server: history first, then a few known merchants; duplicates by day, amount and text.
+  if (path === '/api/expenses/import/preview' || path === '/api/expenses/import') {
+    const rows = Array.isArray(body.rows) ? body.rows : []
+    if (rows.length === 0) return fail(res, 400, 'Add at least one row')
+    if (rows.length > 1000) return fail(res, 400, 'At most 1000 rows at a time')
+    const key = (date, amount, text) => `${date}|${amount}|${String(text).trim().toLowerCase()}`
+    const logged = new Set(state.expenses.map((e) => key(e.expenseDate, e.amountPaise, e.description)))
+    if (path.endsWith('/preview')) {
+      const known = { zomato: 'Dining', swiggy: 'Dining', blinkit: 'Groceries', uber: 'Transport', netflix: 'Subscriptions' }
+      const seen = new Set()
+      return send(res, 200, {
+        rows: rows.map((r) => {
+          const description = String(r.description).replace(/\s+/g, ' ').trim()
+          const k = key(r.date, r.amountPaise, description)
+          const duplicate = logged.has(k) || seen.has(k)
+          seen.add(k)
+          const past = [...state.expenses]
+            .reverse()
+            .find((e) => e.description.toLowerCase() === description.toLowerCase())
+          const word = Object.keys(known).find((w) => new RegExp(`(^|[^a-z])${w}([^a-z]|$)`, 'i').test(description))
+          const category =
+            (past && state.categories.find((c) => c.id === past.categoryId && c.type !== null && !c.archived)) ||
+            (word && state.categories.find((c) => c.name === known[word]))
+          return {
+            date: r.date,
+            description,
+            amountPaise: r.amountPaise,
+            categoryId: category ? category.id : null,
+            type: category ? category.type : null,
+            duplicate,
+          }
+        }),
+      })
+    }
+    let added = 0
+    let skipped = 0
+    for (const r of rows) {
+      if (r.date > today()) return fail(res, 400, 'Date cannot be in the future')
+      const category = state.categories.find((c) => c.id === r.categoryId)
+      if (!category) return fail(res, 404, 'Category not found')
+      if (category.type === null && !r.type) return fail(res, 400, 'Type is required for this category')
+    }
+    for (const r of rows) {
+      const k = key(r.date, r.amountPaise, r.description)
+      if (logged.has(k)) {
+        skipped++
+        continue
+      }
+      logged.add(k)
+      addExpense(res, { amountPaise: r.amountPaise, categoryId: r.categoryId, description: r.description, expenseDate: r.date, type: r.type })
+      added++
+    }
+    return send(res, 200, { added, skipped })
+  }
   if (path === '/api/smart-add/read') {
     const text = String(body.text ?? '').trim()
     if (!text) return fail(res, 400, 'Text is required')
@@ -996,6 +1213,7 @@ function handle(req, res, body) {
       description: body.description,
       // PUT replaces it: left out clears it.
       paymentMethod: body.paymentMethod ?? null,
+      accountId: body.accountId ?? null,
     })
     return send(res, 200, publicExpense(expense))
   }

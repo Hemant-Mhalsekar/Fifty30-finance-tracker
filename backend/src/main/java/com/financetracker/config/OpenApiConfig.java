@@ -56,6 +56,8 @@ public class OpenApiConfig {
                         tag("User", "The logged-in user."),
                         tag("Cycles", "Pay cycles (one pay day to the day before the next) and their reports."),
                         tag("Expenses", "Logged expenses, the filtered list and CSV export."),
+                        tag("Friends and splits", "Friends (just names), split expenses and settling up."),
+                        tag("Net worth", "Accounts you have and owe on, their balances and net worth over time."),
                         tag("Categories", "Needs, wants and investment categories."),
                         tag("Recurring expenses", "Weekly, monthly or yearly payments that are asked about when due."),
                         tag("Reports", "Raw totals for the weekly, monthly, yearly, savings and category reports."),

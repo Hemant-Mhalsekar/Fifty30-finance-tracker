@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -64,6 +65,28 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
   }
 
+  bool _sharing = false;
+
+  // This pay cycle on one A4 page, handed to Android's share menu (save to Files, WhatsApp, Gmail...).
+  Future<void> _sharePdf() async {
+    setState(() => _sharing = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref.read(repositoryProvider).reportPdf();
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(bytes, mimeType: 'application/pdf')],
+        fileNameOverrides: ['fifty30-report-${todayIst()}.pdf'],
+        subject: 'Fifty30 report',
+      ));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } on Object {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't open the share menu. Try again.")));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -87,7 +110,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
           children: [
-            Text('Reports', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+            Row(
+              children: [
+                Expanded(child: Text('Reports', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800))),
+                IconButton(
+                  tooltip: 'Share this cycle as a PDF',
+                  onPressed: _sharing ? null : _sharePdf,
+                  icon: _sharing
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.picture_as_pdf_outlined),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             SegmentedButton<ReportView>(
               showSelectedIcon: false,

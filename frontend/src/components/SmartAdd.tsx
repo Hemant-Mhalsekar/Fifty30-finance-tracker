@@ -63,7 +63,8 @@ const TYPES: { value: BudgetType; label: string }[] = [
  * Smart add: paste a bank or UPI message, or type or say a quick line ("chai 40, uber 230
  * yesterday"). The server reads it into expenses, which are checked here and saved together.
  */
-export default function SmartAdd({ categories }: { categories: Category[] }) {
+/** start: opened from Home's "Say it" (listen straight away) or "Scan bill" (the photo button, ready). */
+export default function SmartAdd({ categories, start }: { categories: Category[]; start?: 'voice' | 'photo' }) {
   const [text, setText] = useState('')
   const [rows, setRows] = useState<Row[]>([])
   const [message, setMessage] = useState<string | null>(null)
@@ -80,6 +81,20 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
   const today = todayIst()
 
   useEffect(() => () => listener.current?.stop(), [])
+
+  const card = useRef<HTMLElement | null>(null)
+  const photo = useRef<HTMLInputElement | null>(null)
+  const started = useRef(false)
+  useEffect(() => {
+    if (!start || started.current) return
+    started.current = true
+    card.current?.scrollIntoView?.({ block: 'center' })
+    if (start === 'voice' && canSpeak) toggleMic()
+    else if (start === 'photo') photo.current?.focus()
+    else card.current?.querySelector('textarea')?.focus()
+    // Once, on the first render: toggleMic is the same function in intent each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start])
 
   function changeText(value: string) {
     if (!value.trim()) spoken.current = false
@@ -201,7 +216,11 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
   const pending = rows.filter((r) => !r.saved)
 
   return (
-    <section className="card stack smart-add" aria-labelledby="smart-add-title">
+    <section
+      ref={card}
+      className={`card stack smart-add ${start ? 'smart-start' : ''}`}
+      aria-labelledby="smart-add-title"
+    >
       <h2 id="smart-add-title" className="smart-add-title">
         <SparkIcon /> Smart add
       </h2>
@@ -226,6 +245,7 @@ export default function SmartAdd({ categories }: { categories: Category[] }) {
         <label className={reading || listening ? 'button secondary disabled' : 'button secondary'}>
           <CameraIcon /> Photo
           <input
+            ref={photo}
             type="file"
             accept="image/*"
             className="visually-hidden"
