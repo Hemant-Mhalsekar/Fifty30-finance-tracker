@@ -29,8 +29,8 @@
     <th>Android app</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/screenshots/dashboard.png" alt="Website dashboard on a laptop: what you can spend today, needs, wants and savings, charts and recent expenses"></td>
-    <td valign="top" width="230"><img src="docs/screenshots/app-home.png" alt="Android app Home: what you can spend today, needs, wants and savings against the plan" width="220"></td>
+    <td valign="top"><img src="docs/screenshots/dashboard.png" alt="Website Home on a laptop: safe to spend today, bills due this week, recent expenses, and the plan, streak and top goal beside them"></td>
+    <td valign="top" width="230"><img src="docs/screenshots/app-home.png" alt="Android app Home: safe to spend today on a black card with Add, Say it and Scan bill, bills due this week and the plan" width="220"></td>
   </tr>
 </table>
 
@@ -40,14 +40,19 @@ Both use the same account and the same API, so an expense logged on the phone is
 
 You enter your take-home salary and pay day. Every pay cycle (pay day to the day before the next, not a calendar month) is split into **needs 50%**, **wants 30%** and **savings 20%**, or one of three other presets, and each expense you log is measured against that plan.
 
-- **Know what you can spend today:** a daily allowance, a pace check, and alerts at 80% and 100% of a budget.
-- **Smart add:** paste a bank or UPI message, or type or *say* "chai 40, uber 230 yesterday", and get the expenses ready to check and save. The app can also **catch payments automatically**: after you pay, it asks "Paid ₹450 to Zomato? Add it".
+- **Know what you can spend today:** Home opens on one number, safe to spend today, with Add, Say it and Scan bill beside it, bills due this week, the plan, a no-spend streak and your top goal. Alerts at 80% and 100% of a bucket, or of a limit you set on any category.
+- **Smart add:** paste a bank or UPI message, or type or *say* "chai 40, uber 230 yesterday", and get the expenses ready to check and save.
+- **Catch payments automatically** (Android): after you pay, it asks "Paid ₹450 to Zomato? Add it". It reads bank SMS (grouped conversations too), UPI and bank apps; a payment you miss waits on Home for 7 days; and an optional switch reads bank SMS directly, so muted notifications aren't missed.
+- **Import a bank statement:** any bank or UPI CSV; columns, categories and duplicates are worked out for you, and only the rows you pick are sent.
 - **AI that never does the maths:** a **photo** of a bill or a GPay screenshot becomes an expense; **Ask Fifty30** answers "How much did I spend on Swiggy this month?" from your own totals; **your last cycle** in three plain lines; and a **saving-goal coach**. Fifty30 works out every number; the AI only reads text and pictures or words the results, and an answer with a number Fifty30 didn't produce is thrown away.
-- **Saving goals and spotted subscriptions:** what to put aside each pay cycle for "Goa trip, ₹40,000 by May", and payments that look monthly (Netflix, the gym) offered as recurring ones.
+- **Saving goals that plan themselves:** what to put aside each pay cycle for "Goa trip, ₹40,000 by May", with a planner, a timeline, a pay-day split across goals, "what if" and milestones at 25/50/75/100%. Drop a goal, restore it, or mark it bought.
+- **Split with friends:** split a bill, keep only your share in the budget, and see who owes what until they settle up. Friends don't need Fifty30.
+- **Net worth:** your accounts, cash, investments, cards and loans; an expense paid from an account moves its balance by itself, with a line month by month.
+- **Subscriptions:** every recurring want with its yearly cost, and payments that look monthly (Netflix, the gym) offered as recurring ones.
 - **A home screen widget** (Android): what you can spend today, with Add and Speak buttons.
 - **Log in seconds, even offline:** category chips by recent use, one-tap "Log again", and an offline queue in the app.
 - **Recurring payments:** weekly, monthly or yearly ones come due on their day; one tap adds or skips them.
-- **Reports:** this cycle against the same day of the last one, trends by week, cycle, category and year, savings over time and a Year in review.
+- **Reports:** this cycle against the same day of the last one, trends by week, cycle, category and year, savings over time and a Year in review. Any cycle downloads as a **one-page PDF**.
 - **Push notifications:** payments due, budget alerts, an evening nudge, pay day and a Sunday summary.
 - **History that never changes:** a raise, a bonus or a new pay day only affects cycles from then on.
 
@@ -96,6 +101,8 @@ _Screenshots use sample data._
 - **Offline without duplicates.** Each expense carries a client UUID, and a unique index makes retries safe.
 - **AI with a fact check.** The AI turns questions into filters Fifty30 validates, and words summaries from facts Fifty30 computed; any number in its reply that isn't in those facts discards the reply. Long numbers are masked before anything is sent, and photos are shrunk on the device, read once and never stored.
 - **Push notifications without Google's library.** The server signs its own service-account JWT on the JDK, and a send log means a restart never sends a reminder twice. [How it works →](docs/notifications.md)
+- **A split keeps every report honest.** A split expense stores only your share as its amount, so budgets, reports and alerts stay right without changing a query; friends' parts are what they owe.
+- **A PDF without a library.** The one-page cycle report is written by a small PDF writer of its own (objects, cross-reference table, Helvetica).
 - **One set of numbers on two clients.** The app's report maths is a tested, line-for-line port of the website's.
 
 [Architecture and all engineering notes →](docs/engineering.md)
@@ -126,7 +133,7 @@ Pushing to `main` deploys the API and website. Tagging `app-v<version>` builds, 
 
 ## Limitations
 
-- No bank sync: savings only know what you log.
+- No bank sync: savings only know what you log, catch from notifications or import from a CSV.
 - Free hosting: the server sleeps when idle, so the first visit can take up to three minutes to wake it, and notifications depend on it being awake.
 - India only (rupees, Indian time), four split presets with no custom percentages, and Android only (installed from GitHub Releases, not the Play Store).
 - Rate limits live in memory on one server, and signing up with a used email says so.
