@@ -1004,7 +1004,7 @@ a.button:active {
 }
 
 .page {
-  max-width: 1200px;
+  /* The whole width on every screen; pages lay their cards out in columns instead. */
   margin: 0 auto;
   padding: max(1.25rem, env(safe-area-inset-top)) 1rem calc(var(--tabbar-h) + 2.5rem + env(safe-area-inset-bottom));
 }
@@ -4402,8 +4402,6 @@ label.button.disabled {
 .goals {
   display: grid;
   gap: 1rem;
-  max-width: 980px;
-  margin: 0 auto;
 }
 
 .goals .page-head {
@@ -7505,9 +7503,13 @@ button,
 /* ---- privacy, terms, delete your account, contact ---- */
 
 .legal-page {
-  max-width: 760px;
-  margin: 0 auto;
   padding: 1.25rem 1rem 3rem;
+}
+
+@media (min-width: 768px) {
+  .legal-page {
+    padding: 1.5rem 2rem 3rem;
+  }
 }
 
 .legal-nav {
@@ -7542,6 +7544,33 @@ button,
 
 .legal h1 {
   margin: 0;
+}
+
+/* Wide screens: the text flows in columns across the whole width, each line still easy to read. */
+@media (min-width: 1100px) {
+  .legal {
+    columns: 2 30rem;
+    column-gap: 3rem;
+    padding: 2rem 2.5rem;
+  }
+
+  .legal h1,
+  .legal h1 + .muted {
+    column-span: all;
+  }
+
+  .legal h2 {
+    break-after: avoid;
+  }
+
+  .legal p,
+  .legal li {
+    break-inside: avoid;
+  }
+
+  .legal h2:first-of-type {
+    margin-top: 0.5rem;
+  }
 }
 
 .legal h1 + .muted {
