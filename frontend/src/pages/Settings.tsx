@@ -20,6 +20,7 @@ import SplitPreview from '../components/SplitPreview'
 import { formatPaise, paiseToInput, parseRupeesToPaise } from '../money'
 import { incomeOf, presetOf, SPLITS, splitLabel, type SplitPreset } from '../splits'
 import { getThemePreference, setThemePreference, type ThemePreference } from '../theme'
+import { LegalLinks } from './Legal'
 import NotificationsCard from '../components/NotificationsCard'
 
 const MIN_SALARY_PAISE = 100
@@ -99,6 +100,7 @@ export default function Settings({
         <ResetData onReset={onDataReset} />
         <DeleteAccount onDeleted={onAccountDeleted} />
       </div>
+      <LegalLinks />
     </section>
   )
 }

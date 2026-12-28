@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { Me } from '../api'
 import { GearIcon, LogoutIcon, PiggyIcon, ReceiptIcon, RepeatIcon, TagIcon, UsersIcon, WalletIcon } from '../components/icons'
+import { LegalLinks } from './Legal'
 import { initial } from '../display'
 
 type Props = {
@@ -113,6 +114,7 @@ export default function More({ me, onLogout, loggingOut }: Props) {
           </li>
         </ul>
       </div>
+      <LegalLinks />
     </section>
   )
 }

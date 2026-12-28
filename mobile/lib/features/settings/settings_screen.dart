@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../config.dart';
 import '../../core/app_lock.dart';
+import '../../core/incoming.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
@@ -42,6 +44,7 @@ class SettingsScreen extends ConsumerWidget {
             const _DeviceCard(),
             const _PasswordActionCard(deleteAccount: false),
             const _PasswordActionCard(deleteAccount: true),
+            const _AboutCard(),
           ].expand((w) => [w, const SizedBox(height: 12)]).toList(),
         ),
       ),
@@ -619,6 +622,42 @@ class _PasswordActionCardState extends ConsumerState<_PasswordActionCard> {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Privacy, terms, deleting an account and contact (the website's public pages, in the browser),
+/// and the open-source licences of the libraries the app uses.
+class _AboutCard extends StatelessWidget {
+  const _AboutCard();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget link(IconData icon, String title, String path) => ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon),
+          title: Text(title),
+          trailing: const Icon(Icons.open_in_new, size: 18),
+          onTap: () => IncomingIntents.instance.openUrl('$siteBase$path'),
+        );
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('About', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          link(Icons.privacy_tip_outlined, 'Privacy policy', '/privacy'),
+          link(Icons.description_outlined, 'Terms of use', '/terms'),
+          link(Icons.person_remove_outlined, 'Delete your account', '/delete-account'),
+          link(Icons.mail_outline, 'Contact', '/contact'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.code),
+            title: const Text('Open-source licences'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showLicensePage(context: context, applicationName: 'Fifty30'),
+          ),
         ],
       ),
     );

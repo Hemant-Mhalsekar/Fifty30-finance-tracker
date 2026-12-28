@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../config.dart';
+import '../../core/incoming.dart';
 import '../../core/theme.dart';
 import '../../data/api_exception.dart';
 import '../../state/session.dart';
@@ -202,6 +204,25 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         style: TextStyle(color: p.muted, fontSize: 13), textAlign: TextAlign.center),
                   ),
                 ],
+                const SizedBox(height: 16),
+                if (_register)
+                  Center(
+                    child: Text('By creating an account you agree to the terms and privacy policy.',
+                        style: TextStyle(color: p.muted, fontSize: 13), textAlign: TextAlign.center),
+                  ),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: () => IncomingIntents.instance.openUrl('$siteBase/privacy'),
+                      child: const Text('Privacy'),
+                    ),
+                    TextButton(
+                      onPressed: () => IncomingIntents.instance.openUrl('$siteBase/terms'),
+                      child: const Text('Terms'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
