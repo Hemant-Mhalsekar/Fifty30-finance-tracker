@@ -79,6 +79,18 @@ class MainActivity : FlutterFragmentActivity() {
                         keepRunning()
                         result.success(null)
                     }
+                    // Settings → About: the website's privacy, terms and contact pages, in the browser.
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url != null && url.startsWith("https://")) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            } catch (e: Exception) {
+                                // No browser: nothing to open.
+                            }
+                        }
+                        result.success(null)
+                    }
                     "openListenerSettings" -> {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         result.success(null)

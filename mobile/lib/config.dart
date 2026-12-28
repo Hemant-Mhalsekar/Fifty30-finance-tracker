@@ -5,3 +5,7 @@ const String apiBase = String.fromEnvironment(
   'API_BASE',
   defaultValue: 'https://fifty30-finance-tracker.vercel.app',
 );
+
+/// The website, for its public pages (privacy, terms, deleting an account, contact), whichever API
+/// the app talks to.
+const String siteBase = 'https://fifty30-finance-tracker.vercel.app';

@@ -178,6 +178,17 @@ class IncomingIntents {
     }
   }
 
+  /// Opens a web page (the website's privacy or terms page) in the phone's browser.
+  Future<void> openUrl(String url) async {
+    try {
+      await _channel.invokeMethod<void>('openUrl', {'url': url});
+    } on MissingPluginException {
+      // Not on Android (tests).
+    } on PlatformException {
+      // No browser on this phone.
+    }
+  }
+
   /// Opens Android's Notification access page, where Fifty30 is turned on.
   Future<void> openListenerSettings() async {
     try {

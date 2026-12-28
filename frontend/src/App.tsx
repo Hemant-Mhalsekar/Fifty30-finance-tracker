@@ -18,6 +18,8 @@ import Recurring from './pages/Recurring'
 
 import Subscriptions from './pages/Subscriptions'
 import ImportCsv from './pages/ImportCsv'
+import Legal, { LegalLinks } from './pages/Legal'
+import { isLegalPath } from './legal'
 import Friends from './pages/Friends'
 import NetWorth from './pages/NetWorth'
 import Reports from './pages/Reports'
@@ -151,6 +153,10 @@ export default function App() {
     setPhase('form')
   }
 
+  // Privacy, Terms, Delete your account and Contact open for anyone, signed in or not, even while
+  // the server is asleep: they need nothing from it.
+  if (isLegalPath(pathname)) return <Legal path={pathname} />
+
   // The reset link works whether or not someone is logged in on this device. The reset logs out
   // every session on the server, so it always ends on the login form.
   if (pathname === '/reset-password' && (phase === 'form' || phase === 'ready')) {
@@ -208,6 +214,7 @@ export default function App() {
             />
           </div>
         )}
+        <LegalLinks />
       </main>
     )
   }
