@@ -74,10 +74,16 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # The tag's version (app-v0.8.2 → 0.8.2) goes into the app: Android shows it, and the app
+      # compares it with GitHub's latest release to offer updates. The run number keeps each build
+      # newer than the last for Android.
       - name: Build the release APK
         run: |
+          version="0.0.0"
+          if [[ "$GITHUB_REF" == refs/tags/app-v* ]]; then version="${GITHUB_REF_NAME#app-v}"; fi
           for attempt in 1 2 3; do
-            flutter build apk --release && exit 0
+            flutter build apk --release --build-name="$version" --build-number="${{ github.run_number }}" \
+              --dart-define=APP_VERSION="$version" && exit 0
             echo "::warning::Build attempt $attempt failed; trying again in $((attempt * 60)) s."
             sleep $((attempt * 60))
           done
@@ -100,4 +106,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$apk" \
             --title "Fifty30 for Android ${GITHUB_REF_NAME#app-}" \
             --latest \
+            --generate-notes \
             --notes "Open this page on your Android phone, tap $apk to download it, then open it to install (allow installs from your browser when Android asks). It installs over the previous version (from v0.4.0 on; an older debug-signed copy has to be uninstalled once)."

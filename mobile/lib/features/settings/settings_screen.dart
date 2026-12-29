@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config.dart';
 import '../../core/app_lock.dart';
+import '../../core/app_update.dart';
 import '../../core/incoming.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -14,6 +15,7 @@ import '../../state/data.dart';
 import '../../state/device_prefs.dart';
 import '../../state/session.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/update_prompt.dart';
 
 /// Salary, split, bonus, savings, pay day, name, look, and resetting or deleting the account:
 /// the same settings as the website, with the same rules (the server checks them again).
@@ -630,11 +632,11 @@ class _PasswordActionCardState extends ConsumerState<_PasswordActionCard> {
 
 /// Privacy, terms, deleting an account and contact (the website's public pages, in the browser),
 /// and the open-source licences of the libraries the app uses.
-class _AboutCard extends StatelessWidget {
+class _AboutCard extends ConsumerWidget {
   const _AboutCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     Widget link(IconData icon, String title, String path) => ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Icon(icon),
@@ -647,6 +649,13 @@ class _AboutCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('About', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('Check for updates'),
+            subtitle: Text(appVersion.isEmpty ? 'Development build' : 'Version $appVersion'),
+            onTap: () => offerUpdate(context, ref, manual: true),
+          ),
           link(Icons.privacy_tip_outlined, 'Privacy policy', '/privacy'),
           link(Icons.description_outlined, 'Terms of use', '/terms'),
           link(Icons.person_remove_outlined, 'Delete your account', '/delete-account'),
