@@ -7507,3 +7507,75 @@ button,
   display: inline-flex;
   align-items: center;
 }
+
+/* ---- "Get the Fifty30 app" on Android phones' browsers ---- */
+
+.app-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'icon text button close';
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 0.5rem 0.75rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--hero);
+  color: var(--hero-text);
+  text-align: left;
+}
+
+.app-banner .badge-icon {
+  background: var(--hero-surface);
+  color: var(--hero-text);
+}
+
+.app-banner .badge-icon {
+  grid-area: icon;
+}
+
+.app-banner-text {
+  grid-area: text;
+  display: grid;
+  min-width: 0;
+}
+
+.app-banner .button {
+  grid-area: button;
+}
+
+.app-banner .icon-plain {
+  grid-area: close;
+}
+
+/* Phones: the button goes under the text, so the text keeps its width. */
+@media (max-width: 520px) {
+  .app-banner {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'icon text close'
+      'icon button .';
+  }
+
+  .app-banner .button {
+    justify-self: start;
+  }
+}
+
+.app-banner-text small {
+  color: var(--hero-muted);
+}
+
+.app-banner .button {
+  flex: none;
+  background: var(--hero-text);
+  color: var(--hero);
+}
+
+.app-banner .icon-plain {
+  flex: none;
+  color: var(--hero-muted);
+}
+
+.welcome .app-banner {
+  margin-bottom: 0;
+}
