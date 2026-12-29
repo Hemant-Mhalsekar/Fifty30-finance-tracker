@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/app_update.dart';
 import '../../core/budget.dart';
 import '../../core/incoming.dart';
 import '../../core/money.dart';
@@ -11,6 +12,7 @@ import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../state/data.dart';
 import '../../state/session.dart';
+import '../../widgets/update_prompt.dart';
 import '../add/add_expense_screen.dart';
 
 /// The bottom bar (Home, Expenses, More) and the Add button, around every main screen.
@@ -36,7 +38,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     _lifecycle = AppLifecycleListener(onResume: () {
       ref.read(pendingProvider.notifier).sync();
       refreshAll(ref);
+      _offerUpdate();
     });
+    // A newer version on GitHub Releases? Asked once a day, a moment after the first screen shows.
+    if (appVersion.isNotEmpty) Future<void>.delayed(const Duration(seconds: 3), _offerUpdate);
     final push = ref.read(pushServiceProvider);
     push.sync();
     _taps = push.taps.listen(_open);
@@ -51,6 +56,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     _report = ref.listenManual<AsyncValue<CycleReport>>(reportProvider, (_, next) {
       if (next.value case final r?) _updateWidget(r);
     }, fireImmediately: true);
+  }
+
+  void _offerUpdate() {
+    if (mounted) offerUpdate(context, ref);
   }
 
   late final ProviderSubscription<AsyncValue<CycleReport>> _report;

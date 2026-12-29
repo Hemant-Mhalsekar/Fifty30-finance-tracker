@@ -17,6 +17,9 @@ class DevicePrefs {
     this.appLock = false,
     this.tipsDismissed = false,
     this.sweptCycles = const [],
+    this.updateCheckedOn = '',
+    this.snoozedVersion = '',
+    this.snoozedUntil = '',
   });
 
   /// The eye on Home's top card: hides that card's amounts only.
@@ -32,6 +35,13 @@ class DevicePrefs {
   /// Cycles whose leftover Wants money was moved to a goal or waved away (their start dates).
   final List<String> sweptCycles;
 
+  /// The day the app last asked GitHub for a newer release ("2026-12-29"); once a day is enough.
+  final String updateCheckedOn;
+
+  /// "Later" on the update pop-up: that version isn't offered again until the day after [snoozedUntil].
+  final String snoozedVersion;
+  final String snoozedUntil;
+
   DevicePrefs copyWith({
     bool? hideCardAmounts,
     bool? swipeActions,
@@ -40,6 +50,9 @@ class DevicePrefs {
     bool? appLock,
     bool? tipsDismissed,
     List<String>? sweptCycles,
+    String? updateCheckedOn,
+    String? snoozedVersion,
+    String? snoozedUntil,
   }) =>
       DevicePrefs(
         hideCardAmounts: hideCardAmounts ?? this.hideCardAmounts,
@@ -49,6 +62,9 @@ class DevicePrefs {
         appLock: appLock ?? this.appLock,
         tipsDismissed: tipsDismissed ?? this.tipsDismissed,
         sweptCycles: sweptCycles ?? this.sweptCycles,
+        updateCheckedOn: updateCheckedOn ?? this.updateCheckedOn,
+        snoozedVersion: snoozedVersion ?? this.snoozedVersion,
+        snoozedUntil: snoozedUntil ?? this.snoozedUntil,
       );
 
   Map<String, Object> toJson() => {
@@ -59,10 +75,14 @@ class DevicePrefs {
         'vibrateHintShown': vibrateHintShown,
         'appLock': appLock,
         'tipsDismissed': tipsDismissed,
+        'updateCheckedOn': updateCheckedOn,
+        'snoozedVersion': snoozedVersion,
+        'snoozedUntil': snoozedUntil,
       };
 
   factory DevicePrefs.fromJson(Map<String, dynamic> json) {
     bool flag(String key, bool fallback) => json[key] is bool ? json[key] as bool : fallback;
+    String text(String key) => json[key] is String ? json[key] as String : '';
     return DevicePrefs(
       hideCardAmounts: flag('hideCardAmounts', false),
       swipeActions: flag('swipeActions', true),
@@ -70,6 +90,9 @@ class DevicePrefs {
       vibrateHintShown: flag('vibrateHintShown', false),
       appLock: flag('appLock', false),
       tipsDismissed: flag('tipsDismissed', false),
+      updateCheckedOn: text('updateCheckedOn'),
+      snoozedVersion: text('snoozedVersion'),
+      snoozedUntil: text('snoozedUntil'),
       sweptCycles: [
         for (final c in json['sweptCycles'] is List ? json['sweptCycles'] as List : const []) if (c is String) c,
       ],
