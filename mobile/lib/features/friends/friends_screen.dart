@@ -190,7 +190,11 @@ class _FriendCardState extends ConsumerState<_FriendCard> {
                   children: [
                     Text(f.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                     Text(
-                      f.owedPaise > 0 ? 'Owes you ${formatPaise(f.owedPaise)}' : 'All settled',
+                      f.owedPaise > 0
+                          ? 'Owes you ${formatPaise(f.owedPaise)}'
+                          : f.owedPaise < 0
+                              ? 'Paid you ${formatPaise(-f.owedPaise)} more than they owe'
+                              : 'All settled',
                       style: TextStyle(color: f.owedPaise > 0 ? p.wantText : p.muted, fontWeight: FontWeight.w600),
                     ),
                   ],
@@ -229,7 +233,7 @@ class _FriendCardState extends ConsumerState<_FriendCard> {
             children: [
               TextButton(onPressed: _toggle, child: Text(_open ? 'Hide history' : 'History')),
               const Spacer(),
-              if (f.owedPaise == 0)
+              if (f.owedPaise <= 0)
                 TextButton(
                   onPressed: widget.onRemove,
                   style: TextButton.styleFrom(foregroundColor: p.danger),

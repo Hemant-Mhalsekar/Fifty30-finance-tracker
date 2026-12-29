@@ -99,7 +99,7 @@ public class ExpenseImportService {
     }
 
     /**
-     * Saves every row that isn't already logged, checked like a single expense. One bad row stops
+     * Saves every row that isn't already logged before this import, checked like a single expense. One bad row stops
      * the whole import, so a file never goes in half.
      */
     @Transactional
@@ -111,12 +111,14 @@ public class ExpenseImportService {
         int skipped = 0;
         for (Row row : rows) {
             String description = clean(row.description());
-            if (!logged.add(key(row.date(), row.amountPaise(), description))) {
+            // Skipped only when it's already in Fifty30. Two identical rows in one file (two ₹20 teas
+            // on the same day) are both imported when the person ticked both.
+            if (logged.contains(key(row.date(), row.amountPaise(), description))) {
                 skipped++;
                 continue;
             }
-            expenseService.create(userId, row.amountPaise(), row.categoryId(), description, row.date(), row.type(),
-                    null, row.paymentMethod());
+            expenseService.createImported(userId, row.amountPaise(), row.categoryId(), description, row.date(),
+                    row.type());
             added++;
         }
         return new Result(added, skipped);
