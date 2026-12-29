@@ -7,6 +7,7 @@ import { preloadPages } from './lazyPage'
 import PageSkeleton from './components/PageSkeleton'
 import { daysLeftLabel } from './display'
 import { formatRange } from './dates'
+import AppBanner from './components/AppBanner'
 import {
   BrandMark,
   ChartIcon,
@@ -141,6 +142,7 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
 
       <div className="main">
         <main className="page">
+          <AppBanner />
           {demo && (
             <div className="demo-banner" role="status">
               <span>

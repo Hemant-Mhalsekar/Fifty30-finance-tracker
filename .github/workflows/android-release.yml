@@ -103,7 +103,10 @@ jobs:
         run: |
           apk="fifty30-${GITHUB_REF_NAME#app-}.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$apk"
-          gh release create "$GITHUB_REF_NAME" "$apk" \
+          # Also under a name that never changes, so .../releases/latest/download/fifty30.apk (the
+          # website's "Get the app" banner) always downloads the newest version.
+          cp build/app/outputs/flutter-apk/app-release.apk fifty30.apk
+          gh release create "$GITHUB_REF_NAME" "$apk" fifty30.apk \
             --title "Fifty30 for Android ${GITHUB_REF_NAME#app-}" \
             --latest \
             --generate-notes \

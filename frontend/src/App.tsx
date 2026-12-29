@@ -29,6 +29,7 @@ const Friends = lazyPage(() => import('./pages/Friends'))
 const NetWorth = lazyPage(() => import('./pages/NetWorth'))
 const Reports = lazyPage(() => import('./pages/Reports'))
 const Settings = lazyPage(() => import('./pages/Settings'))
+import AppBanner from './components/AppBanner'
 import { setMonitoredUser } from './monitoring'
 
 type Phase = 'waking' | 'offline' | 'serverError' | 'form' | 'ready'
@@ -181,6 +182,7 @@ export default function App() {
     return (
       <main className="welcome">
         <BrandLockup />
+        <AppBanner />
         <p className="tagline">
           Split every pay cycle 50/30/20 into needs, wants and savings, and see where your salary goes.
         </p>

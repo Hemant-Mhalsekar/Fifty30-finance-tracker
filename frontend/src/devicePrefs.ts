@@ -14,10 +14,19 @@ export type DevicePrefs = {
   tipsDismissed: boolean
   // Cycles whose leftover Wants money was moved to a goal or waved away (their start dates).
   sweptCycles: string[]
+  // "Get the Android app" was closed on this phone on this day (YYYY-MM-DD); shown again after 30 days.
+  appBannerClosedOn: string
 }
 
 const KEY = 'fifty30.devicePrefs'
-const DEFAULTS: DevicePrefs = { hideCardAmounts: false, vibrate: true, vibrateHintShown: false, tipsDismissed: false, sweptCycles: [] }
+const DEFAULTS: DevicePrefs = {
+  hideCardAmounts: false,
+  vibrate: true,
+  vibrateHintShown: false,
+  tipsDismissed: false,
+  sweptCycles: [],
+  appBannerClosedOn: '',
+}
 
 let current: DevicePrefs = read()
 const listeners = new Set<() => void>()
