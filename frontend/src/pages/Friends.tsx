@@ -160,7 +160,11 @@ function FriendCard({
         <div>
           <h2>{friend.name}</h2>
           <p className={friend.owedPaise > 0 ? 'owed' : 'muted'}>
-            {friend.owedPaise > 0 ? `Owes you ${formatPaise(friend.owedPaise)}` : 'All settled'}
+            {friend.owedPaise > 0
+              ? `Owes you ${formatPaise(friend.owedPaise)}`
+              : friend.owedPaise < 0
+                ? `Paid you ${formatPaise(-friend.owedPaise)} more than they owe`
+                : 'All settled'}
           </p>
         </div>
       </div>
@@ -208,7 +212,7 @@ function FriendCard({
         <button type="button" className="link" aria-expanded={open} onClick={() => void toggle()}>
           {open ? 'Hide history' : 'History'}
         </button>
-        {friend.owedPaise === 0 && (
+        {friend.owedPaise <= 0 && (
           <button
             type="button"
             className="link danger"

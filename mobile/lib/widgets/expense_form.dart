@@ -140,7 +140,9 @@ class _ExpenseFormState extends State<ExpenseForm> {
       expenseDate: _date,
       type: category.type == null ? _type : null,
       paymentMethod: _method,
-      accountId: widget.accounts.any((a) => a.id == _accountId) ? _accountId : null,
+      // Kept as it was when the accounts haven't loaded (or failed to): saving an edit never drops
+      // the link by accident. The server refuses an account that isn't yours.
+      accountId: widget.accounts.isEmpty || widget.accounts.any((a) => a.id == _accountId) ? _accountId : null,
     );
     try {
       final status = await widget.onSubmit(expense, category);

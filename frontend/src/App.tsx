@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { getMe, logout, onLoggedOut, refreshSession, waitForServer, type Me } from './api'
 import { formatDate } from './dates'
@@ -7,24 +7,28 @@ import WakingUp from './components/WakingUp'
 import { BrandLockup } from './components/icons'
 import AuthForm from './AuthForm'
 import AddExpense from './pages/AddExpense'
-import Categories from './pages/Categories'
-import Budgets from './pages/Budgets'
-import Goals from './pages/Goals'
 import Dashboard from './pages/Dashboard'
 import Expenses from './pages/Expenses'
 import More from './pages/More'
-import Onboarding from './pages/Onboarding'
-import Recurring from './pages/Recurring'
 
-import Subscriptions from './pages/Subscriptions'
-import ImportCsv from './pages/ImportCsv'
 import Legal, { LegalLinks } from './pages/Legal'
 import { isLegalPath } from './legal'
-import Friends from './pages/Friends'
-import NetWorth from './pages/NetWorth'
-import Reports from './pages/Reports'
 import ResetPassword from './pages/ResetPassword'
-import Settings from './pages/Settings'
+import { lazyPage } from './lazyPage'
+import PageSkeleton from './components/PageSkeleton'
+
+// Opened less often: loaded on first visit (and preloaded once the app is up).
+const Categories = lazyPage(() => import('./pages/Categories'))
+const Budgets = lazyPage(() => import('./pages/Budgets'))
+const Goals = lazyPage(() => import('./pages/Goals'))
+const Onboarding = lazyPage(() => import('./pages/Onboarding'))
+const Recurring = lazyPage(() => import('./pages/Recurring'))
+const Subscriptions = lazyPage(() => import('./pages/Subscriptions'))
+const ImportCsv = lazyPage(() => import('./pages/ImportCsv'))
+const Friends = lazyPage(() => import('./pages/Friends'))
+const NetWorth = lazyPage(() => import('./pages/NetWorth'))
+const Reports = lazyPage(() => import('./pages/Reports'))
+const Settings = lazyPage(() => import('./pages/Settings'))
 import { setMonitoredUser } from './monitoring'
 
 type Phase = 'waking' | 'offline' | 'serverError' | 'form' | 'ready'
@@ -222,10 +226,12 @@ export default function App() {
   // Until onboarding is done, every URL shows the onboarding screen.
   if (me.payDay === null) {
     return (
-      <Routes>
-        <Route path="/onboarding" element={<Onboarding onDone={loadUser} />} />
-        <Route path="*" element={<Navigate to="/onboarding" replace />} />
-      </Routes>
+      <Suspense fallback={<PageSkeleton />}>
+        <Routes>
+          <Route path="/onboarding" element={<Onboarding onDone={loadUser} />} />
+          <Route path="*" element={<Navigate to="/onboarding" replace />} />
+        </Routes>
+      </Suspense>
     )
   }
 

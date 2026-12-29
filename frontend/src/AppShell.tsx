@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { getCurrentCycle, type Cycle } from './api'
 import { clearApiCache } from './apiCache'
 import { usePullToRefresh } from './usePullToRefresh'
+import { preloadPages } from './lazyPage'
+import PageSkeleton from './components/PageSkeleton'
 import { daysLeftLabel } from './display'
 import { formatRange } from './dates'
 import {
@@ -72,6 +74,9 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
       cancelled = true
     }
   }, [pathname, refreshCount])
+
+  // Signed in and on screen: fetch the other pages' code while the browser is idle.
+  useEffect(() => preloadPages(), [])
 
   // A new page starts at the top, like an app screen; a link to a section (#bonus-title) still
   // scrolls to it once the page has loaded.
@@ -157,7 +162,9 @@ export default function AppShell({ email, onLogout, loggingOut, flash, onDismiss
           {/* The key remounts the page after a pull, which loads it again from the server, and
               restarts the short entry animation on every new page. */}
           <div className="page-enter" key={`${pathname}#${refreshCount}`}>
-            <Outlet />
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

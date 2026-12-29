@@ -105,6 +105,31 @@ public class ExpenseService {
             UUID clientId,
             PaymentMethod paymentMethod,
             UUID accountId) {
+        return create(userId, amountPaise, categoryId, description, expenseDate, type, clientId, paymentMethod,
+                accountId, true);
+    }
+
+    /**
+     * CSV import: the same checks, without a budget alert per row. A statement is mostly past
+     * spending, and a thousand alert checks at once would crowd out every other request.
+     */
+    @Transactional
+    ExpenseView createImported(UUID userId, Long amountPaise, UUID categoryId, String description,
+            LocalDate expenseDate, BudgetType type) {
+        return create(userId, amountPaise, categoryId, description, expenseDate, type, null, null, null, false);
+    }
+
+    private ExpenseView create(
+            UUID userId,
+            Long amountPaise,
+            UUID categoryId,
+            String description,
+            LocalDate expenseDate,
+            BudgetType type,
+            UUID clientId,
+            PaymentMethod paymentMethod,
+            UUID accountId,
+            boolean announce) {
         if (clientId != null) {
             Optional<Expense> existing = expenseRepository.findByUserIdAndClientId(userId, clientId);
             if (existing.isPresent()) {
@@ -137,8 +162,10 @@ public class ExpenseService {
         expense.setAccountId(checkAccount(userId, accountId));
         ExpenseView saved = ExpenseView.from(expenseRepository.saveAndFlush(expense));
         // Heard only after the transaction commits (budget alerts); a rollback sends nothing.
-        events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate(),
-                saved.categoryId()));
+        if (announce) {
+            events.publishEvent(new ExpenseCreated(userId, saved.type(), saved.amountPaise(), saved.expenseDate(),
+                    saved.categoryId()));
+        }
         return saved;
     }
 

@@ -19,3 +19,6 @@ build/
 # Logs and OS files
 *.log
 .DS_Store
+
+# Scratch files from Claude sessions (patches, screenshots); never part of the app.
+Claude outputs/

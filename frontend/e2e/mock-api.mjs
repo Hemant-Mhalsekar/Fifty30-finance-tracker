@@ -1072,7 +1072,7 @@ function handle(req, res, body) {
       return send(res, 200, friendView(friend))
     }
     if (method === 'DELETE') {
-      if (owed(friend) !== 0) return fail(res, 409, 'Settle up first: they still owe you money')
+      if (owed(friend) > 0) return fail(res, 409, 'Settle up first: they still owe you money')
       state.friends = state.friends.filter((f) => f !== friend)
       state.shares = state.shares.filter((s) => s.friendId !== friend.id)
       return send(res, 204)
@@ -1149,12 +1149,10 @@ function handle(req, res, body) {
       if (category.type === null && !r.type) return fail(res, 400, 'Type is required for this category')
     }
     for (const r of rows) {
-      const k = key(r.date, r.amountPaise, r.description)
-      if (logged.has(k)) {
+      if (logged.has(key(r.date, r.amountPaise, r.description))) {
         skipped++
         continue
       }
-      logged.add(k)
       addExpense(res, { amountPaise: r.amountPaise, categoryId: r.categoryId, description: r.description, expenseDate: r.date, type: r.type })
       added++
     }

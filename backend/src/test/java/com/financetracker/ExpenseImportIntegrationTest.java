@@ -85,6 +85,12 @@ class ExpenseImportIntegrationTest extends AbstractIntegrationTest {
         assertEquals(2, list.get("items").size());
 
         send(token, "/api/expenses/import", Map.of("rows", List.of()), 400);
+
+        // Two identical rows in one file, both ticked: both go in (two teas the same day).
+        JsonNode teas = send(token, "/api/expenses/import", Map.of("rows", List.of(
+                row(today.minusDays(5), "Tea", 2_000, dining, null),
+                row(today.minusDays(5), "Tea", 2_000, dining, null))), 200);
+        assertEquals(2, teas.get("added").asInt());
     }
 
     private static Map<String, Object> line(LocalDate date, String description, long amountPaise) {

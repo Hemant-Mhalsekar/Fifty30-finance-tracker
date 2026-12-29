@@ -109,11 +109,14 @@ public class FriendService {
         }
     }
 
-    /** Only once they owe nothing; their old shares go with them (the expenses keep your share). */
+    /**
+     * Only once they owe nothing (or are owed, when a shared expense was deleted after they paid);
+     * their old shares and payments go with them, and the expenses keep your share.
+     */
     @Transactional
     public void delete(UUID userId, UUID id) {
         FriendView friend = find(userId, id);
-        if (friend.owedPaise() != 0) {
+        if (friend.owedPaise() > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, OWES);
         }
         jdbc.update("delete from friends where id = ? and user_id = ?", id, userId);

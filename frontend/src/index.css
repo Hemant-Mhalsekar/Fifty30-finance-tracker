@@ -595,18 +595,6 @@ fieldset.field > legend {
   flex: none;
 }
 
-.chip .type-need {
-  color: var(--need-text);
-}
-
-.chip .type-want {
-  color: var(--want-text);
-}
-
-.chip .type-investment {
-  color: var(--save-text);
-}
-
 .chip[aria-pressed='true'] svg {
   color: inherit;
 }
@@ -2305,12 +2293,6 @@ a.button:active {
   color: var(--save-text);
 }
 
-.section-title {
-  font-size: 1.0625rem;
-  font-weight: 600;
-  margin: 0.25rem 0 -0.25rem;
-}
-
 /* Spent vs plan: pairs of columns per bucket. */
 .plan-columns {
   display: grid;
@@ -2980,15 +2962,6 @@ details.range-picker[open] > summary {
   }
 }
 
-.delete-zone {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 0.25rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
-}
-
 .pager {
   display: flex;
   justify-content: space-between;
@@ -3008,10 +2981,6 @@ details.range-picker[open] > summary {
   .wide-only-inline {
     display: none;
   }
-}
-
-.tx-list > li > .delete-zone {
-  padding-bottom: 0.85rem;
 }
 
 /* ---- budgets page ---- */
@@ -3577,26 +3546,6 @@ details.range-picker[open] > summary {
   max-width: 28rem;
 }
 
-.expense-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.expense-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-
-.expense-amount {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 /* ---- visibility helpers ---- */
 
 .wide-only {
@@ -3604,9 +3553,6 @@ details.range-picker[open] > summary {
 }
 
 @media (min-width: 768px) {
-  .phone-only {
-    display: none;
-  }
 
   .wide-only {
     display: block;
@@ -3831,10 +3777,6 @@ details.range-picker[open] > summary {
   border-radius: 14px;
 }
 
-.skeleton-list {
-  gap: 0.6rem;
-}
-
 @keyframes skeleton-shine {
   from {
     background-position: 100% 0;
@@ -4029,19 +3971,6 @@ html {
   color: var(--muted);
 }
 
-.cycle-report {
-  display: grid;
-  gap: 1rem;
-  align-items: start;
-}
-
-@media (min-width: 1100px) {
-  .cycle-report {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    gap: 1.5rem;
-  }
-}
-
 /* ---- add expense: log again ---- */
 .add-expense .quick-repeats {
   margin-bottom: 1rem;
@@ -4159,23 +4088,6 @@ dialog.sheet[open] {
   padding: 0;
   border: none;
   box-shadow: none;
-}
-
-/* ---- dashboard on phones ---- */
-.today-card .card-head {
-  margin-bottom: 0.25rem;
-}
-
-.today-card .big {
-  margin: 0.25rem 0;
-  font-size: 2.5rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.today-card .meter {
-  margin-top: 0.75rem;
 }
 
 .bucket-rows ul {
@@ -4800,7 +4712,6 @@ form.goal-add button {
   color: var(--danger);
   background: transparent;
 }
-
 
 /* ---- reports: first page ---- */
 .overview-report {
@@ -5494,10 +5405,6 @@ form.goal-add button {
 .emoji-glyph {
   display: inline-block;
   line-height: 1;
-}
-
-.dash-head .hide-amounts {
-  align-self: center;
 }
 
 .undo-bar {
@@ -6513,7 +6420,6 @@ button,
   background: var(--hero-surface);
 }
 
-
 /* ---- goals: filters, planner, timeline, leftover, progress, more actions ---- */
 
 .goal.dropped {
@@ -6549,12 +6455,6 @@ button,
 
 .goals-none {
   margin: 0.5rem 0;
-}
-
-.goals-plan-grid {
-  display: grid;
-  gap: 1rem;
-  align-items: start;
 }
 
 @media (min-width: 1100px) {
